@@ -16,7 +16,7 @@ import {
   FileText,
   Trash2,
   MessageCircle,
-  History,
+  Pencil,
   Users,
   CheckCircle2,
   Clock,
@@ -1002,67 +1002,9 @@ export default function Parcels({ user }) {
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
-                              {p.parcel_code || `PCL-${p.id}`}
-                            </span>
                             <span className="font-semibold text-slate-900">
                               {p.full_name}
                             </span>
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${
-                                isDelhivery
-                                  ? 'bg-amber-50 text-amber-800 ring-amber-200'
-                                  : 'bg-emerald-50 text-emerald-800 ring-emerald-200'
-                              }`}
-                            >
-                              {isDelhivery ? (
-                                <Truck className="h-3 w-3" />
-                              ) : (
-                                <Bike className="h-3 w-3" />
-                              )}
-                              {isDelhivery ? 'Delhivery' : 'Self Delivery'}
-                            </span>
-                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                              {p.parcel_category}
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${statusBadgeClass(
-                                p.workflow_status
-                              )}`}
-                            >
-                              {p.workflow_status}
-                            </span>
-                          </div>
-
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                            <span className="font-mono text-[11px]">{p.devotee_code}</span>
-                            <span>•</span>
-                            <span className="inline-flex items-center gap-1">
-                              <Phone className="h-3 w-3" /> {p.contact_no}
-                            </span>
-                            {p.town_city && <span>• {p.town_city}</span>}
-                            {distKm !== null && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
-                                <MapPin className="h-3 w-3" />
-                                {distKm} km from Durgapur
-                              </span>
-                            )}
-                            {isDelhivery && p.awb_number && (
-                              <span className="font-mono text-[11px] font-semibold text-amber-700">
-                                • AWB: {p.awb_number}
-                              </span>
-                            )}
-                            {!isDelhivery && p.assigned_volunteer_name && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                <Users className="h-3 w-3" />
-                                {p.assigned_volunteer_name}
-                              </span>
-                            )}
-                            {p.trip_code && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
-                                {p.trip_code} #{p.route_order}
-                              </span>
-                            )}
                             {p.workflow_status === 'Delivered' && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-300">
                                 <CheckCircle2 className="h-3 w-3" />
@@ -1079,12 +1021,19 @@ export default function Parcels({ user }) {
                             )}
                           </div>
 
-                          {p.full_address && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1 font-medium">
+                              <Phone className="h-3 w-3 text-slate-400" />
+                              {p.contact_no || '—'}
+                            </span>
+                          </div>
+
+                          {(p.full_address || p.town_city) && (
                             <p
-                              title={p.full_address}
-                              className="mt-0.5 truncate text-[11px] text-slate-400"
+                              title={[p.full_address, p.town_city].filter(Boolean).join(', ')}
+                              className="mt-0.5 truncate text-xs text-slate-500"
                             >
-                              {p.full_address}
+                              {[p.full_address, p.town_city].filter(Boolean).join(', ')}
                             </p>
                           )}
                         </div>
@@ -1168,11 +1117,11 @@ export default function Parcels({ user }) {
                         <button
                           type="button"
                           onClick={() => setDetailParcel(p)}
-                          title="Manage details & view history"
+                          title="Edit name, phone, address & delivery method"
                           className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
-                          <History className="h-3.5 w-3.5" />
-                          Details
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
                         </button>
                         {canEdit && (
                           <button

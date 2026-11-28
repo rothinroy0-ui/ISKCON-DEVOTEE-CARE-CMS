@@ -821,7 +821,11 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         const giftStatus = syncLegacyGiftStatus(nextStatus);
         const upd = await db.query(
           `UPDATE parcels
-              SET delivery_method = $1,
+              SET full_name = $20,
+                  contact_no = $21,
+                  town_city = $22,
+                  full_address = $23,
+                  delivery_method = $1,
                   parcel_category = $2,
                   workflow_status = $3,
                   gift_status = $4,
@@ -865,6 +869,10 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             req.user.id,
             req.user.name || req.user.username,
             parcelId,
+            body.full_name !== undefined ? String(body.full_name || '').trim() || existing.full_name : existing.full_name,
+            body.contact_no !== undefined ? String(body.contact_no || '').trim() : existing.contact_no,
+            body.town_city !== undefined ? String(body.town_city || '').trim() : existing.town_city,
+            body.full_address !== undefined ? String(body.full_address || '').trim() : existing.full_address,
           ]
         );
 

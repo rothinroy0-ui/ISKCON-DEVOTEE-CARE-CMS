@@ -39,6 +39,10 @@ export default function ParcelDetailModal({
   volunteers = [],
   canEdit = true,
 }) {
+  const [fullName, setFullName] = useState('');
+  const [contactNo, setContactNo] = useState('');
+  const [townCity, setTownCity] = useState('');
+  const [fullAddress, setFullAddress] = useState('');
   const [method, setMethod] = useState('self_delivery');
   const [category, setCategory] = useState('Regular Devotee Parcel');
   const [status, setStatus] = useState('Registered');
@@ -65,6 +69,10 @@ export default function ParcelDetailModal({
 
   useEffect(() => {
     if (!isOpen || !parcel) return;
+    setFullName(parcel.full_name || '');
+    setContactNo(parcel.contact_no || '');
+    setTownCity(parcel.town_city || '');
+    setFullAddress(parcel.full_address || '');
     setMethod(parcel.delivery_method || 'self_delivery');
     setCategory(parcel.parcel_category || 'Regular Devotee Parcel');
     setStatus(parcel.workflow_status || 'Registered');
@@ -110,6 +118,10 @@ export default function ParcelDetailModal({
       const res = await apiRequest(`/api/parcels/${parcel.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
+          full_name: fullName,
+          contact_no: contactNo,
+          town_city: townCity,
+          full_address: fullAddress,
           delivery_method: method,
           parcel_category: category,
           workflow_status: status,
@@ -168,6 +180,59 @@ export default function ParcelDetailModal({
               {error}
             </div>
           )}
+
+          {/* Recipient Details (Name, Phone, Address) */}
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Devotee Name *
+              </label>
+              <input
+                required
+                disabled={!canEdit}
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Phone Number
+              </label>
+              <input
+                disabled={!canEdit}
+                type="text"
+                value={contactNo}
+                onChange={(e) => setContactNo(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Town / City
+              </label>
+              <input
+                disabled={!canEdit}
+                type="text"
+                value={townCity}
+                onChange={(e) => setTownCity(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Address
+              </label>
+              <input
+                disabled={!canEdit}
+                type="text"
+                value={fullAddress}
+                onChange={(e) => setFullAddress(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
 
           {/* Delivery Method & Workflow Status */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
