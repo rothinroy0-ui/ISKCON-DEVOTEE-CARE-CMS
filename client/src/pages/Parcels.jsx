@@ -307,6 +307,48 @@ export default function Parcels({ user }) {
     }
   };
 
+  const handleQuickMethodChange = async (parcel, nextMethod) => {
+    try {
+      await apiRequest(`/api/parcels/${parcel.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ delivery_method: nextMethod }),
+      });
+      toast.success(
+        `${parcel.parcel_code || parcel.full_name} → ${
+          nextMethod === 'delhivery' ? 'Delhivery Courier' : 'Self Delivery'
+        }`
+      );
+      await loadAll();
+    } catch (err) {
+      toast.error(err.message || 'Failed to change delivery method');
+    }
+  };
+
+  const handleToggleDelivered = async (parcel) => {
+    const isAlreadyDelivered = parcel.workflow_status === 'Delivered';
+    const nextStatus = isAlreadyDelivered
+      ? parcel.delivery_method === 'delhivery'
+        ? 'Ready for Dispatch'
+        : 'Ready for Delivery'
+      : 'Delivered';
+    try {
+      await apiRequest(`/api/parcels/${parcel.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ workflow_status: nextStatus }),
+      });
+      toast.success(
+        nextStatus === 'Delivered'
+          ? `${parcel.full_name} — Delivered by ${
+              parcel.delivery_method === 'delhivery' ? 'Courier (Delhivery)' : 'Self Delivery'
+            }!`
+          : `${parcel.full_name} marked Not Delivered (${nextStatus})`
+      );
+      await loadAll();
+    } catch (err) {
+      toast.error(err.message || 'Failed to update delivery status');
+    }
+  };
+
   const handleDeleteParcel = async (parcel) => {
     const ok = await confirm({
       title: 'Archive Parcel Record?',
@@ -1006,9 +1048,12 @@ export default function Parcels({ user }) {
                               </span>
                             )}
                             {p.workflow_status === 'Delivered' && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-300">
                                 <CheckCircle2 className="h-3 w-3" />
-                                Delivered:{' '}
+                                {isDelhivery
+                                  ? 'Delivered by Courier (Delhivery)'
+                                  : 'Delivered by Self Delivery'}
+                                {' · '}
                                 {new Date(p.delivery_date || p.updated_at).toLocaleDateString(undefined, {
                                   day: '2-digit',
                                   month: 'short',
@@ -1030,7 +1075,41 @@ export default function Parcels({ user }) {
                       </div>
 
                       {/* Fixed-sequence Action Row */}
-                      <div className="flex shrink-0 flex-nowrap items-center justify-end gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:flex-nowrap">
+                        {canEdit && (
+                          <select
+                            value={p.delivery_method || 'self_delivery'}
+                            onChange={(e) => handleQuickMethodChange(p, e.target.value)}
+                            title="Choose Delivery Method (Courier or Self Delivery)"
+                            className={`w-[132px] shrink-0 rounded-xl border px-2 py-1.5 text-xs font-semibold focus:outline-none ${
+                              isDelhivery
+                                ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                            }`}
+                          >
+                            <option value="self_delivery">Self Delivery</option>
+                            <option value="delhivery">Delhivery Courier</option>
+                          </select>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDelivered(p)}
+                            title={
+                              p.workflow_status === 'Delivered'
+                                ? 'Delivered (click to mark Not Delivered)'
+                                : 'Not Delivered (click to mark Delivered)'
+                            }
+                            className={`inline-flex w-[112px] shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                              p.workflow_status === 'Delivered'
+                                ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'border-slate-300 bg-white text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
+                            }`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {p.workflow_status === 'Delivered' ? 'Delivered ✓' : 'Not Delivered'}
+                          </button>
+                        )}
                         {waUrl && (
                           <a
                             href={waUrl}

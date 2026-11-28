@@ -1006,12 +1006,35 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           ]
         );
       } else if (!isArchived) {
+        const locRes = await db
+          .query(
+            'SELECT latitude, longitude FROM devotee_locations WHERE devotee_id = $1 AND failed = FALSE',
+            [targetId]
+          )
+          .catch(() => ({ rows: [] }));
+        const lat = locRes.rows[0]?.latitude !== undefined ? Number(locRes.rows[0].latitude) : null;
+        const lng = locRes.rows[0]?.longitude !== undefined ? Number(locRes.rows[0].longitude) : null;
+        const distKm =
+          Number.isFinite(lat) && Number.isFinite(lng)
+            ? Number(distanceFromTempleKm(lat, lng).toFixed(1))
+            : null;
+        const textHint = `${existing.town_city || ''} ${existing.full_address || ''}`.toLowerCase();
+        const suggestedMethod =
+          distKm !== null
+            ? distKm <= 8
+              ? 'self_delivery'
+              : 'delhivery'
+            : textHint.includes('durgapur')
+            ? 'self_delivery'
+            : 'delhivery';
+
         const ins = await db.query(
           `INSERT INTO parcels (
             devotee_id, devotee_code, full_name, contact_no, town_city, full_address,
-            parcel_year, gift_status, workflow_status, is_archived, updated_by, updated_by_name, updated_at
+            parcel_year, gift_status, workflow_status, delivery_method, suggested_method, distance_km,
+            delivery_date, is_archived, updated_by, updated_by_name, updated_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, $10, $11, NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $8 = 'delivered' THEN CURRENT_DATE ELSE NULL END, FALSE, $13, $14, NOW())
           RETURNING id`,
           [
             targetId,
@@ -1023,6 +1046,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
             year,
             validStatus,
             workflowStatus,
+            suggestedMethod,
+            suggestedMethod,
+            distKm,
             req.user.id,
             req.user.name || req.user.username,
           ]

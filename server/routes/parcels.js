@@ -810,7 +810,10 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                   delivery_proof_url = $10,
                   assigned_volunteer_id = $11,
                   assigned_volunteer_name = $12,
-                  delivery_date = $13,
+                  delivery_date = CASE
+                    WHEN $3 = 'Delivered' THEN COALESCE($13, delivery_date, CURRENT_DATE)
+                    ELSE $13
+                  END,
                   recipient_confirmation = $14,
                   remarks = $15,
                   pod_url = $16,
