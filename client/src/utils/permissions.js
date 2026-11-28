@@ -13,10 +13,8 @@ export const PERMISSION_OPTIONS = [
   // Parcels
   { key: 'parcels', group: 'Parcels', label: 'Parcels & Gifts', desc: 'View Parcels tab, map navigation & update status' },
   { key: 'parcel_communication', group: 'Parcels', label: 'Parcel Communication', desc: 'Send parcel WhatsApp updates to devotees' },
-
-  // Communication Centre
-  { key: 'devotee_greetings', group: 'Communication Centre', label: 'Devotee Greetings', desc: 'Send birthday & anniversary WhatsApp greetings' },
-  { key: 'devotee_calling', group: 'Communication Centre', label: 'Devotee Calling', desc: 'Call parcel devotees & log Completed/Pending outcomes' },
+  { key: 'devotee_greetings', group: 'Parcels', label: 'Devotee Greetings', desc: 'Send birthday & anniversary WhatsApp greetings' },
+  { key: 'devotee_calling', group: 'Parcels', label: 'Devotee Calling', desc: 'Call parcel devotees & log Completed/Pending outcomes' },
 
   // Data Management
   { key: 'recycle_bin', group: 'Data Management', label: 'Recycle Bin', desc: 'Restore or permanently delete deleted devotees' },

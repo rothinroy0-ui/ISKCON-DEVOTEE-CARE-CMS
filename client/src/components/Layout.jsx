@@ -63,8 +63,7 @@ function NavGroup({
           className={`h-4 w-4 ${activeItem ? 'text-indigo-600' : 'text-slate-400'}`}
         />
         <span>
-          {label}
-          {activeItem ? ` · ${activeItem.label}` : ''}
+          {activeItem ? activeItem.label : label}
         </span>
         <ChevronDown
           className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
@@ -193,9 +192,6 @@ export default function Layout({
       icon: Truck,
       perm: 'parcel_communication',
     },
-  ].filter((item) => hasPermission(user, item.perm));
-
-  const commItems = [
     {
       id: 'devotee-greetings',
       label: t.navDevoteeGreetings || 'Devotee Greetings',
@@ -230,18 +226,14 @@ export default function Layout({
     ...standaloneItems,
     ...directoryItems,
     ...parcelItems,
-    ...commItems,
     ...dataItems,
   ];
 
   const breadcrumbSection = useMemo(() => {
     if (directoryItems.some((i) => i.id === activePage)) return 'Devotee Care';
-    if (parcelItems.some((i) => i.id === activePage)) return t.navParcels;
-    if (commItems.some((i) => i.id === activePage))
-      return 'Communication Centre';
     if (dataItems.some((i) => i.id === activePage)) return 'Data Management';
     return null;
-  }, [activePage, directoryItems, parcelItems, commItems, dataItems, t.navParcels]);
+  }, [activePage, directoryItems, dataItems]);
 
   const currentPageLabel =
     allAllowedItems.find((i) => i.id === activePage)?.label || '';
@@ -543,17 +535,6 @@ export default function Layout({
           />
 
           <NavGroup
-            label="Communication Centre"
-            icon={MessageSquareText}
-            items={commItems}
-            activePage={activePage}
-            onNavigate={onNavigate}
-            open={commOpen}
-            setOpen={setCommOpen}
-            groupRef={commRef}
-          />
-
-          <NavGroup
             label="Data Management"
             icon={Database}
             items={dataItems}
@@ -574,7 +555,6 @@ export default function Layout({
               { title: 'Main', items: standaloneItems },
               { title: 'Devotee Care', items: directoryItems },
               { title: t.navParcels, items: parcelItems },
-              { title: 'Communication Centre', items: commItems },
               { title: 'Data Management', items: dataItems },
             ]
               .filter((g) => g.items.length > 0)
