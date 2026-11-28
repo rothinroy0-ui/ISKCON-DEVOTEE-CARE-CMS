@@ -902,11 +902,11 @@ export default function Parcels({ user }) {
             {filteredDevotees.slice(0, visibleCount).map((d, idx) => (
               <div
                 key={d.id}
-                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 ${
+                className={`flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between ${
                   selectedIds.has(d.id) ? 'bg-indigo-50/40' : ''
                 }`}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   {canEdit && (
                     <input
                       type="checkbox"
@@ -935,7 +935,7 @@ export default function Parcels({ user }) {
                       {d.full_name?.slice(0, 2).toUpperCase()}
                     </span>
                   )}
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-slate-900">
                         {d.full_name}
@@ -957,11 +957,6 @@ export default function Parcels({ user }) {
                       {(d.town_city || d.city) && (
                         <span>• {d.town_city || d.city}</span>
                       )}
-                      {d.full_address && (
-                        <span className="max-w-md truncate text-slate-400">
-                          • {d.full_address}
-                        </span>
-                      )}
                       {(() => {
                         const geo = locationMap.get(d.id);
                         const distKm = geo?.distance_km ?? getDevoteeDistanceKm(d);
@@ -974,23 +969,37 @@ export default function Parcels({ user }) {
                         );
                       })()}
                     </div>
+                    {d.full_address && (
+                      <p
+                        title={d.full_address}
+                        className="mt-0.5 truncate text-[11px] text-slate-400"
+                      >
+                        {d.full_address}
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2">
                   {(() => {
                     const geo = locationMap.get(d.id);
                     const navUrl = buildGoogleMapsDirectionsUrl(
                       geo ? { ...d, latitude: geo.latitude, longitude: geo.longitude } : d
                     );
-                    if (!navUrl) return null;
+                    if (!navUrl) {
+                      return (
+                        <span className="inline-flex w-[88px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-400">
+                          No Map
+                        </span>
+                      );
+                    }
                     return (
                       <a
                         href={navUrl}
                         target="_blank"
                         rel="noreferrer"
                         title="Navigate from ISKCON Durgapur"
-                        className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                        className="inline-flex w-[88px] shrink-0 items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                       >
                         <Navigation className="h-3.5 w-3.5" />
                         Navigate
@@ -1002,7 +1011,7 @@ export default function Parcels({ user }) {
                     <select
                       value={d.gift_status || 'none'}
                       onChange={(e) => updateGiftStatus(d, e.target.value)}
-                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                      className="w-[116px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
                     >
                       {GIFT_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1014,7 +1023,7 @@ export default function Parcels({ user }) {
                       type="button"
                       onClick={() => handleDeleteParcel(d)}
                       title="Delete parcel"
-                      className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                      className="inline-flex w-[78px] shrink-0 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       Delete
