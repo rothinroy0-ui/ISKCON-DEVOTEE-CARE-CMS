@@ -1499,44 +1499,84 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           return res.status(400).json({ error: 'Please select 100 devotees or fewer' });
         }
 
-        const existing = await db.query(
-          'SELECT devotee_id, latitude, longitude, display_name FROM devotee_locations WHERE devotee_id = ANY($1::int[])',
-          [ids]
-        );
-        const found = new Map(existing.rows.map((row) => [row.devotee_id, row]));
-
-        const missingIds = ids.filter((id) => !found.has(id));
-        let pending = [];
-        if (missingIds.length > 0) {
-          const devRes = await db.query(
+        const [existingRes, devRes] = await Promise.all([
+          db.query(
+            `SELECT devotee_id, latitude, longitude, display_name, failed, source_address, geocoded_at
+               FROM devotee_locations WHERE devotee_id = ANY($1::int[])`,
+            [ids]
+          ),
+          db.query(
             `SELECT id, full_address, town_city FROM devotee_data
               WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
-            [missingIds]
-          );
-          pending = devRes.rows;
-        }
+            [ids]
+          ),
+        ]);
 
+        const cached = new Map(existingRes.rows.map((row) => [row.devotee_id, row]));
+        const devotees = devRes.rows;
+        const found = new Map();
+        const retryAfterMs = 24 * 60 * 60 * 1000;
         let geocoded = 0;
-        for (const devotee of pending) {
+
+        for (const devotee of devotees) {
+          const signature = `${String(devotee.full_address || '').trim()}||${String(
+            devotee.town_city || ''
+          ).trim()}`;
+          const row = cached.get(devotee.id);
+          const sameAddress = row && row.source_address === signature;
+
+          if (sameAddress && !row.failed && Number.isFinite(Number(row.latitude))) {
+            found.set(devotee.id, row);
+            continue;
+          }
+          if (
+            sameAddress &&
+            row.failed &&
+            row.geocoded_at &&
+            Date.now() - new Date(row.geocoded_at).getTime() < retryAfterMs
+          ) {
+            continue;
+          }
+
           const geo = await geocodeDevoteeAddress(devotee.full_address, devotee.town_city);
-          if (!geo) continue;
           const saved = await db.query(
-            `INSERT INTO devotee_locations (devotee_id, latitude, longitude, display_name, geocoded_at)
-             VALUES ($1, $2, $3, $4, NOW())
+            `INSERT INTO devotee_locations
+               (devotee_id, latitude, longitude, display_name, failed, source_address, geocoded_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW())
              ON CONFLICT (devotee_id) DO UPDATE SET
                latitude = EXCLUDED.latitude,
                longitude = EXCLUDED.longitude,
                display_name = EXCLUDED.display_name,
+               failed = EXCLUDED.failed,
+               source_address = EXCLUDED.source_address,
                geocoded_at = NOW()
-             RETURNING devotee_id, latitude, longitude, display_name`,
-            [devotee.id, geo.latitude, geo.longitude, geo.display_name]
+             RETURNING devotee_id, latitude, longitude, display_name, failed`,
+            [
+              devotee.id,
+              geo ? geo.latitude : null,
+              geo ? geo.longitude : null,
+              geo ? geo.display_name : null,
+              !geo,
+              signature,
+            ]
           );
-          found.set(devotee.id, saved.rows[0]);
-          geocoded += 1;
+          if (geo) {
+            found.set(devotee.id, saved.rows[0]);
+            geocoded += 1;
+          }
         }
 
-        const locations = ids.map((id) => found.get(id)).filter(Boolean);
-        const notFound = ids.filter((id) => !found.has(id));
+        const locations = devotees
+          .map((devotee) => found.get(devotee.id))
+          .filter(Boolean)
+          .map((row) => ({
+            devotee_id: row.devotee_id,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            display_name: row.display_name,
+          }));
+        const locatedIds = new Set(locations.map((row) => row.devotee_id));
+        const notFound = ids.filter((id) => !locatedIds.has(id));
 
         res.json({ locations, geocoded, notFound });
       } catch (err) {

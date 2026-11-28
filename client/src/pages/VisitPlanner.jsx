@@ -204,7 +204,7 @@ export default function VisitPlanner({ user }) {
   }, [debouncedSearch]);
 
   useEffect(() => {
-    apiRequest('/api/devotees/visit-planner/statuses', { cache: true })
+    apiRequest('/api/devotees/visit-planner/statuses')
       .then((res) => {
         const map = {};
         (res.statuses || []).forEach((row) => {
@@ -227,6 +227,7 @@ export default function VisitPlanner({ user }) {
       return next;
     });
     setRoute([]);
+    setTotalKm(0);
     setAttemptedLocate(false);
   };
 
@@ -240,6 +241,7 @@ export default function VisitPlanner({ user }) {
       return next;
     });
     setRoute([]);
+    setTotalKm(0);
     setAttemptedLocate(false);
   };
 
@@ -333,9 +335,13 @@ export default function VisitPlanner({ user }) {
 
   const fullRouteUrl = () => {
     if (!route.length) return null;
+    // Google Maps directions links accept at most nine waypoints, so a longer
+    // route is opened as the first ten stops; every stop still has its own
+    // Navigate link for step-by-step travel.
+    const capped = route.slice(0, 10);
     const origin = `${TEMPLE.lat},${TEMPLE.lng}`;
-    const destination = `${route[route.length - 1].lat},${route[route.length - 1].lng}`;
-    const waypoints = route
+    const destination = `${capped[capped.length - 1].lat},${capped[capped.length - 1].lng}`;
+    const waypoints = capped
       .slice(0, -1)
       .map((stop) => `${stop.lat},${stop.lng}`)
       .join('|');
@@ -343,6 +349,8 @@ export default function VisitPlanner({ user }) {
       waypoints ? `&waypoints=${waypoints}` : ''
     }&travelmode=driving`;
   };
+
+  const fullRouteCapped = route.length > 10;
 
   const exportRows = () =>
     orderedStops.map((stop, index) => ({
@@ -561,10 +569,15 @@ export default function VisitPlanner({ user }) {
             href={fullRouteUrl()}
             target="_blank"
             rel="noreferrer"
+            title={
+              fullRouteCapped
+                ? 'Google Maps accepts 10 stops per link; each stop also has its own Navigate link.'
+                : 'Open the whole optimised route in Google Maps'
+            }
             className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100"
           >
             <Navigation className="h-4 w-4" />
-            Open Full Route
+            {fullRouteCapped ? 'Open First 10 Stops' : 'Open Full Route'}
           </a>
         )}
 
