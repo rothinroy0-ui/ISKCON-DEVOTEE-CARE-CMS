@@ -11,8 +11,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'applications', group: 'Devotee Care', label: 'Applications (Approve / Reject / Delete)', desc: 'Review, approve, reject & delete registrations' },
 
   // Parcels
-  { key: 'parcels', group: 'Parcels', label: 'Parcels & Gifts', desc: 'View Parcels tab, map navigation & update status' },
-  { key: 'parcel_communication', group: 'Parcels', label: 'Parcel Communication', desc: 'Send parcel WhatsApp updates to devotees' },
+  { key: 'parcels', group: 'Parcels', label: 'Parcels & Gifts', desc: 'View Parcels tab, WhatsApp updates, map & status' },
   { key: 'devotee_greetings', group: 'Parcels', label: 'Devotee Greetings', desc: 'Send birthday & anniversary WhatsApp greetings' },
   { key: 'devotee_calling', group: 'Parcels', label: 'Devotee Calling', desc: 'Call parcel devotees & log Completed/Pending outcomes' },
 
@@ -38,7 +37,6 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'anniversaries',
     'removals',
     'parcels',
-    'parcel_communication',
     'devotee_greetings',
     'devotee_calling',
     'recycle_bin',
@@ -53,7 +51,6 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'anniversaries',
     'removals',
     'parcels',
-    'parcel_communication',
     'devotee_greetings',
     'devotee_calling',
   ],

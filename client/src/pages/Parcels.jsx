@@ -24,6 +24,8 @@ import {
   Route as RouteIcon,
   Loader2,
   ExternalLink,
+  X,
+  Send,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -96,16 +98,53 @@ function statusBadgeClass(status) {
   return 'bg-slate-100 text-slate-700 ring-slate-200';
 }
 
-function buildParcelWhatsAppUrl(p) {
-  const raw = String(p.whatsapp_no || p.contact_no || '').replace(/\D/g, '');
+const PARCEL_WA_TEMPLATES = [
+  {
+    key: 'dispatched',
+    label: 'Dispatched',
+    build: (p) =>
+      `Hare Krishna ${p.full_name || 'Devotee'}, Your parcel has been dispatched from ISKCON Durgapur (RADHAPUR Devotee Care).${p.awb_number ? ` AWB: ${p.awb_number}.` : ''}${p.tracking_url ? ` Track: ${p.tracking_url}` : ''}`,
+  },
+  {
+    key: 'in_transit',
+    label: 'In Transit',
+    build: (p) =>
+      `Hare Krishna ${p.full_name || 'Devotee'}, Your parcel is on the way (In Transit). Thank you for your patience! — ISKCON Durgapur${p.tracking_url ? ` Track: ${p.tracking_url}` : ''}`,
+  },
+  {
+    key: 'out_for_delivery',
+    label: 'Out for Delivery',
+    build: (p) =>
+      `Hare Krishna ${p.full_name || 'Devotee'}, Your parcel is Out for Delivery today!${p.assigned_volunteer_name ? ` Volunteer: ${p.assigned_volunteer_name}.` : ''} Please keep your phone reachable. — ISKCON Durgapur (RADHAPUR Devotee Care)`,
+  },
+  {
+    key: 'delivered',
+    label: 'Delivered',
+    build: (p) =>
+      `Hare Krishna ${p.full_name || 'Devotee'}, Your parcel has been delivered (${p.delivery_method === 'delhivery' ? 'via Delhivery Courier' : 'via Temple Self Delivery'}). Hope you received it safely! — ISKCON Durgapur`,
+  },
+  {
+    key: 'returned',
+    label: 'Returned',
+    build: (p) =>
+      `Hare Krishna ${p.full_name || 'Devotee'}, Your parcel was returned (${p.workflow_status}). Please contact ISKCON Durgapur (RADHAPUR Devotee Care) to confirm your delivery address.`,
+  },
+];
+
+function templateKeyForStatus(workflowStatus) {
+  if (workflowStatus === 'Delivered') return 'delivered';
+  if (workflowStatus === 'Out for Delivery') return 'out_for_delivery';
+  if (workflowStatus === 'In Transit' || workflowStatus === 'Handed Over') return 'in_transit';
+  if (workflowStatus === 'Returned' || workflowStatus === 'Failed' || workflowStatus === 'Rescheduled') {
+    return 'returned';
+  }
+  return 'dispatched';
+}
+
+function getParcelDigits(p) {
+  const raw = String(p?.whatsapp_no || p?.contact_no || '').replace(/\D/g, '');
   if (!raw || raw.length < 10) return null;
-  const digits = raw.length === 10 ? `91${raw}` : raw.startsWith('0') ? `91${raw.slice(1)}` : raw;
-  const methodLabel =
-    p.delivery_method === 'delhivery'
-      ? `Delhivery Courier${p.awb_number ? ` (AWB: ${p.awb_number})` : ''}`
-      : `Temple Self Delivery${p.assigned_volunteer_name ? ` (Volunteer: ${p.assigned_volunteer_name})` : ''}`;
-  const msg = `Hare Krishna ${p.full_name || 'Devotee'}! Your ${p.parcel_category || 'parcel'} (${p.parcel_code || ''}) from ISKCON Durgapur (Radhapur) is currently "${p.workflow_status}" via ${methodLabel}.${p.tracking_url ? ` Track here: ${p.tracking_url}` : ''}`;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+  return raw.length === 10 ? `91${raw}` : raw.startsWith('0') ? `91${raw.slice(1)}` : raw;
 }
 
 export default function Parcels({ user }) {
@@ -134,6 +173,10 @@ export default function Parcels({ user }) {
 
   // Modals
   const [detailParcel, setDetailParcel] = useState(null);
+  const [waModalParcel, setWaModalParcel] = useState(null);
+  const [waTemplateKey, setWaTemplateKey] = useState('dispatched');
+  const [waMessage, setWaMessage] = useState('');
+  const [waSending, setWaSending] = useState(false);
 
   // Route Trip Creation
   const [tripName, setTripName] = useState('');
@@ -329,6 +372,49 @@ export default function Parcels({ user }) {
       else next.add(id);
       return next;
     });
+  };
+
+  const openWaModal = (parcel) => {
+    const key = templateKeyForStatus(parcel.workflow_status);
+    const tpl = PARCEL_WA_TEMPLATES.find((t) => t.key === key) || PARCEL_WA_TEMPLATES[0];
+    setWaModalParcel(parcel);
+    setWaTemplateKey(key);
+    setWaMessage(tpl.build(parcel));
+  };
+
+  const handleSelectWaTemplate = (key) => {
+    if (!waModalParcel) return;
+    const tpl = PARCEL_WA_TEMPLATES.find((t) => t.key === key) || PARCEL_WA_TEMPLATES[0];
+    setWaTemplateKey(key);
+    setWaMessage(tpl.build(waModalParcel));
+  };
+
+  const handleSendWa = async () => {
+    if (!waModalParcel || !waMessage.trim()) return;
+    const digits = getParcelDigits(waModalParcel);
+    if (!digits) {
+      toast.error('Valid WhatsApp / mobile number not found for this devotee.');
+      return;
+    }
+    setWaSending(true);
+    try {
+      await apiRequest('/api/devotees/communicate', {
+        method: 'POST',
+        body: JSON.stringify({
+          devoteeId: waModalParcel.devotee_id,
+          phone: digits,
+          message: waMessage.trim(),
+          category: 'parcel',
+          subType: waTemplateKey,
+        }),
+      }).catch(() => {});
+      const url = `https://wa.me/${digits}?text=${encodeURIComponent(waMessage.trim())}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+      toast.success(`WhatsApp opened for ${waModalParcel.full_name}`);
+      setWaModalParcel(null);
+    } finally {
+      setWaSending(false);
+    }
   };
 
   const handleQuickStatusChange = async (parcel, nextStatus) => {
@@ -976,7 +1062,7 @@ export default function Parcels({ user }) {
                   const navUrl = buildGoogleMapsDirectionsUrl(
                     geo ? { ...p, latitude: geo.latitude, longitude: geo.longitude } : p
                   );
-                  const waUrl = buildParcelWhatsAppUrl(p);
+                  const hasPhone = Boolean(getParcelDigits(p));
                   const statusList = isDelhivery
                     ? DELHIVERY_STATUSES
                     : SELF_DELIVERY_STATUSES;
@@ -1075,16 +1161,15 @@ export default function Parcels({ user }) {
                             {p.workflow_status === 'Delivered' ? 'Delivered ✓' : 'Not Delivered'}
                           </button>
                         )}
-                        {waUrl && (
-                          <a
-                            href={waUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Send WhatsApp update"
+                        {hasPhone && (
+                          <button
+                            type="button"
+                            onClick={() => openWaModal(p)}
+                            title="Auto-generated WhatsApp message for current status"
                             className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"
                           >
                             <MessageCircle className="h-3.5 w-3.5" />
-                          </a>
+                          </button>
                         )}
                         {navUrl ? (
                           <a
@@ -1371,6 +1456,91 @@ export default function Parcels({ user }) {
           loadAll();
         }}
       />
+
+      {/* Auto-Generated WhatsApp Message Modal */}
+      {waModalParcel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <div className="rounded-xl bg-emerald-50 p-2 text-emerald-600">
+                  <MessageCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    WhatsApp Message — {waModalParcel.full_name}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Current Status: <strong>{waModalParcel.workflow_status}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaModalParcel(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div>
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Message Template (Auto-selected by status)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {PARCEL_WA_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.key}
+                      type="button"
+                      onClick={() => handleSelectWaTemplate(tpl.key)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        waTemplateKey === tpl.key
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Message Preview (Editable)
+                </label>
+                <textarea
+                  rows={4}
+                  value={waMessage}
+                  onChange={(e) => setWaMessage(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWaModalParcel(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={waSending || !waMessage.trim()}
+                  onClick={handleSendWa}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {waSending ? 'Opening...' : 'Send on WhatsApp'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

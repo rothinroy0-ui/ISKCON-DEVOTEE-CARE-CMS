@@ -14,7 +14,6 @@ const Devotees = lazy(() => import('./pages/Devotees'));
 const Birthdays = lazy(() => import('./pages/Birthdays'));
 const Anniversaries = lazy(() => import('./pages/Anniversaries'));
 const Parcels = lazy(() => import('./pages/Parcels'));
-const ParcelCommunication = lazy(() => import('./pages/ParcelCommunication'));
 const DevoteeGreetings = lazy(() => import('./pages/DevoteeGreetings'));
 const DevoteeCalling = lazy(() => import('./pages/DevoteeCalling'));
 const Removals = lazy(() => import('./pages/Removals'));
@@ -156,10 +155,6 @@ export default function App() {
               {activePage === 'parcels' && hasPermission(user, 'parcels') && (
                 <Parcels user={user} />
               )}
-              {activePage === 'parcel-communication' &&
-                hasPermission(user, 'parcel_communication') && (
-                  <ParcelCommunication user={user} />
-                )}
               {activePage === 'devotee-greetings' &&
                 hasPermission(user, 'devotee_greetings') && (
                   <DevoteeGreetings user={user} />

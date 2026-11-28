@@ -187,12 +187,6 @@ export default function Layout({
   const parcelItems = [
     { id: 'parcels', label: t.navParcels, icon: Package, perm: 'parcels' },
     {
-      id: 'parcel-communication',
-      label: t.navParcelCommunication || 'Parcel Communication',
-      icon: Truck,
-      perm: 'parcel_communication',
-    },
-    {
       id: 'devotee-greetings',
       label: t.navDevoteeGreetings || 'Devotee Greetings',
       icon: Sparkles,
