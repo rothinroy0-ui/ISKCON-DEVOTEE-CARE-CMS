@@ -21,17 +21,19 @@ let appPromise = null;
 
 async function createApp() {
   const db = await initDb();
-  await Promise.all([
-    ensureRecycleBinSchema(db).catch((err) =>
-      console.error('RecycleBin migration warning:', err?.message)
-    ),
-    ensureVisitPlannerSchema(db).catch((err) =>
-      console.error('VisitPlanner migration warning:', err?.message)
-    ),
-    ensureParcelManagementSchema(db).catch((err) =>
-      console.error('ParcelManagement migration warning:', err?.message)
-    ),
-  ]);
+  if (!process.env.VERCEL) {
+    await Promise.all([
+      ensureRecycleBinSchema(db).catch((err) =>
+        console.error('RecycleBin migration warning:', err?.message)
+      ),
+      ensureVisitPlannerSchema(db).catch((err) =>
+        console.error('VisitPlanner migration warning:', err?.message)
+      ),
+      ensureParcelManagementSchema(db).catch((err) =>
+        console.error('ParcelManagement migration warning:', err?.message)
+      ),
+    ]);
+  }
   const authMiddleware = createAuthMiddleware(db);
 
   // Keep the devotee cache warm on long-running servers. Serverless functions

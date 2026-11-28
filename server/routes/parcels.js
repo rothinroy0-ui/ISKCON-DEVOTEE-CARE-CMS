@@ -3,6 +3,7 @@ const zlib = require('node:zlib');
 const { logAudit } = require('../db');
 const { invalidateDevoteeCache } = require('../devoteeCache');
 const { getLocalToday } = require('../utils/birthday');
+const { ensureParcelManagementSchema } = require('../parcelManagementMigration');
 
 function extractTextFromPdfBuffer(buffer) {
   try {
@@ -209,6 +210,22 @@ async function syncLegacyBirthdayParcels(db) {
 function createParcelRoutes(db, { requireAuth, requirePermission }) {
   const router = express.Router();
   router.use(requireAuth);
+
+  let schemaReadyPromise = null;
+  router.use(async (_req, _res, next) => {
+    try {
+      if (!schemaReadyPromise) {
+        schemaReadyPromise = ensureParcelManagementSchema(db).catch((err) => {
+          schemaReadyPromise = null;
+          console.error('Parcel schema lazy check warning:', err?.message);
+        });
+      }
+      await schemaReadyPromise;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.get(
     '/dashboard',
