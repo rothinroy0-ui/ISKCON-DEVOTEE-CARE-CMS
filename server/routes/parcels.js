@@ -179,12 +179,12 @@ async function syncLegacyBirthdayParcels(db) {
         )
     `);
 
-    // 2. Ensure any parcel with gift_status = 'delivered' is synced to workflow_status = 'Delivered' with delivery_date
+    // 2. Ensure any parcel with active gift_status is synced to workflow_status and is_archived = FALSE
     await db.query(`
       UPDATE parcels
          SET workflow_status = CASE
                WHEN gift_status = 'delivered' THEN 'Delivered'
-               WHEN gift_status = 'in_transit' AND workflow_status = 'Registered' THEN 'In Transit'
+               WHEN gift_status = 'in_transit' AND workflow_status IN ('Registered', 'Ready for Dispatch') THEN 'In Transit'
                WHEN gift_status = 'packed' AND workflow_status = 'Registered' THEN 'Ready for Dispatch'
                ELSE workflow_status
              END,
@@ -193,9 +193,13 @@ async function syncLegacyBirthdayParcels(db) {
                ELSE delivery_date
              END,
              parcel_code = COALESCE(parcel_code, 'PCL-' || parcel_year || '-' || LPAD(id::text, 4, '0')),
-             is_archived = CASE WHEN gift_status = 'none' THEN TRUE ELSE FALSE END
-       WHERE (gift_status = 'delivered' AND (workflow_status <> 'Delivered' OR delivery_date IS NULL))
-          OR parcel_code IS NULL
+             is_archived = FALSE
+       WHERE gift_status IN ('packed', 'in_transit', 'delivered')
+         AND (
+           is_archived = TRUE
+           OR parcel_code IS NULL
+           OR (gift_status = 'delivered' AND (workflow_status <> 'Delivered' OR delivery_date IS NULL))
+         )
     `);
   } catch (err) {
     console.error('syncLegacyBirthdayParcels warning:', err?.message);
@@ -455,10 +459,12 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                  pt.trip_code,
                  pt.trip_name
           FROM parcels p
-          JOIN devotee_data d ON d.id = p.devotee_id AND d.deleted_at IS NULL
+          LEFT JOIN devotee_data d ON d.id = p.devotee_id
           LEFT JOIN devotee_locations dl ON dl.devotee_id = p.devotee_id AND dl.failed = FALSE
           LEFT JOIN parcel_trips pt ON pt.id = p.trip_id
-          WHERE p.is_archived = FALSE AND p.gift_status <> 'none'
+          WHERE COALESCE(p.is_archived, FALSE) = FALSE
+            AND p.gift_status <> 'none'
+            AND (d.id IS NULL OR d.deleted_at IS NULL)
           ORDER BY p.updated_at DESC, p.id DESC
         `);
 

@@ -158,18 +158,61 @@ export default function Parcels({ user }) {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [parcelsRes, dashRes, volRes, tripsRes] = await Promise.all([
+      const [parcelsOut, dashOut, volOut, tripsOut] = await Promise.allSettled([
         apiRequest('/api/parcels', { cache: false }),
         apiRequest('/api/parcels/dashboard', { cache: false }),
         apiRequest('/api/parcels/volunteers', { cache: true }),
         apiRequest('/api/parcels/trips', { cache: false }),
       ]);
-      setParcels(parcelsRes.parcels || []);
-      setDashboard(dashRes);
-      setVolunteers(volRes.volunteers || []);
-      setTrips(tripsRes.trips || []);
-    } catch (err) {
-      toast.error(err.message || 'Failed to load Parcel Management data');
+
+      let loadedParcels =
+        parcelsOut.status === 'fulfilled' ? parcelsOut.value?.parcels || [] : [];
+
+      if (parcelsOut.status === 'rejected') {
+        toast.error(parcelsOut.reason?.message || 'Failed to load parcels');
+        try {
+          const devRes = await apiRequest('/api/devotees?sort=upcoming_birthday', {
+            cache: false,
+          });
+          loadedParcels = (devRes.devotees || [])
+            .filter(
+              (d) =>
+                !d.removed_categories?.includes('parcel') &&
+                d.gift_status &&
+                d.gift_status !== 'none'
+            )
+            .map((d) => ({
+              id: d.id,
+              devotee_id: d.id,
+              devotee_code: d.devotee_id,
+              parcel_code: `PCL-${new Date().getFullYear()}-${String(d.id).padStart(4, '0')}`,
+              full_name: d.full_name,
+              initiated_name: d.initiated_name,
+              contact_no: d.contact_no || d.phone,
+              whatsapp_no: d.whatsapp_no,
+              town_city: d.town_city || d.city,
+              full_address: d.full_address || d.address,
+              latitude: d.latitude,
+              longitude: d.longitude,
+              distance_km: d.distance_km,
+              delivery_method: 'self_delivery',
+              parcel_category: 'Regular Devotee Parcel',
+              workflow_status:
+                d.gift_status === 'delivered'
+                  ? 'Delivered'
+                  : d.gift_status === 'in_transit'
+                  ? 'In Transit'
+                  : 'Ready for Dispatch',
+            }));
+        } catch {
+          // ignore fallback error
+        }
+      }
+
+      setParcels(loadedParcels);
+      if (dashOut.status === 'fulfilled') setDashboard(dashOut.value);
+      if (volOut.status === 'fulfilled') setVolunteers(volOut.value?.volunteers || []);
+      if (tripsOut.status === 'fulfilled') setTrips(tripsOut.value?.trips || []);
     } finally {
       setLoading(false);
     }
