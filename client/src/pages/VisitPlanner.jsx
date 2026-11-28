@@ -124,6 +124,13 @@ function optimizeOrder(points, start) {
 
 function FitBounds({ stops }) {
   const map = useMap();
+  // Only refit when the set of pins actually changes, not on every render
+  // (otherwise typing in the search box or changing a status would snap the
+  // map back and fight the user's pan/zoom).
+  const signature = stops
+    .map((stop) => `${stop.id}:${Number(stop.lat).toFixed(5)},${Number(stop.lng).toFixed(5)}`)
+    .join('|');
+
   useEffect(() => {
     if (!stops.length) {
       map.setView([TEMPLE.lat, TEMPLE.lng], 12);
@@ -134,7 +141,8 @@ function FitBounds({ stops }) {
       ...stops.map((s) => [s.lat, s.lng]),
     ];
     map.fitBounds(points, { padding: [36, 36], maxZoom: 15 });
-  }, [stops, map]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, map]);
   return null;
 }
 
