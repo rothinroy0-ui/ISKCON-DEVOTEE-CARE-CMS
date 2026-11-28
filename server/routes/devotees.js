@@ -986,6 +986,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
                   gift_status = $6,
                   workflow_status = $7,
                   is_archived = $8,
+                  delivery_date = CASE WHEN $6 = 'delivered' THEN COALESCE(delivery_date, CURRENT_DATE) ELSE delivery_date END,
                   updated_by = $9,
                   updated_by_name = $10,
                   updated_at = NOW()

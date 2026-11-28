@@ -1005,6 +1005,17 @@ export default function Parcels({ user }) {
                                 {p.trip_code} #{p.route_order}
                               </span>
                             )}
+                            {p.workflow_status === 'Delivered' && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Delivered:{' '}
+                                {new Date(p.delivery_date || p.updated_at).toLocaleDateString(undefined, {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </span>
+                            )}
                           </div>
 
                           {p.full_address && (

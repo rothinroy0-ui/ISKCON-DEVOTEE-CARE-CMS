@@ -140,6 +140,68 @@ async function recordParcelHistory(
   );
 }
 
+async function syncLegacyBirthdayParcels(db) {
+  try {
+    // 1. Sync any devotees marked packed/in_transit/delivered in devotee_birthday_wishes that are missing from parcels
+    await db.query(`
+      INSERT INTO parcels (
+        devotee_id, devotee_code, full_name, contact_no, town_city, full_address,
+        parcel_year, gift_status, workflow_status, occasion, delivery_date, is_archived, updated_at
+      )
+      SELECT
+        d.id,
+        COALESCE(d.devotee_id, ''),
+        COALESCE(d.full_name, ''),
+        COALESCE(d.contact_no::text, ''),
+        COALESCE(d.town_city, ''),
+        COALESCE(d.full_address, ''),
+        w.wish_year,
+        w.gift_status,
+        CASE w.gift_status
+          WHEN 'delivered' THEN 'Delivered'
+          WHEN 'in_transit' THEN 'In Transit'
+          ELSE 'Ready for Dispatch'
+        END,
+        'Birthday',
+        CASE WHEN w.gift_status = 'delivered' THEN w.wished_at::date ELSE NULL END,
+        FALSE,
+        w.wished_at
+      FROM devotee_birthday_wishes w
+      JOIN devotee_data d ON d.id::text = w.devotee_id AND d.deleted_at IS NULL
+      WHERE w.gift_status IN ('packed', 'in_transit', 'delivered')
+        AND NOT EXISTS (
+          SELECT 1 FROM devotee_removals rem
+          WHERE rem.devotee_id = d.id AND rem.category = 'parcel'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM parcels p
+          WHERE p.devotee_id = d.id AND p.parcel_year = w.wish_year AND p.is_archived = FALSE
+        )
+    `);
+
+    // 2. Ensure any parcel with gift_status = 'delivered' is synced to workflow_status = 'Delivered' with delivery_date
+    await db.query(`
+      UPDATE parcels
+         SET workflow_status = CASE
+               WHEN gift_status = 'delivered' THEN 'Delivered'
+               WHEN gift_status = 'in_transit' AND workflow_status = 'Registered' THEN 'In Transit'
+               WHEN gift_status = 'packed' AND workflow_status = 'Registered' THEN 'Ready for Dispatch'
+               ELSE workflow_status
+             END,
+             delivery_date = CASE
+               WHEN gift_status = 'delivered' AND delivery_date IS NULL THEN updated_at::date
+               ELSE delivery_date
+             END,
+             parcel_code = COALESCE(parcel_code, 'PCL-' || parcel_year || '-' || LPAD(id::text, 4, '0')),
+             is_archived = CASE WHEN gift_status = 'none' THEN TRUE ELSE FALSE END
+       WHERE (gift_status = 'delivered' AND (workflow_status <> 'Delivered' OR delivery_date IS NULL))
+          OR parcel_code IS NULL
+    `);
+  } catch (err) {
+    console.error('syncLegacyBirthdayParcels warning:', err?.message);
+  }
+}
+
 function createParcelRoutes(db, { requireAuth, requirePermission }) {
   const router = express.Router();
   router.use(requireAuth);
@@ -149,6 +211,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     requirePermission('parcels', 'devotees_edit'),
     async (_req, res, next) => {
       try {
+        await syncLegacyBirthdayParcels(db);
         const [summaryRes, byStatusRes, recentHistoryRes] = await Promise.all([
           db.query(`
             SELECT
@@ -372,6 +435,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     requirePermission('parcels', 'devotees_edit'),
     async (req, res, next) => {
       try {
+        await syncLegacyBirthdayParcels(db);
         const {
           delivery_method = 'all',
           category = 'all',
