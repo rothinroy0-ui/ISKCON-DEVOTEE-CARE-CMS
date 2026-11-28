@@ -25,6 +25,7 @@ import {
   Route as RouteIcon,
   Loader2,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -32,6 +33,7 @@ import { useConfirm } from '../components/ConfirmModal';
 import { hasPermission } from '../utils/permissions';
 import { exportCelebrationPdf } from '../utils/pdfExport';
 import ParcelRegistrationModal from '../components/ParcelRegistrationModal';
+import ParcelAiExtractModal from '../components/ParcelAiExtractModal';
 import ParcelDetailModal, {
   DELHIVERY_STATUSES,
   SELF_DELIVERY_STATUSES,
@@ -136,6 +138,7 @@ export default function Parcels({ user }) {
 
   // Modals
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [detailParcel, setDetailParcel] = useState(null);
 
   // Route Trip Creation
@@ -233,7 +236,9 @@ export default function Parcels({ user }) {
 
   const filteredParcels = useMemo(() => {
     let list = parcels;
-    if (activeTab === 'delhivery') {
+    if (activeTab === 'delivered') {
+      list = list.filter((p) => p.workflow_status === 'Delivered');
+    } else if (activeTab === 'delhivery') {
       list = list.filter((p) => p.delivery_method === 'delhivery');
     } else if (activeTab === 'self_delivery') {
       list = list.filter((p) => p.delivery_method === 'self_delivery');
@@ -522,6 +527,12 @@ export default function Parcels({ user }) {
             { id: 'dashboard', label: 'Parcel Dashboard', icon: LayoutDashboard },
             { id: 'all', label: `All Parcels (${parcels.length})`, icon: Package },
             {
+              id: 'delivered',
+              label: `Delivered (${parcels.filter((p) => p.workflow_status === 'Delivered').length})`,
+              icon: CheckCircle2,
+              accent: 'emerald',
+            },
+            {
               id: 'delhivery',
               label: `Delhivery Courier (${parcels.filter((p) => p.delivery_method === 'delhivery').length})`,
               icon: Truck,
@@ -565,14 +576,24 @@ export default function Parcels({ user }) {
         </div>
 
         {canEdit && (
-          <button
-            type="button"
-            onClick={() => setRegisterOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
-          >
-            <Plus className="h-4 w-4" />
-            Register New Parcel
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-violet-700 transition hover:bg-violet-100"
+            >
+              <Sparkles className="h-4 w-4" />
+              AI Upload
+            </button>
+            <button
+              type="button"
+              onClick={() => setRegisterOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+            >
+              <Plus className="h-4 w-4" />
+              Register New Parcel
+            </button>
+          </div>
         )}
       </div>
 
@@ -708,8 +729,9 @@ export default function Parcels({ user }) {
         </div>
       )}
 
-      {/* 2. ALL PARCELS / DELHIVERY / SELF DELIVERY LIST */}
+      {/* 2. ALL PARCELS / DELIVERED / DELHIVERY / SELF DELIVERY LIST */}
       {(activeTab === 'all' ||
+        activeTab === 'delivered' ||
         activeTab === 'delhivery' ||
         activeTab === 'self_delivery') && (
         <div className="space-y-4">
@@ -1289,6 +1311,15 @@ export default function Parcels({ user }) {
         volunteers={volunteers}
         onRegistered={(p) => {
           toast.success(`Registered ${p.parcel_code} (${p.delivery_method === 'delhivery' ? 'Delhivery' : 'Self Delivery'})`);
+          loadAll();
+        }}
+      />
+
+      <ParcelAiExtractModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        onApplied={() => {
+          toast.success('AI extracted parcel data applied!');
           loadAll();
         }}
       />

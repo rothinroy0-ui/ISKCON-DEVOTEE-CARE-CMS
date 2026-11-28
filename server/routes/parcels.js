@@ -946,6 +946,252 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     }
   );
 
+  router.post(
+    '/ai-extract',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const {
+          fileName = '',
+          mimeType = '',
+          textContent = '',
+          base64Data = '',
+          prompt = '',
+        } = req.body || {};
+
+        if (!String(textContent || '').trim() && !String(base64Data || '').trim()) {
+          return res.status(400).json({ error: 'Please upload a file with readable content.' });
+        }
+
+        let extracted = [];
+        let usedAiEngine = 'smart-parser';
+
+        // Optional Gemini Vision/Text extraction when GEMINI_API_KEY is configured
+        const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+        if (apiKey) {
+          try {
+            const parts = [
+              {
+                text: `Extract parcel/courier/delivery records from this uploaded file (${fileName}). User goal: "${
+                  prompt || 'Extract devotee name, phone, city, address, AWB number, courier partner, tracking URL, delivery method, workflow status, dispatch date, and category'
+                }". Return ONLY valid JSON array of objects with keys: full_name, devotee_code, phone, town_city, full_address, delivery_method ("delhivery" or "self_delivery"), parcel_category ("Regular Devotee Parcel" or "Special Mahaprasad Gift Box"), workflow_status, awb_number, courier_partner, tracking_url, dispatch_date, remarks.`,
+              },
+            ];
+            if (textContent) {
+              parts.push({ text: String(textContent).slice(0, 30000) });
+            } else if (base64Data) {
+              parts.push({
+                inline_data: {
+                  mime_type: mimeType || 'image/png',
+                  data: String(base64Data),
+                },
+              });
+            }
+
+            const geminiResp = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts }] }),
+                signal: AbortSignal.timeout(20000),
+              }
+            );
+            if (geminiResp.ok) {
+              const geminiData = await geminiResp.json();
+              const rawText =
+                geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+              const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+              if (jsonMatch) {
+                const parsed = JSON.parse(jsonMatch[0]);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                  extracted = parsed;
+                  usedAiEngine = 'gemini';
+                }
+              }
+            }
+          } catch {
+            // Fallback to built-in smart parser
+          }
+        }
+
+        // Built-in Smart AI Pattern Extractor (works offline & without external keys)
+        if (extracted.length === 0) {
+          const rawText = String(textContent || '').trim();
+          const lines = rawText
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+
+          // Try JSON array first
+          if (rawText.startsWith('[') || rawText.startsWith('{')) {
+            try {
+              const parsed = JSON.parse(rawText);
+              const arr = Array.isArray(parsed) ? parsed : [parsed];
+              extracted = arr.map((item) => ({
+                full_name: item.full_name || item.name || item.recipient || '',
+                devotee_code: item.devotee_code || item.devotee_id || '',
+                phone: String(item.phone || item.mobile || item.contact_no || ''),
+                town_city: item.town_city || item.city || '',
+                full_address: item.full_address || item.address || '',
+                delivery_method:
+                  String(item.delivery_method || '').toLowerCase().includes('self')
+                    ? 'self_delivery'
+                    : item.awb_number || item.awb
+                    ? 'delhivery'
+                    : 'self_delivery',
+                parcel_category: item.parcel_category || 'Regular Devotee Parcel',
+                workflow_status: item.workflow_status || item.status || '',
+                awb_number: item.awb_number || item.awb || '',
+                courier_partner: item.courier_partner || 'Delhivery',
+                tracking_url: item.tracking_url || '',
+                dispatch_date: item.dispatch_date || '',
+                remarks: item.remarks || '',
+              }));
+            } catch {
+              // continue to line/text extraction
+            }
+          }
+
+          // Try CSV/TSV table rows if multiple lines with commas/tabs
+          if (extracted.length === 0 && lines.length >= 2 && /[,|\t]/.test(lines[0])) {
+            const sep = lines[0].includes('\t') ? '\t' : ',';
+            const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase());
+            const hasHeaderKeywords = headers.some((h) =>
+              /name|phone|mobile|awb|status|city|address|devotee|tracking/.test(h)
+            );
+            if (hasHeaderKeywords) {
+              for (const line of lines.slice(1, 51)) {
+                const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+                const obj = {};
+                headers.forEach((h, i) => {
+                  const val = cols[i] || '';
+                  if (/devotee.?id|code/.test(h)) obj.devotee_code = val;
+                  else if (/name|recipient/.test(h)) obj.full_name = val;
+                  else if (/phone|mobile|contact/.test(h)) obj.phone = val;
+                  else if (/city|town/.test(h)) obj.town_city = val;
+                  else if (/address/.test(h)) obj.full_address = val;
+                  else if (/awb|waybill/.test(h)) obj.awb_number = val;
+                  else if (/track/.test(h)) obj.tracking_url = val;
+                  else if (/status/.test(h)) obj.workflow_status = val;
+                  else if (/method|mode/.test(h)) obj.delivery_method = val;
+                  else if (/date/.test(h)) obj.dispatch_date = val;
+                  else if (/courier/.test(h)) obj.courier_partner = val;
+                  else if (/remark|note/.test(h)) obj.remarks = val;
+                });
+                if (obj.full_name || obj.phone || obj.awb_number || obj.devotee_code) {
+                  extracted.push({
+                    ...obj,
+                    delivery_method:
+                      String(obj.delivery_method || '').toLowerCase().includes('self')
+                        ? 'self_delivery'
+                        : obj.awb_number
+                        ? 'delhivery'
+                        : 'self_delivery',
+                    courier_partner: obj.courier_partner || 'Delhivery',
+                  });
+                }
+              }
+            }
+          }
+
+          // Fallback: free-form text / receipt / label extraction
+          if (extracted.length === 0 && rawText) {
+            const phoneMatch = rawText.match(/(?:\+?91[\s-]?)?([6-9]\d{9})\b/);
+            const awbMatch =
+              rawText.match(/(?:awb|waybill|tracking\s*(?:no|id|#))[:\s#-]*([A-Z0-9-]{6,20})/i) ||
+              rawText.match(/\b(\d{11,16})\b/);
+            const urlMatch = rawText.match(/https?:\/\/[^\s"'<>]+/i);
+            const idMatch = rawText.match(/\b(ISKCON[_-]?DGP[_-]?\d+)\b/i);
+            const nameMatch = rawText.match(/(?:name|to|devotee|recipient)[:\s-]+([^\n,;]{3,50})/i);
+            const cityMatch = rawText.match(/(?:city|town)[:\s-]+([^\n,;]{2,40})/i);
+            const statusMatch = rawText.match(
+              /\b(Delivered|Out for Delivery|In Transit|Handed Over|Ready for Dispatch|Ready for Delivery|Volunteer Assigned|Rescheduled|Returned|Failed)\b/i
+            );
+            const dateMatch = rawText.match(/\b(\d{4}-\d{2}-\d{2}|\d{2}[/-]\d{2}[/-]\d{4})\b/);
+
+            const isDelhivery =
+              /delhivery|awb|waybill|courier/i.test(rawText) || Boolean(awbMatch);
+
+            extracted.push({
+              full_name: nameMatch ? nameMatch[1].trim() : '',
+              devotee_code: idMatch ? idMatch[1].toUpperCase() : '',
+              phone: phoneMatch ? phoneMatch[1] : '',
+              town_city: cityMatch ? cityMatch[1].trim() : '',
+              full_address: '',
+              delivery_method: isDelhivery ? 'delhivery' : 'self_delivery',
+              parcel_category: /gift\s*box|mahaprasad/i.test(rawText)
+                ? 'Special Mahaprasad Gift Box'
+                : 'Regular Devotee Parcel',
+              workflow_status: statusMatch ? statusMatch[1] : '',
+              awb_number: awbMatch ? awbMatch[1] : '',
+              courier_partner: isDelhivery ? 'Delhivery' : '',
+              tracking_url: urlMatch ? urlMatch[0] : '',
+              dispatch_date: dateMatch ? dateMatch[1] : '',
+              remarks: prompt ? `Extracted for: ${prompt}` : `From ${fileName}`,
+            });
+          }
+        }
+
+        // Match extracted records against existing devotees & active parcels
+        const [devRes, parcelRes] = await Promise.all([
+          db.query(
+            `SELECT id, devotee_id, full_name, contact_no, whatsapp_no, town_city, full_address
+             FROM devotee_data WHERE deleted_at IS NULL`
+          ),
+          db.query(
+            `SELECT id, devotee_id, parcel_code, awb_number, full_name, workflow_status, delivery_method
+             FROM parcels WHERE is_archived = FALSE AND gift_status <> 'none'`
+          ),
+        ]);
+
+        const devotees = devRes.rows;
+        const activeParcels = parcelRes.rows;
+
+        const enriched = extracted.map((item, idx) => {
+          const cleanPhone = String(item.phone || '').replace(/\D/g, '').slice(-10);
+          const cleanCode = String(item.devotee_code || '').trim().toLowerCase();
+          const cleanName = String(item.full_name || '').trim().toLowerCase();
+          const cleanAwb = String(item.awb_number || '').trim().toLowerCase();
+
+          const matchedDevotee = devotees.find(
+            (d) =>
+              (cleanCode && String(d.devotee_id || '').toLowerCase() === cleanCode) ||
+              (cleanPhone &&
+                (String(d.contact_no || '').endsWith(cleanPhone) ||
+                  String(d.whatsapp_no || '').endsWith(cleanPhone))) ||
+              (cleanName && String(d.full_name || '').toLowerCase() === cleanName)
+          );
+
+          const matchedParcel = activeParcels.find(
+            (p) =>
+              (cleanAwb && String(p.awb_number || '').toLowerCase() === cleanAwb) ||
+              (matchedDevotee && p.devotee_id === matchedDevotee.id)
+          );
+
+          return {
+            index: idx + 1,
+            ...item,
+            matched_devotee: matchedDevotee
+              ? {
+                  id: matchedDevotee.id,
+                  devotee_id: matchedDevotee.devotee_id,
+                  full_name: matchedDevotee.full_name,
+                  contact_no: String(matchedDevotee.contact_no || ''),
+                  town_city: matchedDevotee.town_city || '',
+                }
+              : null,
+            matched_parcel: matchedParcel || null,
+          };
+        });
+
+        res.json({ records: enriched, usedAiEngine });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   return router;
 }
 
