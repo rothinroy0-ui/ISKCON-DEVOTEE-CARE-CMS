@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Camera, Trash2 } from 'lucide-react';
+import { X, Camera, Trash2, MapPin, Navigation, Loader2 } from 'lucide-react';
+import { apiRequest } from '../api';
 import { useImagePreview } from './ImagePreviewModal';
+import {
+  TEMPLE,
+  haversineKm,
+  getDevoteeDistanceKm,
+  buildGoogleMapsDirectionsUrl,
+} from '../utils/geo';
 
 const SPIRITUAL_MASTERS = [
   'H.H. JAYAPATAKA SWAMI GURUMAHARAJ',
@@ -65,6 +72,8 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [geoInfo, setGeoInfo] = useState(null);
+  const [checkingDist, setCheckingDist] = useState(false);
   const fileRef = useRef(null);
 
   useEffect(() => {
@@ -93,10 +102,44 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
     } else {
       setForm(EMPTY_FORM);
     }
+    setGeoInfo(null);
     setError('');
   }, [devotee, isOpen]);
 
   if (!isOpen) return null;
+
+  const resolvedDevotee = geoInfo
+    ? { ...devotee, latitude: geoInfo.latitude, longitude: geoInfo.longitude, distance_km: geoInfo.distance_km }
+    : devotee;
+  const distanceKm = devotee ? getDevoteeDistanceKm(resolvedDevotee) : null;
+  const directionsUrl = devotee ? buildGoogleMapsDirectionsUrl(resolvedDevotee) : null;
+
+  const handleCheckDistance = async () => {
+    if (!devotee?.id) return;
+    setCheckingDist(true);
+    try {
+      const res = await apiRequest('/api/devotees/visit-planner/locations', {
+        method: 'POST',
+        body: JSON.stringify({ ids: [devotee.id] }),
+      });
+      const loc = (res?.locations || []).find((l) => l.devotee_id === devotee.id);
+      if (loc && Number.isFinite(Number(loc.latitude)) && Number.isFinite(Number(loc.longitude))) {
+        const lat = Number(loc.latitude);
+        const lng = Number(loc.longitude);
+        setGeoInfo({
+          latitude: lat,
+          longitude: lng,
+          distance_km: Number(haversineKm(TEMPLE, { lat, lng }).toFixed(1)),
+        });
+      } else {
+        setError('Could not locate this address on the map. Please verify Town/City or Full Address.');
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to calculate distance');
+    } finally {
+      setCheckingDist(false);
+    }
+  };
 
   const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
@@ -196,6 +239,49 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               />
             </div>
           </div>
+
+          {devotee?.id && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-2.5 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-emerald-800">
+                <MapPin className="h-4 w-4 text-emerald-600" />
+                {distanceKm !== null ? (
+                  <span>Distance from ISKCON Durgapur: {distanceKm} km</span>
+                ) : (
+                  <span className="text-slate-600">
+                    Distance from ISKCON Durgapur: Not calculated yet
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {distanceKm === null && (
+                  <button
+                    type="button"
+                    onClick={handleCheckDistance}
+                    disabled={checkingDist}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-emerald-700 ring-1 ring-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
+                  >
+                    {checkingDist ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <MapPin className="h-3.5 w-3.5" />
+                    )}
+                    {checkingDist ? 'Locating...' : 'Calculate Distance (km)'}
+                  </button>
+                )}
+                {directionsUrl && (
+                  <a
+                    href={directionsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700"
+                  >
+                    <Navigation className="h-3.5 w-3.5" />
+                    Navigate
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>

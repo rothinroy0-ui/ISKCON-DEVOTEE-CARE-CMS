@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
   Package,
   Truck,
@@ -11,6 +14,9 @@ import {
   FileSpreadsheet,
   FileText,
   Trash2,
+  Navigation,
+  Map as MapIcon,
+  Loader2,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -18,6 +24,50 @@ import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
 import { hasPermission } from '../utils/permissions';
+import {
+  TEMPLE,
+  haversineKm,
+  getDevoteeDistanceKm,
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsRouteUrl,
+} from '../utils/geo';
+
+function numberedIcon(number) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:#4f46e5;color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35)">${number}</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+}
+
+const templeIcon = L.divIcon({
+  className: '',
+  html: `<div style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:10px;background:#b91c1c;color:#fff;font-size:14px;border:2px solid #fff;box-shadow:0 1px 5px rgba(15,23,42,.4)">★</div>`,
+  iconSize: [30, 30],
+  iconAnchor: [15, 15],
+});
+
+function FitParcelBounds({ stops }) {
+  const map = useMap();
+  const signature = stops
+    .map((s) => `${s.id}:${Number(s.lat).toFixed(4)},${Number(s.lng).toFixed(4)}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!stops.length) {
+      map.setView([TEMPLE.lat, TEMPLE.lng], 12);
+      return;
+    }
+    const points = [
+      [TEMPLE.lat, TEMPLE.lng],
+      ...stops.map((s) => [Number(s.lat), Number(s.lng)]),
+    ];
+    map.fitBounds(points, { padding: [36, 36], maxZoom: 13 });
+  }, [signature, map]);
+
+  return null;
+}
 
 const GIFT_OPTIONS = [
   { value: 'none', label: 'No Gift' },
@@ -57,6 +107,9 @@ export default function Parcels({ user }) {
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [showMap, setShowMap] = useState(true);
+  const [locatingMap, setLocatingMap] = useState(false);
+  const [locationMap, setLocationMap] = useState(() => new Map());
 
   const canEdit =
     hasPermission(user, 'parcels') || hasPermission(user, 'devotees_edit');
@@ -175,6 +228,84 @@ export default function Parcels({ user }) {
   useEffect(() => {
     setVisibleCount(60);
   }, [statusFilter, selectedMonth, selectedCities, search]);
+
+  useEffect(() => {
+    const missingIds = allDevotees
+      .filter(
+        (d) =>
+          getDevoteeDistanceKm(d) === null &&
+          !locationMap.has(d.id) &&
+          (d.full_address || d.town_city || d.city)
+      )
+      .slice(0, 100)
+      .map((d) => d.id);
+    if (missingIds.length === 0) return;
+
+    let cancelled = false;
+    setLocatingMap(true);
+    apiRequest('/api/devotees/visit-planner/locations', {
+      method: 'POST',
+      body: JSON.stringify({ ids: missingIds }),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const locs = res?.locations || [];
+        if (locs.length === 0) return;
+        setLocationMap((prev) => {
+          const next = new Map(prev);
+          for (const loc of locs) {
+            const lat = Number(loc.latitude);
+            const lng = Number(loc.longitude);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+              next.set(loc.devotee_id, {
+                latitude: lat,
+                longitude: lng,
+                distance_km: Number(haversineKm(TEMPLE, { lat, lng }).toFixed(1)),
+              });
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLocatingMap(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [allDevotees]);
+
+  const mappedParcelStops = useMemo(() => {
+    const stops = [];
+    for (const d of filteredDevotees) {
+      const geo = locationMap.get(d.id);
+      const lat = geo?.latitude ?? Number(d.latitude);
+      const lng = geo?.longitude ?? Number(d.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+        const distKm =
+          geo?.distance_km ??
+          getDevoteeDistanceKm(d) ??
+          Number(haversineKm(TEMPLE, { lat, lng }).toFixed(1));
+        stops.push({ ...d, lat, lng, distKm });
+      }
+    }
+    return stops;
+  }, [filteredDevotees, locationMap]);
+
+  const routePositions = useMemo(() => {
+    if (mappedParcelStops.length === 0) return [];
+    return [
+      [TEMPLE.lat, TEMPLE.lng],
+      ...mappedParcelStops.map((s) => [s.lat, s.lng]),
+    ];
+  }, [mappedParcelStops]);
+
+  const fullRouteUrl = useMemo(
+    () => buildGoogleMapsRouteUrl(mappedParcelStops),
+    [mappedParcelStops]
+  );
 
   const packedCount = useMemo(
     () => allDevotees.filter((d) => d.gift_status === 'packed').length,
@@ -825,12 +956,43 @@ export default function Parcels({ user }) {
                           • {d.full_address}
                         </span>
                       )}
+                      {(() => {
+                        const geo = locationMap.get(d.id);
+                        const distKm = geo?.distance_km ?? getDevoteeDistanceKm(d);
+                        if (distKm === null) return null;
+                        return (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                            <MapPin className="h-3 w-3" />
+                            {distKm} km from Durgapur
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
 
+                <div className="flex items-center gap-2">
+                  {(() => {
+                    const geo = locationMap.get(d.id);
+                    const navUrl = buildGoogleMapsDirectionsUrl(
+                      geo ? { ...d, latitude: geo.latitude, longitude: geo.longitude } : d
+                    );
+                    if (!navUrl) return null;
+                    return (
+                      <a
+                        href={navUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Navigate from ISKCON Durgapur"
+                        className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                      >
+                        <Navigation className="h-3.5 w-3.5" />
+                        Navigate
+                      </a>
+                    );
+                  })()}
                 {canEdit && (
-                  <div className="flex items-center gap-2">
+                  <>
                     <select
                       value={d.gift_status || 'none'}
                       onChange={(e) => updateGiftStatus(d, e.target.value)}
@@ -851,8 +1013,9 @@ export default function Parcels({ user }) {
                       <Trash2 className="h-3.5 w-3.5" />
                       Delete
                     </button>
-                  </div>
+                  </>
                 )}
+                </div>
               </div>
             ))}
             {filteredDevotees.length > visibleCount && (
@@ -876,6 +1039,135 @@ export default function Parcels({ user }) {
           </div>
         )}
       </div>
+
+      {/* Parcel Map Navigation (appears when parcels are in the Parcel tab) */}
+      {filteredDevotees.length > 0 && (
+        <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="rounded-xl bg-emerald-50 p-2 text-emerald-600">
+                <MapIcon className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Parcel Map Navigation ({mappedParcelStops.length} mapped)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Delivery locations &amp; distances from ISKCON Durgapur
+                  {locatingMap ? ' · Locating addresses...' : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {fullRouteUrl && (
+                <a
+                  href={fullRouteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+                >
+                  <Navigation className="h-3.5 w-3.5" />
+                  Navigate Route (Google Maps)
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowMap((v) => !v)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {showMap ? 'Hide Map' : 'Show Map'}
+              </button>
+            </div>
+          </div>
+
+          {showMap && (
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              {locatingMap && mappedParcelStops.length === 0 ? (
+                <div className="flex h-72 items-center justify-center gap-2 bg-slate-50 text-xs font-medium text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                  Locating parcel addresses on the map...
+                </div>
+              ) : (
+                <div className="h-[380px] w-full">
+                  <MapContainer
+                    center={[TEMPLE.lat, TEMPLE.lng]}
+                    zoom={12}
+                    scrollWheelZoom
+                    className="h-full w-full z-0"
+                  >
+                    <TileLayer
+                      attribution="&copy; OpenStreetMap contributors"
+                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    />
+                    <FitParcelBounds stops={mappedParcelStops} />
+
+                    <Marker position={[TEMPLE.lat, TEMPLE.lng]} icon={templeIcon}>
+                      <Popup>
+                        <div className="text-xs font-semibold text-slate-900">
+                          {TEMPLE.label}
+                        </div>
+                      </Popup>
+                    </Marker>
+
+                    {mappedParcelStops.map((stop, idx) => {
+                      const navUrl = buildGoogleMapsDirectionsUrl(stop);
+                      return (
+                        <Marker
+                          key={stop.id}
+                          position={[stop.lat, stop.lng]}
+                          icon={numberedIcon(idx + 1)}
+                        >
+                          <Popup>
+                            <div className="min-w-[180px] space-y-1 text-xs">
+                              <div className="font-bold text-slate-900">
+                                #{idx + 1} · {stop.full_name}
+                              </div>
+                              <div className="font-mono text-[11px] text-slate-500">
+                                {stop.devotee_id}
+                              </div>
+                              <div className="font-semibold text-emerald-700">
+                                📍 {stop.distKm} km from Durgapur
+                              </div>
+                              {(stop.full_address || stop.town_city) && (
+                                <div className="text-slate-600">
+                                  {stop.full_address || stop.town_city}
+                                </div>
+                              )}
+                              {navUrl && (
+                                <a
+                                  href={navUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-1 inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
+                                >
+                                  Open Google Maps Directions →
+                                </a>
+                              )}
+                            </div>
+                          </Popup>
+                        </Marker>
+                      );
+                    })}
+
+                    {routePositions.length > 1 && (
+                      <Polyline
+                        positions={routePositions}
+                        pathOptions={{
+                          color: '#4f46e5',
+                          weight: 3,
+                          dashArray: '6 6',
+                          opacity: 0.75,
+                        }}
+                      />
+                    )}
+                  </MapContainer>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

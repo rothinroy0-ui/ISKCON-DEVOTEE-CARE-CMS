@@ -23,12 +23,16 @@ const COMBINED_SQL = `
          w.gift_status     AS wish_gift_status,
          w.wished_at       AS wish_wished_at,
          p.gift_status     AS parcel_gift_status,
+         dl.latitude       AS geo_lat,
+         dl.longitude      AS geo_lng,
          COALESCE(r.categories, ARRAY[]::text[]) AS removed_categories
     FROM devotee_data d
     LEFT JOIN devotee_birthday_wishes w
       ON w.devotee_id = d.id::text AND w.wish_year = $1
     LEFT JOIN parcels p
       ON p.devotee_id = d.id AND p.parcel_year = $1
+    LEFT JOIN devotee_locations dl
+      ON dl.devotee_id = d.id AND dl.failed = FALSE
     LEFT JOIN LATERAL (
       SELECT array_agg(rr.category) AS categories
         FROM devotee_removals rr

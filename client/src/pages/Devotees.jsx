@@ -7,6 +7,8 @@ import {
   Trash2,
   Cake,
   Phone,
+  MapPin,
+  Navigation,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import DevoteeModal from '../components/DevoteeModal';
@@ -15,6 +17,12 @@ import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportDevoteesPdf } from '../utils/pdfExport';
 import { hasPermission } from '../utils/permissions';
+import {
+  TEMPLE,
+  haversineKm,
+  getDevoteeDistanceKm,
+  buildGoogleMapsDirectionsUrl,
+} from '../utils/geo';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -35,6 +43,7 @@ export default function Devotees({ user, t }) {
   const sort = 'devotee_id';
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [locationMap, setLocationMap] = useState(() => new Map());
 
   const canEdit = hasPermission(user, 'devotees_edit');
 
@@ -71,6 +80,50 @@ export default function Devotees({ user, t }) {
     const timer = setTimeout(() => loadDevotees({ limit: 60, offset: 0 }), 150);
     return () => clearTimeout(timer);
   }, [search, month, status]);
+
+  useEffect(() => {
+    const missingIds = devotees
+      .filter(
+        (d) =>
+          getDevoteeDistanceKm(d) === null &&
+          !locationMap.has(d.id) &&
+          (d.full_address || d.town_city || d.city)
+      )
+      .slice(0, 25)
+      .map((d) => d.id);
+    if (missingIds.length === 0) return;
+
+    let cancelled = false;
+    apiRequest('/api/devotees/visit-planner/locations', {
+      method: 'POST',
+      body: JSON.stringify({ ids: missingIds }),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const locs = res?.locations || [];
+        if (locs.length === 0) return;
+        setLocationMap((prev) => {
+          const next = new Map(prev);
+          for (const loc of locs) {
+            const lat = Number(loc.latitude);
+            const lng = Number(loc.longitude);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+              next.set(loc.devotee_id, {
+                latitude: lat,
+                longitude: lng,
+                distance_km: Number(haversineKm(TEMPLE, { lat, lng }).toFixed(1)),
+              });
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [devotees]);
 
   const handleSave = async (form, id) => {
     if (id) {
@@ -279,6 +332,34 @@ export default function Devotees({ user, t }) {
                           {[d.town_city || d.city, d.blood_group].filter(Boolean).join(' • ')}
                         </div>
                       )}
+                      {(() => {
+                        const geo = locationMap.get(d.id);
+                        const distKm = geo?.distance_km ?? getDevoteeDistanceKm(d);
+                        const navUrl = buildGoogleMapsDirectionsUrl(
+                          geo ? { ...d, latitude: geo.latitude, longitude: geo.longitude } : d
+                        );
+                        if (distKm === null) return null;
+                        return (
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                              <MapPin className="h-3 w-3" />
+                              {distKm} km from Durgapur
+                            </span>
+                            {navUrl && (
+                              <a
+                                href={navUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Navigate from ISKCON Durgapur"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80 hover:bg-indigo-100"
+                              >
+                                <Navigation className="h-2.5 w-2.5" />
+                                Map
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     <td className="px-5 py-4">
