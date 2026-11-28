@@ -10,6 +10,9 @@ import {
   Eye,
   MessageCircle,
   AlertTriangle,
+  Trash2,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -45,6 +48,7 @@ export default function Applications({ user, t }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [reviewApp, setReviewApp] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set());
 
   const canApprove = hasPermission(user, 'applications');
   const canSubmit =
@@ -55,7 +59,16 @@ export default function Applications({ user, t }) {
     setError('');
     try {
       const res = await apiRequest('/api/devotees/applications/list');
-      setApplications(res.applications || []);
+      const apps = res.applications || [];
+      setApplications(apps);
+      setSelectedIds((prev) => {
+        const validIds = new Set(apps.map((a) => a.id));
+        const next = new Set();
+        prev.forEach((id) => {
+          if (validIds.has(id)) next.add(id);
+        });
+        return next;
+      });
     } catch (err) {
       setError(err.message || 'Failed to load applications');
     } finally {
@@ -195,6 +208,81 @@ export default function Applications({ user, t }) {
     if (done) setReviewApp(null);
   };
 
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((a) => selectedIds.has(a.id));
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        filtered.forEach((a) => next.delete(a.id));
+      } else {
+        filtered.forEach((a) => next.add(a.id));
+      }
+      return next;
+    });
+  };
+
+  const handleDelete = async (appRow) => {
+    const ok = await confirm({
+      title: 'Delete Application?',
+      message: `Permanently delete "${appRow.full_name}"'s application? This action cannot be undone.`,
+      confirmText: 'Yes, Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    setActionBusy(true);
+    try {
+      await apiRequest(`/api/devotees/applications/${appRow.id}`, {
+        method: 'DELETE',
+      });
+      toast.success(`Application for ${appRow.full_name} deleted.`);
+      await loadApplications();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete application');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+
+    const ok = await confirm({
+      title: `Delete ${ids.length} Application(s)?`,
+      message: `Permanently delete ${ids.length} selected application(s)? This action cannot be undone.`,
+      confirmText: `Delete ${ids.length}`,
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    setActionBusy(true);
+    try {
+      const res = await apiRequest('/api/devotees/applications/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      toast.success(`Deleted ${res?.deletedCount ?? ids.length} application(s).`);
+      setSelectedIds(new Set());
+      await loadApplications();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete selected applications');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Status KPI Cards */}
@@ -307,6 +395,35 @@ export default function Applications({ user, t }) {
                 className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
+            {canApprove && filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  allFilteredSelected
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {allFilteredSelected ? (
+                  <CheckSquare className="h-4 w-4 text-indigo-600" />
+                ) : (
+                  <Square className="h-4 w-4 text-slate-400" />
+                )}
+                {allFilteredSelected ? 'Deselect All' : 'Select All'}
+              </button>
+            )}
+            {canApprove && selectedIds.size > 0 && (
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={handleBulkDelete}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                Delete Selected ({selectedIds.size})
+              </button>
+            )}
             {canSubmit && (
               <button
                 type="button"
@@ -337,6 +454,17 @@ export default function Applications({ user, t }) {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
+                  {canApprove && (
+                    <th className="w-10 px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAll}
+                        aria-label="Select all applications"
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3">SL NO</th>
                   <th className="px-4 py-3">Devotee</th>
                   <th className="px-4 py-3">Mobile &amp; City</th>
@@ -347,7 +475,23 @@ export default function Applications({ user, t }) {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((a, idx) => (
-                  <tr key={a.id} className="hover:bg-slate-50/70">
+                  <tr
+                    key={a.id}
+                    className={`hover:bg-slate-50/70 ${
+                      selectedIds.has(a.id) ? 'bg-indigo-50/40' : ''
+                    }`}
+                  >
+                    {canApprove && (
+                      <td className="px-3 py-3.5">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(a.id)}
+                          onChange={() => toggleSelect(a.id)}
+                          aria-label={`Select ${a.full_name}`}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3.5 font-mono text-xs font-semibold text-slate-500">
                       {idx + 1}
                     </td>
@@ -477,6 +621,17 @@ export default function Applications({ user, t }) {
                               Reject
                             </button>
                           </>
+                        )}
+                        {canApprove && (
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => handleDelete(a)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
                         )}
                       </div>
                     </td>

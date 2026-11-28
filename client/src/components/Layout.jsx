@@ -34,29 +34,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission } from '../utils/permissions';
-
-function playTempleChime() {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    [528, 660, 792].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.08, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.7);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.72);
-    });
-  } catch {
-    // ignore audio context errors
-  }
-}
+import { playWelcomeAudio, stopWelcomeAudio } from '../utils/welcomeAudio';
 
 function NavGroup({
   label,
@@ -189,29 +167,15 @@ export default function Layout({
 
   const handleToggleWelcomeAudio = () => {
     if (audioPlaying) {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopWelcomeAudio();
       setAudioPlaying(false);
       return;
     }
 
-    playTempleChime();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(
-        `Hare Krishna ${user?.name || ''}! Welcome to ISKCON Durgapur, Radhapur Devotee Care.`
-      );
-      utter.rate = 0.92;
-      utter.pitch = 1.05;
-      utter.onend = () => setAudioPlaying(false);
-      utter.onerror = () => setAudioPlaying(false);
-      setAudioPlaying(true);
-      window.speechSynthesis.speak(utter);
-    } else {
-      setAudioPlaying(true);
-      setTimeout(() => setAudioPlaying(false), 1800);
-    }
+    playWelcomeAudio(user?.name, {
+      onStart: () => setAudioPlaying(true),
+      onEnd: () => setAudioPlaying(false),
+    });
   };
 
   const directoryItems = [

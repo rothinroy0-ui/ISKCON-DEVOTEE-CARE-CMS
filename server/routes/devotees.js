@@ -1479,6 +1479,62 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  router.delete('/applications/:id', requirePermission('applications'), async (req, res, next) => {
+    try {
+      const appId = Number(req.params.id);
+      const appRes = await db.query(
+        'SELECT id, full_name FROM devotee_applications WHERE id = $1',
+        [appId]
+      );
+      if (appRes.rows.length === 0) {
+        return res.status(404).json({ error: 'Application not found' });
+      }
+      const appRow = appRes.rows[0];
+      await db.query('DELETE FROM devotee_applications WHERE id = $1', [appId]);
+
+      await logAudit(
+        db,
+        req.user,
+        'DELETE_APPLICATION',
+        'devotee_applications',
+        appId,
+        `Deleted application #${appId} for ${appRow.full_name}`
+      );
+
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/applications/bulk-delete', requirePermission('applications'), async (req, res, next) => {
+    try {
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      const ids = rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
+      if (ids.length === 0) {
+        return res.status(400).json({ error: 'No valid application IDs selected' });
+      }
+
+      const delRes = await db.query(
+        'DELETE FROM devotee_applications WHERE id = ANY($1::int[]) RETURNING id, full_name',
+        [ids]
+      );
+
+      await logAudit(
+        db,
+        req.user,
+        'BULK_DELETE_APPLICATIONS',
+        'devotee_applications',
+        null,
+        `Bulk deleted ${delRes.rows.length} application(s): ${delRes.rows.map((r) => r.full_name).slice(0, 5).join(', ')}`
+      );
+
+      res.json({ ok: true, deletedCount: delRes.rows.length });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post(
     '/visit-planner/locations',
     requirePermission('devotees', 'parcels', 'devotees_edit'),
@@ -1720,6 +1776,62 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
       }
 
       res.json({ ok: true, whatsappNotification });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/applications/:id', requirePermission('applications'), async (req, res, next) => {
+    try {
+      const appId = Number(req.params.id);
+      const appRes = await db.query(
+        'SELECT id, full_name FROM devotee_applications WHERE id = $1',
+        [appId]
+      );
+      if (appRes.rows.length === 0) {
+        return res.status(404).json({ error: 'Application not found' });
+      }
+      const appRow = appRes.rows[0];
+      await db.query('DELETE FROM devotee_applications WHERE id = $1', [appId]);
+
+      await logAudit(
+        db,
+        req.user,
+        'DELETE_APPLICATION',
+        'devotee_applications',
+        appId,
+        `Deleted application #${appId} for ${appRow.full_name}`
+      );
+
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/applications/bulk-delete', requirePermission('applications'), async (req, res, next) => {
+    try {
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      const ids = rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
+      if (ids.length === 0) {
+        return res.status(400).json({ error: 'No valid application IDs selected' });
+      }
+
+      const delRes = await db.query(
+        'DELETE FROM devotee_applications WHERE id = ANY($1::int[]) RETURNING id, full_name',
+        [ids]
+      );
+
+      await logAudit(
+        db,
+        req.user,
+        'BULK_DELETE_APPLICATIONS',
+        'devotee_applications',
+        null,
+        `Bulk deleted ${delRes.rows.length} application(s): ${delRes.rows.map((r) => r.full_name).slice(0, 5).join(', ')}`
+      );
+
+      res.json({ ok: true, deletedCount: delRes.rows.length });
     } catch (err) {
       next(err);
     }

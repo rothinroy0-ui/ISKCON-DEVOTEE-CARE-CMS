@@ -8,6 +8,12 @@ import {
   Phone,
   Sparkles,
   History,
+  Package,
+  TrendingUp,
+  ChevronDown,
+  ClipboardCheck,
+  Clock,
+  XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import StatCard from '../components/StatCard';
@@ -16,6 +22,8 @@ import PageSkeleton from '../components/PageSkeleton';
 export default function Dashboard({ user, t, onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [parcelData, setParcelData] = useState(null);
+  const [parcelYear, setParcelYear] = useState(new Date().getFullYear());
   const canEdit = user?.role === 'admin' || user?.role === 'editor';
 
   const loadAnalytics = async () => {
@@ -29,9 +37,23 @@ export default function Dashboard({ user, t, onNavigate }) {
     }
   };
 
+  const loadParcelData = async (year) => {
+    try {
+      const res = await apiRequest(`/api/analytics/monthly-parcels?year=${year}`, { cache: false });
+      setParcelData(res);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   useEffect(() => {
     loadAnalytics();
+    loadParcelData(parcelYear);
   }, []);
+
+  useEffect(() => {
+    loadParcelData(parcelYear);
+  }, [parcelYear]);
 
   const toggleWish = async (devotee) => {
     if (!canEdit) return;
@@ -51,9 +73,26 @@ export default function Dashboard({ user, t, onNavigate }) {
   }
 
   const summary = data?.summary || {};
+  const appStats = data?.applicationStats || { pending: 0, approved: 0, rejected: 0, total: 0 };
+  const recentApps = data?.recentApplications || [];
   const todayList = data?.todayBirthdays || [];
   const upcomingList = data?.upcoming30Days?.filter((d) => !d.is_birthday_today) || [];
   const logs = data?.recentLogs || [];
+
+  // Parcel chart helpers
+  const parcelMonths = parcelData?.months || [];
+  const parcelSummary = parcelData?.summary || {};
+  const availableYears = parcelData?.availableYears?.length
+    ? parcelData.availableYears
+    : [new Date().getFullYear()];
+  const maxParcelVal = Math.max(1, ...parcelMonths.map((m) => m.total));
+
+  const STATUS_META = [
+    { key: 'delivered', label: 'Delivered', color: 'bg-emerald-500', light: 'bg-emerald-50', text: 'text-emerald-700' },
+    { key: 'in_transit', label: 'In Transit', color: 'bg-amber-400', light: 'bg-amber-50', text: 'text-amber-700' },
+    { key: 'packed', label: 'Packed', color: 'bg-indigo-400', light: 'bg-indigo-50', text: 'text-indigo-700' },
+    { key: 'none', label: 'Pending', color: 'bg-slate-300', light: 'bg-slate-50', text: 'text-slate-600' },
+  ];
 
   return (
     <div className="space-y-6">
@@ -188,6 +227,218 @@ export default function Dashboard({ user, t, onNavigate }) {
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* ── Applications Overview & Monthly Delivered Parcels ── */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Applications Data Card */}
+        <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="rounded-xl bg-indigo-50 p-2 text-indigo-600">
+                <ClipboardCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Applications</h3>
+                <p className="text-xs text-slate-500">Registration status summary</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('applications')}
+              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+            >
+              View All →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl bg-amber-50/80 p-3 ring-1 ring-amber-200/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-amber-700">
+                <span>Pending</span>
+                <Clock className="h-3.5 w-3.5" />
+              </div>
+              <p className="mt-1 text-xl font-bold text-amber-800">{appStats.pending ?? 0}</p>
+            </div>
+            <div className="rounded-xl bg-emerald-50/80 p-3 ring-1 ring-emerald-200/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-emerald-700">
+                <span>Approved</span>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              </div>
+              <p className="mt-1 text-xl font-bold text-emerald-800">{appStats.approved ?? 0}</p>
+            </div>
+            <div className="rounded-xl bg-rose-50/80 p-3 ring-1 ring-rose-200/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-rose-700">
+                <span>Rejected</span>
+                <XCircle className="h-3.5 w-3.5" />
+              </div>
+              <p className="mt-1 text-xl font-bold text-rose-800">{appStats.rejected ?? 0}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                <span>Total</span>
+                <ClipboardCheck className="h-3.5 w-3.5" />
+              </div>
+              <p className="mt-1 text-xl font-bold text-slate-900">{appStats.total ?? 0}</p>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+              Recent Applications
+            </h4>
+            {recentApps.length === 0 ? (
+              <div className="rounded-xl bg-slate-50 py-5 text-center text-xs text-slate-500">
+                No applications submitted yet
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                {recentApps.map((app) => (
+                  <div
+                    key={app.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-800">
+                        {app.full_name}
+                      </p>
+                      <p className="truncate text-[11px] text-slate-500">
+                        {app.contact_no}
+                        {app.town_city ? ` · ${app.town_city}` : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        app.status === 'approved'
+                          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                          : app.status === 'rejected'
+                          ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+                          : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                      }`}
+                    >
+                      {app.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Monthly Delivered Parcels Chart */}
+        <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80 lg:col-span-2">
+          {/* Header */}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="rounded-xl bg-emerald-50 p-2 text-emerald-600">
+                <Package className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Monthly Delivered Parcels
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Month-wise delivered &amp; dispatch status breakdown
+                </p>
+              </div>
+            </div>
+          <div className="flex items-center gap-3">
+            {/* Year Selector */}
+            <div className="relative">
+              <select
+                value={parcelYear}
+                onChange={(e) => setParcelYear(Number(e.target.value))}
+                className="appearance-none rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('parcels')}
+              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+            >
+              View Parcels →
+            </button>
+          </div>
+        </div>
+
+        {/* Summary Chips */}
+        <div className="mb-5 flex flex-wrap gap-2">
+          {STATUS_META.map((s) => (
+            <div key={s.key} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${s.light} ${s.text}`}>
+              <span className={`h-2 w-2 rounded-full ${s.color}`} />
+              {s.label}: {parcelSummary[s.key] ?? 0}
+            </div>
+          ))}
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+            <TrendingUp className="h-3 w-3" />
+            Total: {parcelSummary.total ?? 0}
+          </div>
+        </div>
+
+        {/* Bar Chart */}
+        {parcelMonths.length === 0 || parcelSummary.total === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-xl bg-slate-50 py-12 text-center">
+            <Package className="mb-2 h-8 w-8 text-slate-300" />
+            <p className="text-sm font-medium text-slate-500">No parcel data for {parcelYear}</p>
+            <p className="text-xs text-slate-400 mt-1">Add parcels in the Parcels tab to see monthly trends</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto pb-1">
+            <div className="flex min-w-[520px] items-end gap-1.5" style={{ height: '180px' }}>
+              {parcelMonths.map((m) => {
+                const totalH = maxParcelVal > 0 ? Math.round((m.total / maxParcelVal) * 148) : 0;
+                const delivH = m.total > 0 ? Math.round((m.delivered / m.total) * totalH) : 0;
+                const transitH = m.total > 0 ? Math.round((m.in_transit / m.total) * totalH) : 0;
+                const packedH = m.total > 0 ? Math.round((m.packed / m.total) * totalH) : 0;
+                const noneH = totalH - delivH - transitH - packedH;
+
+                return (
+                  <div key={m.month} className="group relative flex flex-1 flex-col items-center">
+                    {/* Tooltip */}
+                    {m.total > 0 && (
+                      <div className="pointer-events-none absolute bottom-full mb-2 hidden rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-xl group-hover:block z-10 whitespace-nowrap">
+                        <p className="mb-1 font-bold text-slate-800">{m.name}</p>
+                        <p className="text-emerald-700">✓ Delivered: {m.delivered}</p>
+                        <p className="text-amber-600">⟳ In Transit: {m.in_transit}</p>
+                        <p className="text-indigo-600">□ Packed: {m.packed}</p>
+                        <p className="text-slate-500">○ Pending: {m.none}</p>
+                        <p className="mt-1 font-semibold text-slate-700">Total: {m.total}</p>
+                      </div>
+                    )}
+                    {/* Stacked bar */}
+                    <div className="flex w-full flex-col-reverse items-stretch rounded-t-md overflow-hidden" style={{ height: `${totalH}px` }}>
+                      {m.none > 0 && <div style={{ height: `${noneH}px` }} className="bg-slate-200" />}
+                      {m.packed > 0 && <div style={{ height: `${packedH}px` }} className="bg-indigo-400" />}
+                      {m.in_transit > 0 && <div style={{ height: `${transitH}px` }} className="bg-amber-400" />}
+                      {m.delivered > 0 && <div style={{ height: `${delivH}px` }} className="bg-emerald-500" />}
+                    </div>
+                    {/* Month label */}
+                    <span className="mt-1.5 text-[10px] font-medium text-slate-500">{m.shortName}</span>
+                    {/* Count badge */}
+                    {m.total > 0 && (
+                      <span className="text-[9px] font-bold text-slate-600">{m.total}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {/* Legend */}
+            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+              {STATUS_META.map((s) => (
+                <div key={s.key} className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <span className={`h-2.5 w-2.5 rounded-sm ${s.color}`} />
+                  {s.label}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, User } from 'lucide-react';
 import { apiRequest, setToken } from '../api';
+import { playWelcomeAudio } from '../utils/welcomeAudio';
 
 export default function Login({ onLogin, t }) {
   const [username, setUsername] = useState('');
@@ -18,6 +19,7 @@ export default function Login({ onLogin, t }) {
         body: JSON.stringify({ username, password }),
       });
       setToken(data.token);
+      playWelcomeAudio(data.user?.name);
       onLogin(data.user);
     } catch (err) {
       setError(err.message || 'Login failed');

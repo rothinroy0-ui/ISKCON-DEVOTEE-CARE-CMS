@@ -119,6 +119,32 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
         'SELECT id, user_name, action, entity_type, details, created_at FROM audit_logs ORDER BY id DESC LIMIT 12'
       );
 
+      const appCountsRes = await db
+        .query(
+          `SELECT status, COUNT(*)::int AS cnt
+           FROM devotee_applications
+           GROUP BY status`
+        )
+        .catch(() => ({ rows: [] }));
+
+      const recentAppsRes = await db
+        .query(
+          `SELECT id, full_name, initiated_name, contact_no, town_city, status, created_at
+           FROM devotee_applications
+           ORDER BY created_at DESC
+           LIMIT 5`
+        )
+        .catch(() => ({ rows: [] }));
+
+      const applicationStats = { pending: 0, approved: 0, rejected: 0, total: 0 };
+      for (const r of appCountsRes.rows) {
+        const cnt = Number(r.cnt) || 0;
+        if (r.status === 'pending') applicationStats.pending = cnt;
+        else if (r.status === 'approved') applicationStats.approved = cnt;
+        else if (r.status === 'rejected') applicationStats.rejected = cnt;
+        applicationStats.total += cnt;
+      }
+
       res.json({
         summary: {
           totalDevotees: rows.length,
@@ -130,6 +156,8 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
           thisMonthCount: thisMonthBirthdays.length,
           wishedThisYearCount: rows.filter((r) => r.wish_year !== null && r.wish_year !== undefined).length,
         },
+        applicationStats,
+        recentApplications: recentAppsRes.rows,
         todayBirthdays,
         upcoming7Days,
         upcoming30Days,
@@ -349,6 +377,75 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
           none: Math.max(0, total - packed - inTransit - delivered),
         },
         removals,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Monthly parcel delivery stats — groups parcels by month of updated_at for the given year
+  router.get('/monthly-parcels', async (req, res, next) => {
+    try {
+      const year = Number(req.query.year) || new Date().getFullYear();
+
+      // All parcels for the year with their status and month
+      const parcelsRes = await db.query(
+        `SELECT
+           EXTRACT(MONTH FROM updated_at)::int AS month,
+           gift_status,
+           COUNT(*) AS cnt
+         FROM parcels
+         WHERE parcel_year = $1
+         GROUP BY month, gift_status
+         ORDER BY month`,
+        [year]
+      ).catch(() => ({ rows: [] }));
+
+      // Also get total parcels per year (all years) for the year selector
+      const yearsRes = await db.query(
+        `SELECT DISTINCT parcel_year AS year FROM parcels ORDER BY parcel_year DESC LIMIT 5`
+      ).catch(() => ({ rows: [] }));
+
+      // Build 12-month breakdown
+      const months = MONTH_NAMES.map((name, idx) => ({
+        month: idx + 1,
+        name,
+        shortName: name.slice(0, 3),
+        total: 0,
+        packed: 0,
+        in_transit: 0,
+        delivered: 0,
+        none: 0,
+      }));
+
+      for (const row of parcelsRes.rows) {
+        const m = months[row.month - 1];
+        if (!m) continue;
+        const cnt = Number(row.cnt);
+        m.total += cnt;
+        if (row.gift_status === 'packed') m.packed += cnt;
+        else if (row.gift_status === 'in_transit') m.in_transit += cnt;
+        else if (row.gift_status === 'delivered') m.delivered += cnt;
+        else m.none += cnt;
+      }
+
+      // Summary totals
+      const summary = months.reduce(
+        (acc, m) => {
+          acc.total += m.total;
+          acc.packed += m.packed;
+          acc.in_transit += m.in_transit;
+          acc.delivered += m.delivered;
+          return acc;
+        },
+        { total: 0, packed: 0, in_transit: 0, delivered: 0 }
+      );
+
+      res.json({
+        year,
+        months,
+        summary,
+        availableYears: yearsRes.rows.map((r) => Number(r.year)),
       });
     } catch (err) {
       next(err);
