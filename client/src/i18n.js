@@ -72,7 +72,6 @@ export const translations = {
     navDevoteeCalling: 'Devotee Calling',
     navRemovals: 'Removal Record',
     navApplications: 'Applications',
-    navVisitPlanner: 'Visit Planner',
     navMarquee: 'Marquee Banner',
     navRecycleBin: 'Recycle Bin',
     navBulkFix: 'Bulk Correction',

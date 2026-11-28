@@ -30,7 +30,6 @@ import {
   ChevronRight,
   Home,
   Clock,
-  Route as RouteIcon,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission } from '../utils/permissions';
@@ -184,7 +183,6 @@ export default function Layout({
     { id: 'anniversaries', label: t.navAnniversaries, icon: Heart, perm: 'anniversaries' },
     { id: 'removals', label: t.navRemovals, icon: ArchiveX, perm: 'removals' },
     { id: 'applications', label: t.navApplications, icon: ClipboardCheck, perm: 'applications' },
-    { id: 'visit-planner', label: t.navVisitPlanner || 'Visit Planner', icon: RouteIcon, perm: 'devotees' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const parcelItems = [
