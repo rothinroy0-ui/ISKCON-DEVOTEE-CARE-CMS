@@ -396,6 +396,8 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
            COUNT(*) AS cnt
          FROM parcels
          WHERE parcel_year = $1
+           AND COALESCE(is_archived, FALSE) = FALSE
+           AND gift_status <> 'none'
          GROUP BY month, gift_status
          ORDER BY month`,
         [year]

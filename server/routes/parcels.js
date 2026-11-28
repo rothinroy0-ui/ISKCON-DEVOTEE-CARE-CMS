@@ -246,17 +246,18 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending_total,
               COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int AS failed_total
             FROM parcels
-            WHERE is_archived = FALSE AND gift_status <> 'none'
+            WHERE COALESCE(is_archived, FALSE) = FALSE AND gift_status <> 'none'
           `),
           db.query(`
             SELECT delivery_method, workflow_status, COUNT(*)::int AS count
             FROM parcels
-            WHERE is_archived = FALSE AND gift_status <> 'none'
+            WHERE COALESCE(is_archived, FALSE) = FALSE AND gift_status <> 'none'
             GROUP BY delivery_method, workflow_status
             ORDER BY count DESC
           `),
           db.query(`
-            SELECT ph.*, p.parcel_code, p.full_name
+            SELECT ph.id, ph.parcel_id, ph.action, ph.to_status, ph.details, ph.changed_by_name, ph.created_at,
+                   p.parcel_code, p.full_name
             FROM parcel_history ph
             JOIN parcels p ON p.id = ph.parcel_id
             ORDER BY ph.created_at DESC
@@ -264,10 +265,29 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           `),
         ]);
 
+        let recentHistory = recentHistoryRes.rows;
+        if (recentHistory.length === 0) {
+          const fallbackRes = await db
+            .query(`
+              SELECT p.id, p.id AS parcel_id, 'PARCEL_STATUS' AS action,
+                     p.workflow_status AS to_status,
+                     (CASE WHEN p.delivery_method = 'delhivery' THEN 'Delhivery Courier' ELSE 'Self Delivery' END) AS details,
+                     COALESCE(p.updated_by_name, 'System') AS changed_by_name,
+                     p.updated_at AS created_at,
+                     p.parcel_code, p.full_name
+              FROM parcels p
+              WHERE COALESCE(p.is_archived, FALSE) = FALSE AND p.gift_status <> 'none'
+              ORDER BY p.updated_at DESC
+              LIMIT 12
+            `)
+            .catch(() => ({ rows: [] }));
+          recentHistory = fallbackRes.rows;
+        }
+
         res.json({
           summary: summaryRes.rows[0] || {},
           byStatus: byStatusRes.rows,
-          recentHistory: recentHistoryRes.rows,
+          recentHistory,
         });
       } catch (err) {
         next(err);

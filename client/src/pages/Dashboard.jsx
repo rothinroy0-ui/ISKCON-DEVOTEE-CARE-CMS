@@ -14,6 +14,8 @@ import {
   ClipboardCheck,
   Clock,
   XCircle,
+  Truck,
+  Bike,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import StatCard from '../components/StatCard';
@@ -23,13 +25,18 @@ export default function Dashboard({ user, t, onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [parcelData, setParcelData] = useState(null);
+  const [parcelDash, setParcelDash] = useState(null);
   const [parcelYear, setParcelYear] = useState(new Date().getFullYear());
   const canEdit = user?.role === 'admin' || user?.role === 'editor';
 
   const loadAnalytics = async () => {
     try {
-      const res = await apiRequest('/api/analytics/birthdays', { cache: true });
+      const [res, pDash] = await Promise.all([
+        apiRequest('/api/analytics/birthdays', { cache: true }),
+        apiRequest('/api/parcels/dashboard', { cache: false }).catch(() => null),
+      ]);
       setData(res);
+      if (pDash) setParcelDash(pDash);
     } catch (err) {
       console.error(err);
     } finally {
@@ -441,6 +448,132 @@ export default function Dashboard({ user, t, onNavigate }) {
         )}
         </div>
       </div>
+
+      {/* ── Parcel Management Overview, Workflow Status Breakdown & Recent Parcel Activity ── */}
+      {parcelDash && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+              <div className="text-xs font-semibold text-slate-500">Total Active Parcels</div>
+              <div className="mt-1 text-2xl font-bold text-slate-900">
+                {parcelDash.summary?.total ?? 0}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-amber-50/70 p-4 shadow-sm ring-1 ring-amber-200">
+              <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
+                <span>Delhivery Courier</span>
+                <Truck className="h-4 w-4 text-amber-600" />
+              </div>
+              <div className="mt-1 text-2xl font-bold text-amber-900">
+                {parcelDash.summary?.delhivery_total ?? 0}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-emerald-50/70 p-4 shadow-sm ring-1 ring-emerald-200">
+              <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
+                <span>Self Delivery</span>
+                <Bike className="h-4 w-4 text-emerald-600" />
+              </div>
+              <div className="mt-1 text-2xl font-bold text-emerald-900">
+                {parcelDash.summary?.self_total ?? 0}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-emerald-200">
+              <div className="flex items-center justify-between text-xs font-semibold text-emerald-700">
+                <span>Delivered</span>
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              </div>
+              <div className="mt-1 text-2xl font-bold text-emerald-700">
+                {parcelDash.summary?.delivered_total ?? 0}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900">
+                  Workflow Status Breakdown
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('parcels')}
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                >
+                  Open Parcels →
+                </button>
+              </div>
+              {(parcelDash.byStatus || []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  No active parcel statuses yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {parcelDash.byStatus.map((row, idx) => (
+                    <div
+                      key={`${row.delivery_method}-${row.workflow_status}-${idx}`}
+                      className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            row.delivery_method === 'delhivery'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {row.delivery_method === 'delhivery' ? 'Delhivery' : 'Self'}
+                        </span>
+                        <span className="font-semibold text-slate-800">
+                          {row.workflow_status}
+                        </span>
+                      </div>
+                      <span className="font-mono font-bold text-slate-900">
+                        {row.count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+              <div className="mb-4 flex items-center gap-2">
+                <History className="h-4 w-4 text-indigo-600" />
+                <h3 className="text-base font-bold text-slate-900">
+                  Recent Parcel Activity
+                </h3>
+              </div>
+              {(parcelDash.recentHistory || []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  No recent parcel activity yet.
+                </p>
+              ) : (
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {parcelDash.recentHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900">
+                          {h.parcel_code || `#${h.parcel_id}`} · {h.full_name}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-600">
+                          {h.action} {h.to_status ? `(${h.to_status})` : ''} — {h.details}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right text-[10px] text-slate-400">
+                        <div>{h.changed_by_name}</div>
+                        <div>{new Date(h.created_at).toLocaleDateString()}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

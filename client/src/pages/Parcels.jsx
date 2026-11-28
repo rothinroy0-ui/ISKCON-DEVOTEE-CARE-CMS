@@ -26,6 +26,7 @@ import {
   ExternalLink,
   X,
   Send,
+  PhoneCall,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -177,6 +178,10 @@ export default function Parcels({ user }) {
   const [waTemplateKey, setWaTemplateKey] = useState('dispatched');
   const [waMessage, setWaMessage] = useState('');
   const [waSending, setWaSending] = useState(false);
+  const [callModalParcel, setCallModalParcel] = useState(null);
+  const [callOutcome, setCallOutcome] = useState('Completed');
+  const [callNote, setCallNote] = useState('');
+  const [callSaving, setCallSaving] = useState(false);
 
   // Route Trip Creation
   const [tripName, setTripName] = useState('');
@@ -414,6 +419,36 @@ export default function Parcels({ user }) {
       setWaModalParcel(null);
     } finally {
       setWaSending(false);
+    }
+  };
+
+  const openCallModal = (parcel) => {
+    setCallModalParcel(parcel);
+    setCallOutcome('Completed');
+    setCallNote('');
+  };
+
+  const handleSaveCallLog = async () => {
+    if (!callModalParcel) return;
+    setCallSaving(true);
+    try {
+      await apiRequest('/api/devotees/call-log', {
+        method: 'POST',
+        body: JSON.stringify({
+          devoteeId: callModalParcel.devotee_id,
+          devoteeName: callModalParcel.full_name,
+          phone: callModalParcel.contact_no || '',
+          purpose: 'Parcel Confirmation Call',
+          outcome: callOutcome,
+          notes: callNote,
+        }),
+      });
+      toast.success(`Call logged (${callOutcome}) for ${callModalParcel.full_name}`);
+      setCallModalParcel(null);
+    } catch (err) {
+      toast.error(err.message || 'Failed to log call');
+    } finally {
+      setCallSaving(false);
     }
   };
 
@@ -1162,14 +1197,24 @@ export default function Parcels({ user }) {
                           </button>
                         )}
                         {hasPhone && (
-                          <button
-                            type="button"
-                            onClick={() => openWaModal(p)}
-                            title="Auto-generated WhatsApp message for current status"
-                            className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openWaModal(p)}
+                              title="Auto-generated WhatsApp message for current status"
+                              className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCallModal(p)}
+                              title="Call devotee & log outcome"
+                              className="inline-flex items-center justify-center rounded-xl border border-sky-200 bg-sky-50 p-2 text-sky-700 hover:bg-sky-100"
+                            >
+                              <PhoneCall className="h-3.5 w-3.5" />
+                            </button>
+                          </>
                         )}
                         {navUrl ? (
                           <a
@@ -1535,6 +1580,109 @@ export default function Parcels({ user }) {
                 >
                   <Send className="h-3.5 w-3.5" />
                   {waSending ? 'Opening...' : 'Send on WhatsApp'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Call & Log Outcome Modal */}
+      {callModalParcel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <div className="rounded-xl bg-sky-50 p-2 text-sky-600">
+                  <PhoneCall className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Call — {callModalParcel.full_name}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {callModalParcel.contact_no || '—'} · {callModalParcel.workflow_status}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCallModalParcel(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              {callModalParcel.contact_no && (
+                <a
+                  href={`tel:${String(callModalParcel.contact_no).replace(/\D/g, '')}`}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-xs font-semibold text-white hover:bg-sky-700"
+                >
+                  <Phone className="h-4 w-4" />
+                  Call Now ({callModalParcel.contact_no})
+                </a>
+              )}
+
+              <div>
+                <p className="mb-1.5 text-xs font-semibold text-slate-700">
+                  Call Outcome
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCallOutcome('Completed')}
+                    className={`rounded-xl border py-2 text-xs font-bold transition ${
+                      callOutcome === 'Completed'
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    }`}
+                  >
+                    Completed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCallOutcome('Pending')}
+                    className={`rounded-xl border py-2 text-xs font-bold transition ${
+                      callOutcome === 'Pending'
+                        ? 'border-rose-600 bg-rose-600 text-white'
+                        : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                    }`}
+                  >
+                    Pending
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Optional Call Note
+                </label>
+                <input
+                  type="text"
+                  value={callNote}
+                  onChange={(e) => setCallNote(e.target.value)}
+                  placeholder="e.g. Confirmed delivery address"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCallModalParcel(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={callSaving}
+                  onClick={handleSaveCallLog}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {callSaving ? 'Saving...' : 'Save Call Log'}
                 </button>
               </div>
             </div>
