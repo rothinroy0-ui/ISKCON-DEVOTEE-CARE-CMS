@@ -37,7 +37,7 @@ async function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.use(compression({ threshold: 1024 }));
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', async (_req, res, next) => {
     try {

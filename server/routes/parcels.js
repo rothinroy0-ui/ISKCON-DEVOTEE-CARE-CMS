@@ -1,7 +1,51 @@
 const express = require('express');
+const zlib = require('node:zlib');
 const { logAudit } = require('../db');
 const { invalidateDevoteeCache } = require('../devoteeCache');
 const { getLocalToday } = require('../utils/birthday');
+
+function extractTextFromPdfBuffer(buffer) {
+  try {
+    const raw = buffer.toString('latin1');
+    const chunks = [];
+    const streamRegex = /stream[\r\n]+([\s\S]*?)[\r\n]*endstream/g;
+    let match;
+    while ((match = streamRegex.exec(raw)) !== null) {
+      const streamBytes = Buffer.from(match[1], 'latin1');
+      let decoded = '';
+      try {
+        decoded = zlib.inflateSync(streamBytes).toString('latin1');
+      } catch {
+        try {
+          decoded = zlib.inflateRawSync(streamBytes).toString('latin1');
+        } catch {
+          decoded = match[1];
+        }
+      }
+      // Extract PDF text literals inside (...)
+      const litMatches = decoded.match(/\(([^()\\]*(?:\\.[^()\\]*)*)\)/g);
+      if (litMatches) {
+        const joined = litMatches
+          .map((s) =>
+            s
+              .slice(1, -1)
+              .replace(/\\([()\\])/g, '$1')
+              .replace(/\\n/g, '\n')
+              .replace(/\\r/g, ' ')
+              .replace(/\\t/g, ' ')
+          )
+          .filter((s) => /[a-zA-Z0-9]/.test(s))
+          .join(' ');
+        if (joined.trim()) chunks.push(joined);
+      }
+    }
+    if (chunks.length > 0) return chunks.join('\n');
+    // Fallback: extract printable ASCII runs
+    return (raw.match(/[A-Za-z0-9@.,:/\-_ ]{4,}/g) || []).join('\n');
+  } catch {
+    return '';
+  }
+}
 
 const TEMPLE_COORDS = { lat: 23.5350475, lng: 87.3380425 };
 const SELF_DELIVERY_RADIUS_KM = 8;
@@ -1017,7 +1061,10 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
         // Built-in Smart AI Pattern Extractor (works offline & without external keys)
         if (extracted.length === 0) {
-          const rawText = String(textContent || '').trim();
+          let rawText = String(textContent || '').trim();
+          if (!rawText && base64Data && (mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf'))) {
+            rawText = extractTextFromPdfBuffer(Buffer.from(String(base64Data), 'base64')).trim();
+          }
           const lines = rawText
             .split(/\r?\n/)
             .map((l) => l.trim())
@@ -1095,41 +1142,86 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             }
           }
 
-          // Fallback: free-form text / receipt / label extraction
+          // Fallback: scan PDF/document text for all matching devotees, phones, IDs, or single receipt
           if (extracted.length === 0 && rawText) {
-            const phoneMatch = rawText.match(/(?:\+?91[\s-]?)?([6-9]\d{9})\b/);
-            const awbMatch =
-              rawText.match(/(?:awb|waybill|tracking\s*(?:no|id|#))[:\s#-]*([A-Z0-9-]{6,20})/i) ||
-              rawText.match(/\b(\d{11,16})\b/);
-            const urlMatch = rawText.match(/https?:\/\/[^\s"'<>]+/i);
-            const idMatch = rawText.match(/\b(ISKCON[_-]?DGP[_-]?\d+)\b/i);
-            const nameMatch = rawText.match(/(?:name|to|devotee|recipient)[:\s-]+([^\n,;]{3,50})/i);
-            const cityMatch = rawText.match(/(?:city|town)[:\s-]+([^\n,;]{2,40})/i);
-            const statusMatch = rawText.match(
-              /\b(Delivered|Out for Delivery|In Transit|Handed Over|Ready for Dispatch|Ready for Delivery|Volunteer Assigned|Rescheduled|Returned|Failed)\b/i
+            const devListRes = await db.query(
+              `SELECT id, devotee_id, full_name, contact_no, whatsapp_no, town_city, full_address
+               FROM devotee_data WHERE deleted_at IS NULL`
             );
-            const dateMatch = rawText.match(/\b(\d{4}-\d{2}-\d{2}|\d{2}[/-]\d{2}[/-]\d{4})\b/);
+            const lowerRaw = rawText.toLowerCase();
+            const matchedFromDoc = [];
+            const seenIds = new Set();
 
-            const isDelhivery =
-              /delhivery|awb|waybill|courier/i.test(rawText) || Boolean(awbMatch);
+            for (const d of devListRes.rows) {
+              const code = String(d.devotee_id || '').trim();
+              const phone = String(d.contact_no || '').replace(/\D/g, '').slice(-10);
+              const name = String(d.full_name || '').trim();
+              const hitByCode = code.length >= 5 && lowerRaw.includes(code.toLowerCase());
+              const hitByPhone = phone.length === 10 && rawText.includes(phone);
+              const hitByName = name.length >= 5 && lowerRaw.includes(name.toLowerCase());
 
-            extracted.push({
-              full_name: nameMatch ? nameMatch[1].trim() : '',
-              devotee_code: idMatch ? idMatch[1].toUpperCase() : '',
-              phone: phoneMatch ? phoneMatch[1] : '',
-              town_city: cityMatch ? cityMatch[1].trim() : '',
-              full_address: '',
-              delivery_method: isDelhivery ? 'delhivery' : 'self_delivery',
-              parcel_category: /gift\s*box|mahaprasad/i.test(rawText)
-                ? 'Special Mahaprasad Gift Box'
-                : 'Regular Devotee Parcel',
-              workflow_status: statusMatch ? statusMatch[1] : '',
-              awb_number: awbMatch ? awbMatch[1] : '',
-              courier_partner: isDelhivery ? 'Delhivery' : '',
-              tracking_url: urlMatch ? urlMatch[0] : '',
-              dispatch_date: dateMatch ? dateMatch[1] : '',
-              remarks: prompt ? `Extracted for: ${prompt}` : `From ${fileName}`,
-            });
+              if ((hitByCode || hitByPhone || hitByName) && !seenIds.has(d.id)) {
+                seenIds.add(d.id);
+                matchedFromDoc.push({
+                  full_name: name,
+                  devotee_code: code,
+                  phone,
+                  town_city: d.town_city || '',
+                  full_address: d.full_address || '',
+                  delivery_method: /delhivery|awb|courier/i.test(rawText)
+                    ? 'delhivery'
+                    : 'self_delivery',
+                  parcel_category: /gift\s*box|mahaprasad/i.test(rawText)
+                    ? 'Special Mahaprasad Gift Box'
+                    : 'Regular Devotee Parcel',
+                  workflow_status: '',
+                  awb_number: '',
+                  courier_partner: /delhivery/i.test(rawText) ? 'Delhivery' : '',
+                  tracking_url: '',
+                  dispatch_date: '',
+                  remarks: prompt ? `Extracted (${prompt}) from ${fileName}` : `From ${fileName}`,
+                });
+                if (matchedFromDoc.length >= 60) break;
+              }
+            }
+
+            if (matchedFromDoc.length > 0) {
+              extracted = matchedFromDoc;
+            } else {
+              const phoneMatch = rawText.match(/(?:\+?91[\s-]?)?([6-9]\d{9})\b/);
+              const awbMatch =
+                rawText.match(/(?:awb|waybill|tracking\s*(?:no|id|#))[:\s#-]*([A-Z0-9-]{6,20})/i) ||
+                rawText.match(/\b(\d{11,16})\b/);
+              const urlMatch = rawText.match(/https?:\/\/[^\s"'<>]+/i);
+              const idMatch = rawText.match(/\b(ISKCON[_-]?DGP[_-]?\d+)\b/i);
+              const nameMatch = rawText.match(/(?:name|to|devotee|recipient)[:\s-]+([^\n,;]{3,50})/i);
+              const cityMatch = rawText.match(/(?:city|town)[:\s-]+([^\n,;]{2,40})/i);
+              const statusMatch = rawText.match(
+                /\b(Delivered|Out for Delivery|In Transit|Handed Over|Ready for Dispatch|Ready for Delivery|Volunteer Assigned|Rescheduled|Returned|Failed)\b/i
+              );
+              const dateMatch = rawText.match(/\b(\d{4}-\d{2}-\d{2}|\d{2}[/-]\d{2}[/-]\d{4})\b/);
+
+              const isDelhivery =
+                /delhivery|awb|waybill|courier/i.test(rawText) || Boolean(awbMatch);
+
+              extracted.push({
+                full_name: nameMatch ? nameMatch[1].trim() : '',
+                devotee_code: idMatch ? idMatch[1].toUpperCase() : '',
+                phone: phoneMatch ? phoneMatch[1] : '',
+                town_city: cityMatch ? cityMatch[1].trim() : '',
+                full_address: '',
+                delivery_method: isDelhivery ? 'delhivery' : 'self_delivery',
+                parcel_category: /gift\s*box|mahaprasad/i.test(rawText)
+                  ? 'Special Mahaprasad Gift Box'
+                  : 'Regular Devotee Parcel',
+                workflow_status: statusMatch ? statusMatch[1] : '',
+                awb_number: awbMatch ? awbMatch[1] : '',
+                courier_partner: isDelhivery ? 'Delhivery' : '',
+                tracking_url: urlMatch ? urlMatch[0] : '',
+                dispatch_date: dateMatch ? dateMatch[1] : '',
+                remarks: prompt ? `Extracted for: ${prompt}` : `From ${fileName}`,
+              });
+            }
           }
         }
 

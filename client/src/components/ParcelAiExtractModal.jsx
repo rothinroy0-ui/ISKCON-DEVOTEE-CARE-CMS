@@ -98,7 +98,7 @@ export default function ParcelAiExtractModal({ isOpen, onClose, onApplied }) {
     }
   };
 
-  const handleApplyRecord = async (rec) => {
+  const handleApplyRecord = async (rec, { closeAfter = true } = {}) => {
     setApplying(true);
     setError('');
     try {
@@ -132,14 +132,37 @@ export default function ParcelAiExtractModal({ isOpen, onClose, onApplied }) {
       } else {
         setError('No matching devotee found in database for this extracted row.');
         setApplying(false);
-        return;
+        return false;
       }
+      if (closeAfter) {
+        onApplied();
+        onClose();
+      }
+      return true;
+    } catch (err) {
+      if (closeAfter) setError(err.message || 'Failed to apply extracted record');
+      return false;
+    } finally {
+      if (closeAfter) setApplying(false);
+    }
+  };
+
+  const handleApplyAll = async () => {
+    const actionable = records.filter((r) => r.matched_parcel || r.matched_devotee);
+    if (actionable.length === 0) return;
+    setApplying(true);
+    setError('');
+    let count = 0;
+    for (const rec of actionable) {
+      const ok = await handleApplyRecord(rec, { closeAfter: false });
+      if (ok) count += 1;
+    }
+    setApplying(false);
+    if (count > 0) {
       onApplied();
       onClose();
-    } catch (err) {
-      setError(err.message || 'Failed to apply extracted record');
-    } finally {
-      setApplying(false);
+    } else {
+      setError('Could not apply extracted records (may already exist as active parcels).');
     }
   };
 
@@ -230,13 +253,26 @@ export default function ParcelAiExtractModal({ isOpen, onClose, onApplied }) {
 
           {records.length > 0 && (
             <div className="space-y-2.5 border-t border-slate-100 pt-4">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-slate-800">
                   Extracted Records ({records.length})
                 </span>
-                <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-violet-700">
-                  Engine: {engine}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-violet-700">
+                    Engine: {engine}
+                  </span>
+                  {records.some((r) => r.matched_parcel || r.matched_devotee) && (
+                    <button
+                      type="button"
+                      disabled={applying}
+                      onClick={handleApplyAll}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Apply All Matched ({records.filter((r) => r.matched_parcel || r.matched_devotee).length})
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
