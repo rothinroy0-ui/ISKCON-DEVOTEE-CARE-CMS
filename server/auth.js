@@ -31,11 +31,23 @@ const ALL_PERMISSIONS = [
   'devotees_edit',
   'birthdays',
   'anniversaries',
-  'parcels',
   'removals',
   'applications',
+  'parcels',
+  'parcels_manage',
+  'parcels_dispatch',
+  'parcels_routes',
+  'parcels_volunteers',
+  'parcels_reports',
+  'parcel_communication',
+  'devotee_greetings',
+  'devotee_calling',
+  'recycle_bin',
   'bulk_fix',
+  'duplicate_finder',
   'insights',
+  'recent_activity',
+  'marquee',
   'users',
 ];
 
@@ -47,18 +59,43 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'devotees_edit',
     'birthdays',
     'anniversaries',
-    'parcels',
     'removals',
+    'parcels',
+    'parcels_manage',
+    'parcels_dispatch',
+    'parcels_routes',
+    'parcels_volunteers',
+    'parcels_reports',
+    'parcel_communication',
+    'devotee_greetings',
+    'devotee_calling',
+    'recycle_bin',
+    'duplicate_finder',
+    'recent_activity',
+    'marquee',
   ],
   viewer: [
     'dashboard',
     'devotees',
     'birthdays',
     'anniversaries',
-    'parcels',
     'removals',
+    'parcels',
+    'parcel_communication',
+    'devotee_greetings',
+    'devotee_calling',
   ],
 };
+
+function expandLegacyPermissions(list) {
+  const expanded = new Set(list);
+  if (expanded.has('communication')) {
+    expanded.add('parcel_communication');
+    expanded.add('devotee_greetings');
+    expanded.add('devotee_calling');
+  }
+  return Array.from(expanded).filter((p) => ALL_PERMISSIONS.includes(p));
+}
 
 function resolvePermissions(user) {
   if (!user) return [];
@@ -66,13 +103,13 @@ function resolvePermissions(user) {
     return [...ALL_PERMISSIONS];
   }
   if (Array.isArray(user.permissions)) {
-    return user.permissions.filter((p) => ALL_PERMISSIONS.includes(p));
+    return expandLegacyPermissions(user.permissions);
   }
   if (typeof user.permissions === 'string' && user.permissions.trim()) {
     try {
       const parsed = JSON.parse(user.permissions);
       if (Array.isArray(parsed)) {
-        return parsed.filter((p) => ALL_PERMISSIONS.includes(p));
+        return expandLegacyPermissions(parsed);
       }
     } catch {
       // ignore invalid JSON

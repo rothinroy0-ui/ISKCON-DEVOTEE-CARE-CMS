@@ -157,15 +157,15 @@ export default function App() {
                 <Parcels user={user} />
               )}
               {activePage === 'parcel-communication' &&
-                hasPermission(user, 'communication') && (
+                hasPermission(user, 'parcel_communication') && (
                   <ParcelCommunication user={user} />
                 )}
               {activePage === 'devotee-greetings' &&
-                hasPermission(user, 'communication') && (
+                hasPermission(user, 'devotee_greetings') && (
                   <DevoteeGreetings user={user} />
                 )}
               {activePage === 'devotee-calling' &&
-                hasPermission(user, 'communication') && (
+                hasPermission(user, 'devotee_calling') && (
                   <DevoteeCalling user={user} />
                 )}
               {activePage === 'removals' && hasPermission(user, 'removals') && (
@@ -176,26 +176,26 @@ export default function App() {
                   <Applications user={user} t={t} />
                 )}
               {activePage === 'marquee' &&
-                hasPermission(user, 'devotees_edit') && (
+                hasPermission(user, 'marquee') && (
                   <MarqueeSettings
                     marquee={marquee}
                     onMarqueeUpdated={setMarquee}
                   />
                 )}
               {activePage === 'recycle-bin' &&
-                hasPermission(user, 'devotees_edit') && <RecycleBin user={user} />}
+                hasPermission(user, 'recycle_bin') && <RecycleBin user={user} />}
               {activePage === 'bulk-fix' && hasPermission(user, 'bulk_fix') && (
                 <BulkCorrection />
               )}
               {activePage === 'duplicate-finder' &&
-                hasPermission(user, 'devotees_edit') && (
+                hasPermission(user, 'duplicate_finder') && (
                   <DuplicateFinder user={user} />
                 )}
               {activePage === 'insights' && hasPermission(user, 'insights') && (
                 <Insights />
               )}
               {activePage === 'recent-activity' &&
-                hasPermission(user, 'devotees_edit') && (
+                hasPermission(user, 'recent_activity') && (
                   <RecentActivity user={user} />
                 )}
               {activePage === 'users' && hasPermission(user, 'users') && (

@@ -191,7 +191,7 @@ export default function Layout({
       id: 'parcel-communication',
       label: t.navParcelCommunication || 'Parcel Communication',
       icon: Truck,
-      perm: 'communication',
+      perm: 'parcel_communication',
     },
   ].filter((item) => hasPermission(user, item.perm));
 
@@ -200,23 +200,23 @@ export default function Layout({
       id: 'devotee-greetings',
       label: t.navDevoteeGreetings || 'Devotee Greetings',
       icon: Sparkles,
-      perm: 'communication',
+      perm: 'devotee_greetings',
     },
     {
       id: 'devotee-calling',
       label: t.navDevoteeCalling || 'Devotee Calling',
       icon: PhoneCall,
-      perm: 'communication',
+      perm: 'devotee_calling',
     },
   ].filter((item) => hasPermission(user, item.perm));
 
   const dataItems = [
-    { id: 'recycle-bin', label: t.navRecycleBin, icon: Recycle, perm: 'devotees_edit' },
+    { id: 'recycle-bin', label: t.navRecycleBin, icon: Recycle, perm: 'recycle_bin' },
     { id: 'bulk-fix', label: t.navBulkFix, icon: Wand2, perm: 'bulk_fix' },
-    { id: 'duplicate-finder', label: t.navDuplicateFinder || 'Duplicate Devotee Finder', icon: CopyCheck, perm: 'devotees_edit' },
+    { id: 'duplicate-finder', label: t.navDuplicateFinder || 'Duplicate Devotee Finder', icon: CopyCheck, perm: 'duplicate_finder' },
     { id: 'insights', label: t.navInsights, icon: BarChart3, perm: 'insights' },
-    { id: 'recent-activity', label: t.navRecentActivity || 'Recent Activity Log', icon: History, perm: 'devotees_edit' },
-    { id: 'marquee', label: t.navMarquee, icon: Megaphone, perm: 'devotees_edit' },
+    { id: 'recent-activity', label: t.navRecentActivity || 'Recent Activity Log', icon: History, perm: 'recent_activity' },
+    { id: 'marquee', label: t.navMarquee, icon: Megaphone, perm: 'marquee' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const standaloneItems = [

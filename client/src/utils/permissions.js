@@ -1,16 +1,33 @@
 export const PERMISSION_OPTIONS = [
-  { key: 'dashboard', label: 'Dashboard', desc: 'View main dashboard & upcoming summary' },
-  { key: 'devotees', label: 'Devotees (View)', desc: 'View devotees directory & export' },
-  { key: 'devotees_edit', label: 'Devotees (Add / Edit / Delete)', desc: 'Create, edit, delete & remove devotees' },
-  { key: 'birthdays', label: 'Birthdays', desc: 'View Birthdays tab & export Excel/PDF' },
-  { key: 'anniversaries', label: 'Anniversaries', desc: 'View Anniversaries tab & export Excel/PDF' },
-  { key: 'parcels', label: 'Parcels (View & Update)', desc: 'View Parcels tab & update parcel status' },
-  { key: 'communication', label: 'Communication Centre', desc: 'Send Parcel Communication & Devotee Greetings' },
-  { key: 'removals', label: 'Removal Record', desc: 'View & restore removed records' },
-  { key: 'applications', label: 'Applications (Approve / Reject)', desc: 'Review & approve pending registrations' },
-  { key: 'bulk_fix', label: 'Bulk Correction', desc: 'Access one-click bulk spelling correction tool' },
-  { key: 'insights', label: 'Insights', desc: 'View all-column database insights & drill-down' },
-  { key: 'users', label: 'User Management', desc: 'Create, edit & manage portal users' },
+  // Main
+  { key: 'dashboard', group: 'Main', label: 'Dashboard', desc: 'View main dashboard, applications & monthly parcels' },
+
+  // Devotee Care
+  { key: 'devotees', group: 'Devotee Care', label: 'Devotees (View)', desc: 'View devotees directory & export' },
+  { key: 'devotees_edit', group: 'Devotee Care', label: 'Devotees (Add / Edit / Delete)', desc: 'Create, edit, delete & remove devotees' },
+  { key: 'birthdays', group: 'Devotee Care', label: 'Birthdays', desc: 'View Birthdays tab & export Excel/PDF' },
+  { key: 'anniversaries', group: 'Devotee Care', label: 'Anniversaries', desc: 'View Anniversaries tab & export Excel/PDF' },
+  { key: 'removals', group: 'Devotee Care', label: 'Removal Record', desc: 'View & restore removed records' },
+  { key: 'applications', group: 'Devotee Care', label: 'Applications (Approve / Reject / Delete)', desc: 'Review, approve, reject & delete registrations' },
+
+  // Parcels
+  { key: 'parcels', group: 'Parcels', label: 'Parcels & Gifts', desc: 'View Parcels tab, map navigation & update status' },
+  { key: 'parcel_communication', group: 'Parcels', label: 'Parcel Communication', desc: 'Send parcel WhatsApp updates to devotees' },
+
+  // Communication Centre
+  { key: 'devotee_greetings', group: 'Communication Centre', label: 'Devotee Greetings', desc: 'Send birthday & anniversary WhatsApp greetings' },
+  { key: 'devotee_calling', group: 'Communication Centre', label: 'Devotee Calling', desc: 'Call parcel devotees & log Completed/Pending outcomes' },
+
+  // Data Management
+  { key: 'recycle_bin', group: 'Data Management', label: 'Recycle Bin', desc: 'Restore or permanently delete deleted devotees' },
+  { key: 'bulk_fix', group: 'Data Management', label: 'Bulk Correction', desc: 'Access one-click bulk spelling correction tool' },
+  { key: 'duplicate_finder', group: 'Data Management', label: 'Duplicate Devotee Finder', desc: 'Scan & merge duplicate devotee records' },
+  { key: 'insights', group: 'Data Management', label: 'Insights', desc: 'View all-column database insights & drill-down' },
+  { key: 'recent_activity', group: 'Data Management', label: 'Recent Activity Log', desc: 'View portal audit & activity history' },
+  { key: 'marquee', group: 'Data Management', label: 'Marquee Settings', desc: 'Configure scrolling announcement banner' },
+
+  // Administration
+  { key: 'users', group: 'Administration', label: 'User Management', desc: 'Create, edit & manage portal users' },
 ];
 
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
@@ -21,18 +38,26 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'devotees_edit',
     'birthdays',
     'anniversaries',
-    'parcels',
-    'communication',
     'removals',
+    'parcels',
+    'parcel_communication',
+    'devotee_greetings',
+    'devotee_calling',
+    'recycle_bin',
+    'duplicate_finder',
+    'recent_activity',
+    'marquee',
   ],
   viewer: [
     'dashboard',
     'devotees',
     'birthdays',
     'anniversaries',
-    'parcels',
-    'communication',
     'removals',
+    'parcels',
+    'parcel_communication',
+    'devotee_greetings',
+    'devotee_calling',
   ],
 };
 
