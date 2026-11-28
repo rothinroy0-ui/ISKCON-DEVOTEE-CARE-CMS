@@ -102,63 +102,94 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function geocodeWithPhoton(query) {
+function isTempleHit(latitude, longitude) {
+  return distanceFromTempleKm(latitude, longitude) < 0.15;
+}
+
+function cleanAddressForGeocode(raw) {
+  return String(raw || '')
+    .replace(/\b(?:c\/o|s\/o|w\/o|d\/o|mob|ph|phone|pin)\s*[:.-]?\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractPinCode(raw) {
+  const m = String(raw || '').match(/\b([1-9]\d{5})\b/);
+  return m ? m[1] : '';
+}
+
+async function geocodeWithPhoton(query, { allowTempleHit = false } = {}) {
   try {
-    const url = `https://photon.komoot.io/api/?limit=1&lat=${TEMPLE_COORDS.lat}&lon=${TEMPLE_COORDS.lng}&q=${encodeURIComponent(query)}`;
+    const url = `https://photon.komoot.io/api/?limit=3&lat=${TEMPLE_COORDS.lat}&lon=${TEMPLE_COORDS.lng}&q=${encodeURIComponent(query)}`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'ISKCON-Durgapur-CMS/1.0 (visit planner)' },
       signal: AbortSignal.timeout(8000),
     });
     if (!resp.ok) return null;
     const data = await resp.json();
-    const feature = Array.isArray(data?.features) ? data.features[0] : null;
-    const coords = feature?.geometry?.coordinates;
-    if (!Array.isArray(coords) || coords.length < 2) return null;
-    const [longitude, latitude] = coords;
-    if (!isPlausibleLocation(latitude, longitude)) return null;
-    const p = feature.properties || {};
-    const label = [p.name, p.city, p.state].filter(Boolean).join(', ');
-    return { latitude, longitude, display_name: label || query };
+    const features = Array.isArray(data?.features) ? data.features : [];
+    for (const feature of features) {
+      const coords = feature?.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) continue;
+      const [longitude, latitude] = coords;
+      if (!isPlausibleLocation(latitude, longitude)) continue;
+      if (!allowTempleHit && isTempleHit(latitude, longitude)) continue;
+      const p = feature.properties || {};
+      const label = [p.name, p.city, p.state].filter(Boolean).join(', ');
+      return { latitude, longitude, display_name: label || query };
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-async function geocodeWithNominatim(query) {
+async function geocodeWithNominatim(query, { allowTempleHit = false } = {}) {
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=3&q=${encodeURIComponent(query)}`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'ISKCON-Durgapur-CMS/1.0 (visit planner)' },
       signal: AbortSignal.timeout(8000),
     });
     if (!resp.ok) return null;
     const data = await resp.json();
-    const hit = Array.isArray(data) ? data[0] : null;
-    const latitude = Number(hit?.lat);
-    const longitude = Number(hit?.lon);
-    if (!isPlausibleLocation(latitude, longitude)) return null;
-    return { latitude, longitude, display_name: hit.display_name || query };
+    const hits = Array.isArray(data) ? data : [];
+    for (const hit of hits) {
+      const latitude = Number(hit?.lat);
+      const longitude = Number(hit?.lon);
+      if (!isPlausibleLocation(latitude, longitude)) continue;
+      if (!allowTempleHit && isTempleHit(latitude, longitude)) continue;
+      return { latitude, longitude, display_name: hit.display_name || query };
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
 async function geocodeDevoteeAddress(fullAddress, townCity) {
-  const address = String(fullAddress || '').trim();
+  const address = cleanAddressForGeocode(fullAddress);
   const rawCity = String(townCity || '').trim();
   const city = GENERIC_CITY_VALUES.has(rawCity.toLowerCase()) ? '' : rawCity;
+  const pin = extractPinCode(fullAddress);
+  const combined = `${address} ${city}`.toLowerCase();
+  const allowTempleHit =
+    combined.includes('iskcon') || combined.includes('radhapur');
+
   const queries = [];
   if (address && city) queries.push(`${address}, ${city}, West Bengal, India`);
   if (address) queries.push(`${address}, West Bengal, India`);
+  if (pin && city) queries.push(`${pin}, ${city}, West Bengal, India`);
+  if (pin) queries.push(`${pin}, India`);
   if (city) queries.push(`${city}, West Bengal, India`);
   if (address && city) queries.push(`${address}, ${city}`);
 
-  for (const query of queries.slice(0, 3)) {
-    const photon = await geocodeWithPhoton(query);
-    if (photon) return photon;
-    await sleep(150);
-    const nominatim = await geocodeWithNominatim(query);
+  for (const query of queries.slice(0, 4)) {
+    const nominatim = await geocodeWithNominatim(query, { allowTempleHit });
     if (nominatim) return nominatim;
+    await sleep(150);
+    const photon = await geocodeWithPhoton(query, { allowTempleHit });
+    if (photon) return photon;
     await sleep(150);
   }
   return null;
@@ -1580,8 +1611,17 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           ).trim()}`;
           const row = cached.get(devotee.id);
           const sameAddress = row && row.source_address === signature;
+          const lowerSig = signature.toLowerCase();
+          const staleTempleHit =
+            row &&
+            !row.failed &&
+            Number.isFinite(Number(row.latitude)) &&
+            Number.isFinite(Number(row.longitude)) &&
+            isTempleHit(Number(row.latitude), Number(row.longitude)) &&
+            !lowerSig.includes('iskcon') &&
+            !lowerSig.includes('radhapur');
 
-          if (sameAddress && !row.failed && Number.isFinite(Number(row.latitude))) {
+          if (sameAddress && !row.failed && !staleTempleHit && Number.isFinite(Number(row.latitude))) {
             found.set(devotee.id, row);
             continue;
           }

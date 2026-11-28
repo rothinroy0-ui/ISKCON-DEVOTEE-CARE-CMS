@@ -231,12 +231,18 @@ export default function Parcels({ user }) {
 
   useEffect(() => {
     const missingIds = allDevotees
-      .filter(
-        (d) =>
-          getDevoteeDistanceKm(d) === null &&
-          !locationMap.has(d.id) &&
-          (d.full_address || d.town_city || d.city)
-      )
+      .filter((d) => {
+        if (locationMap.has(d.id)) return false;
+        if (!(d.full_address || d.town_city || d.city)) return false;
+        const dist = getDevoteeDistanceKm(d);
+        if (dist === null) return true;
+        const addrLower = `${d.full_address || ''} ${d.town_city || ''}`.toLowerCase();
+        return (
+          dist === 0 &&
+          !addrLower.includes('iskcon') &&
+          !addrLower.includes('radhapur')
+        );
+      })
       .slice(0, 100)
       .map((d) => d.id);
     if (missingIds.length === 0) return;
