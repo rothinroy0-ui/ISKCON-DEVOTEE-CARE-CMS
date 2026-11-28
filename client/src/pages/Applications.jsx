@@ -503,22 +503,12 @@ export default function Applications({ user, t }) {
         canApprove={canApprove}
         busy={actionBusy}
         onApprove={async (appRow) => {
-          setActionBusy(true);
-          try {
-            await handleApprove(appRow);
-            setReviewApp(null);
-          } finally {
-            setActionBusy(false);
-          }
+          const done = await handleApprove(appRow);
+          if (done) setReviewApp(null);
         }}
         onReject={async (appRow) => {
-          setActionBusy(true);
-          try {
-            await handleReject(appRow);
-            setReviewApp(null);
-          } finally {
-            setActionBusy(false);
-          }
+          const done = await handleReject(appRow);
+          if (done) setReviewApp(null);
         }}
       />
     </div>
