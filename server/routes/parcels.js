@@ -1,0 +1,952 @@
+const express = require('express');
+const { logAudit } = require('../db');
+const { invalidateDevoteeCache } = require('../devoteeCache');
+const { getLocalToday } = require('../utils/birthday');
+
+const TEMPLE_COORDS = { lat: 23.5350475, lng: 87.3380425 };
+const SELF_DELIVERY_RADIUS_KM = 8;
+
+const PARCEL_CATEGORIES = [
+  'Regular Devotee Parcel',
+  'Special Mahaprasad Gift Box',
+];
+
+const DELIVERY_METHODS = ['delhivery', 'self_delivery'];
+
+const DELHIVERY_STATUSES = [
+  'Registered',
+  'Ready for Dispatch',
+  'Handed Over',
+  'In Transit',
+  'Out for Delivery',
+  'Delivered',
+  'Returned',
+  'Failed',
+];
+
+const SELF_DELIVERY_STATUSES = [
+  'Registered',
+  'Ready for Delivery',
+  'Volunteer Assigned',
+  'Out for Delivery',
+  'Delivered',
+  'Failed',
+  'Rescheduled',
+];
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const aLat = (lat1 * Math.PI) / 180;
+  const bLat = (lat2 * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(aLat) * Math.cos(bLat) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function syncLegacyGiftStatus(workflowStatus) {
+  if (workflowStatus === 'Delivered') return 'delivered';
+  if (
+    workflowStatus === 'In Transit' ||
+    workflowStatus === 'Out for Delivery' ||
+    workflowStatus === 'Handed Over'
+  ) {
+    return 'in_transit';
+  }
+  return 'packed';
+}
+
+function suggestDeliveryMethod(distanceKm, townCity, fullAddress) {
+  if (Number.isFinite(Number(distanceKm))) {
+    return Number(distanceKm) <= SELF_DELIVERY_RADIUS_KM
+      ? 'self_delivery'
+      : 'delhivery';
+  }
+  const text = `${townCity || ''} ${fullAddress || ''}`.toLowerCase();
+  if (text.includes('durgapur')) return 'self_delivery';
+  return 'delhivery';
+}
+
+function isValidStatusForMethod(method, status) {
+  if (method === 'delhivery') return DELHIVERY_STATUSES.includes(status);
+  if (method === 'self_delivery') return SELF_DELIVERY_STATUSES.includes(status);
+  return false;
+}
+
+async function recordParcelHistory(
+  db,
+  { parcelId, action, fromStatus = null, toStatus = null, deliveryMethod = null, details = '', user }
+) {
+  await db.query(
+    `INSERT INTO parcel_history
+       (parcel_id, action, from_status, to_status, delivery_method, details, changed_by, changed_by_name)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      parcelId,
+      action,
+      fromStatus,
+      toStatus,
+      deliveryMethod,
+      details,
+      user?.id || null,
+      user?.name || user?.username || 'Staff',
+    ]
+  );
+}
+
+function createParcelRoutes(db, { requireAuth, requirePermission }) {
+  const router = express.Router();
+  router.use(requireAuth);
+
+  router.get(
+    '/dashboard',
+    requirePermission('parcels', 'devotees_edit'),
+    async (_req, res, next) => {
+      try {
+        const [summaryRes, byStatusRes, recentHistoryRes] = await Promise.all([
+          db.query(`
+            SELECT
+              COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE delivery_method = 'delhivery')::int AS delhivery_total,
+              COUNT(*) FILTER (WHERE delivery_method = 'self_delivery')::int AS self_total,
+              COUNT(*) FILTER (WHERE parcel_category = 'Regular Devotee Parcel')::int AS regular_total,
+              COUNT(*) FILTER (WHERE parcel_category = 'Special Mahaprasad Gift Box')::int AS gift_box_total,
+              COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int AS delivered_total,
+              COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery', 'Handed Over'))::int AS in_transit_total,
+              COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending_total,
+              COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int AS failed_total
+            FROM parcels
+            WHERE is_archived = FALSE AND gift_status <> 'none'
+          `),
+          db.query(`
+            SELECT delivery_method, workflow_status, COUNT(*)::int AS count
+            FROM parcels
+            WHERE is_archived = FALSE AND gift_status <> 'none'
+            GROUP BY delivery_method, workflow_status
+            ORDER BY count DESC
+          `),
+          db.query(`
+            SELECT ph.*, p.parcel_code, p.full_name
+            FROM parcel_history ph
+            JOIN parcels p ON p.id = ph.parcel_id
+            ORDER BY ph.created_at DESC
+            LIMIT 12
+          `),
+        ]);
+
+        res.json({
+          summary: summaryRes.rows[0] || {},
+          byStatus: byStatusRes.rows,
+          recentHistory: recentHistoryRes.rows,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get(
+    '/volunteers',
+    requirePermission('parcels', 'devotees_edit'),
+    async (_req, res, next) => {
+      try {
+        const result = await db.query(
+          `SELECT id, name, username, role
+           FROM users
+           WHERE is_active = TRUE
+           ORDER BY name ASC`
+        );
+        res.json({ volunteers: result.rows });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get(
+    '/trips',
+    requirePermission('parcels', 'devotees_edit'),
+    async (_req, res, next) => {
+      try {
+        const result = await db.query(`
+          SELECT t.*,
+                 COUNT(p.id)::int AS stop_count,
+                 COUNT(p.id) FILTER (WHERE p.workflow_status = 'Delivered')::int AS delivered_count
+          FROM parcel_trips t
+          LEFT JOIN parcels p ON p.trip_id = t.id AND p.is_archived = FALSE
+          GROUP BY t.id
+          ORDER BY t.trip_date DESC, t.id DESC
+        `);
+        res.json({ trips: result.rows });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/trips',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const {
+          trip_name,
+          trip_date,
+          volunteer_id,
+          parcel_ids = [],
+          total_distance_km = null,
+          notes = '',
+        } = req.body || {};
+
+        if (!String(trip_name || '').trim()) {
+          return res.status(400).json({ error: 'Trip name is required' });
+        }
+        const ids = Array.isArray(parcel_ids)
+          ? parcel_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+          : [];
+        if (ids.length === 0) {
+          return res.status(400).json({ error: 'Select at least one parcel for this trip' });
+        }
+
+        let volunteerName = null;
+        if (volunteer_id) {
+          const vRes = await db.query('SELECT id, name FROM users WHERE id = $1', [
+            Number(volunteer_id),
+          ]);
+          volunteerName = vRes.rows[0]?.name || null;
+        }
+
+        const dateStr = trip_date || getLocalToday().toISOString().slice(0, 10);
+        const tripRes = await db.query(
+          `INSERT INTO parcel_trips
+             (trip_name, trip_date, volunteer_id, volunteer_name, total_stops, total_distance_km, notes, created_by, created_by_name)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           RETURNING *`,
+          [
+            String(trip_name).trim(),
+            dateStr,
+            volunteer_id ? Number(volunteer_id) : null,
+            volunteerName,
+            ids.length,
+            total_distance_km !== null ? Number(total_distance_km) : null,
+            String(notes || '').trim() || null,
+            req.user.id,
+            req.user.name || req.user.username,
+          ]
+        );
+        const trip = tripRes.rows[0];
+        const tripCode = `TRP-${dateStr.replace(/-/g, '')}-${String(trip.id).padStart(3, '0')}`;
+        await db.query('UPDATE parcel_trips SET trip_code = $1 WHERE id = $2', [
+          tripCode,
+          trip.id,
+        ]);
+        trip.trip_code = tripCode;
+
+        for (let i = 0; i < ids.length; i += 1) {
+          const parcelId = ids[i];
+          await db.query(
+            `UPDATE parcels
+                SET trip_id = $1,
+                    route_order = $2,
+                    delivery_method = 'self_delivery',
+                    assigned_volunteer_id = COALESCE($3, assigned_volunteer_id),
+                    assigned_volunteer_name = COALESCE($4, assigned_volunteer_name),
+                    delivery_date = COALESCE($5, delivery_date),
+                    updated_by = $6,
+                    updated_by_name = $7,
+                    updated_at = NOW()
+              WHERE id = $8`,
+            [
+              trip.id,
+              i + 1,
+              volunteer_id ? Number(volunteer_id) : null,
+              volunteerName,
+              dateStr,
+              req.user.id,
+              req.user.name || req.user.username,
+              parcelId,
+            ]
+          );
+          await recordParcelHistory(db, {
+            parcelId,
+            action: 'TRIP_ASSIGNED',
+            deliveryMethod: 'self_delivery',
+            details: `Assigned to trip ${tripCode} (Stop #${i + 1})${volunteerName ? ` · Volunteer: ${volunteerName}` : ''}`,
+            user: req.user,
+          });
+        }
+
+        await logAudit(
+          db,
+          req.user,
+          'PARCEL_TRIP_CREATE',
+          'parcel_trips',
+          trip.id,
+          `Created trip ${tripCode} (${trip.trip_name}) with ${ids.length} stop(s)`
+        );
+        invalidateDevoteeCache();
+        res.status(201).json({ trip });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.patch(
+    '/trips/:id',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const tripId = Number(req.params.id);
+        const { status, notes } = req.body || {};
+        if (!['Planned', 'In Progress', 'Completed'].includes(status)) {
+          return res.status(400).json({ error: 'Invalid trip status' });
+        }
+        const upd = await db.query(
+          `UPDATE parcel_trips
+              SET status = $1,
+                  notes = COALESCE($2, notes),
+                  updated_at = NOW()
+            WHERE id = $3
+            RETURNING *`,
+          [status, notes !== undefined ? String(notes).trim() : null, tripId]
+        );
+        if (upd.rows.length === 0) {
+          return res.status(404).json({ error: 'Trip not found' });
+        }
+        res.json({ trip: upd.rows[0] });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get(
+    '/',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const {
+          delivery_method = 'all',
+          category = 'all',
+          status = 'all',
+          volunteer_id = 'all',
+          trip_id = 'all',
+          search = '',
+        } = req.query;
+
+        const result = await db.query(`
+          SELECT p.*,
+                 d.initiated_name,
+                 d.whatsapp_no,
+                 d.upload_your_passport_size_photo AS photo_raw,
+                 dl.latitude,
+                 dl.longitude,
+                 pt.trip_code,
+                 pt.trip_name
+          FROM parcels p
+          JOIN devotee_data d ON d.id = p.devotee_id AND d.deleted_at IS NULL
+          LEFT JOIN devotee_locations dl ON dl.devotee_id = p.devotee_id AND dl.failed = FALSE
+          LEFT JOIN parcel_trips pt ON pt.id = p.trip_id
+          WHERE p.is_archived = FALSE AND p.gift_status <> 'none'
+          ORDER BY p.updated_at DESC, p.id DESC
+        `);
+
+        let list = result.rows.map((r) => {
+          const lat = r.latitude !== null && r.latitude !== undefined ? Number(r.latitude) : null;
+          const lng = r.longitude !== null && r.longitude !== undefined ? Number(r.longitude) : null;
+          const computedDist =
+            r.distance_km !== null && r.distance_km !== undefined
+              ? Number(r.distance_km)
+              : Number.isFinite(lat) && Number.isFinite(lng)
+              ? Number(haversineKm(TEMPLE_COORDS.lat, TEMPLE_COORDS.lng, lat, lng).toFixed(1))
+              : null;
+          return {
+            ...r,
+            latitude: Number.isFinite(lat) ? lat : null,
+            longitude: Number.isFinite(lng) ? lng : null,
+            distance_km: computedDist,
+            suggested_method:
+              r.suggested_method ||
+              suggestDeliveryMethod(computedDist, r.town_city, r.full_address),
+            whatsapp_no: r.whatsapp_no ? String(r.whatsapp_no) : '',
+          };
+        });
+
+        if (delivery_method !== 'all') {
+          list = list.filter((p) => p.delivery_method === delivery_method);
+        }
+        if (category !== 'all') {
+          list = list.filter((p) => p.parcel_category === category);
+        }
+        if (status !== 'all') {
+          list = list.filter((p) => p.workflow_status === status);
+        }
+        if (volunteer_id !== 'all') {
+          list = list.filter((p) => String(p.assigned_volunteer_id || '') === String(volunteer_id));
+        }
+        if (trip_id !== 'all') {
+          list = list.filter((p) => String(p.trip_id || '') === String(trip_id));
+        }
+        if (String(search).trim()) {
+          const q = String(search).trim().toLowerCase();
+          list = list.filter(
+            (p) =>
+              (p.parcel_code && p.parcel_code.toLowerCase().includes(q)) ||
+              (p.devotee_code && p.devotee_code.toLowerCase().includes(q)) ||
+              (p.full_name && p.full_name.toLowerCase().includes(q)) ||
+              (p.initiated_name && p.initiated_name.toLowerCase().includes(q)) ||
+              (p.contact_no && p.contact_no.toLowerCase().includes(q)) ||
+              (p.town_city && p.town_city.toLowerCase().includes(q)) ||
+              (p.awb_number && p.awb_number.toLowerCase().includes(q)) ||
+              (p.assigned_volunteer_name && p.assigned_volunteer_name.toLowerCase().includes(q))
+          );
+        }
+
+        res.json({ parcels: list });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/check-duplicate',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const devoteeId = Number(req.body?.devotee_id);
+        const category = String(req.body?.parcel_category || PARCEL_CATEGORIES[0]);
+        const occasion = String(req.body?.occasion || '').trim();
+        if (!Number.isInteger(devoteeId) || devoteeId <= 0) {
+          return res.status(400).json({ error: 'Valid devotee is required' });
+        }
+
+        const [devRes, dupRes] = await Promise.all([
+          db.query(
+            `SELECT d.id, d.devotee_id, d.full_name, d.town_city, d.full_address,
+                    dl.latitude, dl.longitude
+             FROM devotee_data d
+             LEFT JOIN devotee_locations dl ON dl.devotee_id = d.id AND dl.failed = FALSE
+             WHERE d.id = $1 AND d.deleted_at IS NULL`,
+            [devoteeId]
+          ),
+          db.query(
+            `SELECT id, parcel_code, delivery_method, workflow_status, parcel_category, occasion, created_at
+             FROM parcels
+             WHERE devotee_id = $1
+               AND is_archived = FALSE
+               AND gift_status <> 'none'
+               AND workflow_status NOT IN ('Delivered', 'Returned', 'Failed')
+               AND parcel_category = $2
+               AND COALESCE(occasion, '') = $3
+             LIMIT 1`,
+            [devoteeId, category, occasion]
+          ),
+        ]);
+
+        const dev = devRes.rows[0];
+        if (!dev) {
+          return res.status(404).json({ error: 'Devotee not found' });
+        }
+
+        const lat = dev.latitude !== null && dev.latitude !== undefined ? Number(dev.latitude) : null;
+        const lng = dev.longitude !== null && dev.longitude !== undefined ? Number(dev.longitude) : null;
+        const distanceKm =
+          Number.isFinite(lat) && Number.isFinite(lng)
+            ? Number(haversineKm(TEMPLE_COORDS.lat, TEMPLE_COORDS.lng, lat, lng).toFixed(1))
+            : null;
+        const suggestedMethod = suggestDeliveryMethod(
+          distanceKm,
+          dev.town_city,
+          dev.full_address
+        );
+
+        res.json({
+          duplicate: dupRes.rows[0] || null,
+          distance_km: distanceKm,
+          suggested_method: suggestedMethod,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const body = req.body || {};
+        const devoteeId = Number(body.devotee_id);
+        const deliveryMethod = DELIVERY_METHODS.includes(body.delivery_method)
+          ? body.delivery_method
+          : null;
+        const parcelCategory = PARCEL_CATEGORIES.includes(body.parcel_category)
+          ? body.parcel_category
+          : PARCEL_CATEGORIES[0];
+        const occasion = String(body.occasion || '').trim();
+
+        if (!Number.isInteger(devoteeId) || devoteeId <= 0) {
+          return res.status(400).json({ error: 'Please select a valid devotee' });
+        }
+        if (!deliveryMethod) {
+          return res.status(400).json({ error: 'Please select a delivery method (Delhivery or Self Delivery)' });
+        }
+
+        const devRes = await db.query(
+          `SELECT d.*, dl.latitude, dl.longitude
+           FROM devotee_data d
+           LEFT JOIN devotee_locations dl ON dl.devotee_id = d.id AND dl.failed = FALSE
+           WHERE d.id = $1 AND d.deleted_at IS NULL`,
+          [devoteeId]
+        );
+        const dev = devRes.rows[0];
+        if (!dev) {
+          return res.status(404).json({ error: 'Devotee not found' });
+        }
+
+        const dupRes = await db.query(
+          `SELECT id, parcel_code, workflow_status
+           FROM parcels
+           WHERE devotee_id = $1
+             AND is_archived = FALSE
+             AND gift_status <> 'none'
+             AND workflow_status NOT IN ('Delivered', 'Returned', 'Failed')
+             AND parcel_category = $2
+             AND COALESCE(occasion, '') = $3
+           LIMIT 1`,
+          [devoteeId, parcelCategory, occasion]
+        );
+        if (dupRes.rows.length > 0) {
+          const dup = dupRes.rows[0];
+          return res.status(409).json({
+            error: `Duplicate active parcel prevented: ${dup.parcel_code} (${dup.workflow_status}) already exists for ${dev.full_name} (${parcelCategory}${occasion ? ` - ${occasion}` : ''}).`,
+          });
+        }
+
+        const year = getLocalToday().getFullYear();
+        const lat = dev.latitude !== null && dev.latitude !== undefined ? Number(dev.latitude) : null;
+        const lng = dev.longitude !== null && dev.longitude !== undefined ? Number(dev.longitude) : null;
+        const distanceKm =
+          Number.isFinite(lat) && Number.isFinite(lng)
+            ? Number(haversineKm(TEMPLE_COORDS.lat, TEMPLE_COORDS.lng, lat, lng).toFixed(1))
+            : null;
+        const suggestedMethod = suggestDeliveryMethod(
+          distanceKm,
+          dev.town_city,
+          dev.full_address
+        );
+
+        let volunteerName = null;
+        const volunteerId = body.assigned_volunteer_id ? Number(body.assigned_volunteer_id) : null;
+        if (volunteerId) {
+          const vRes = await db.query('SELECT name FROM users WHERE id = $1', [volunteerId]);
+          volunteerName = vRes.rows[0]?.name || null;
+        }
+
+        // Never auto-dispatch: every newly registered parcel starts at "Registered".
+        const initialStatus = 'Registered';
+        const ins = await db.query(
+          `INSERT INTO parcels (
+             devotee_id, devotee_code, full_name, contact_no, town_city, full_address,
+             parcel_year, gift_status, delivery_method, parcel_category, workflow_status,
+             occasion, distance_km, suggested_method,
+             awb_number, courier_partner, tracking_url, dispatch_date,
+             assigned_volunteer_id, assigned_volunteer_name, delivery_date, remarks,
+             created_by, created_by_name, updated_by, updated_by_name, updated_at
+           )
+           VALUES (
+             $1, $2, $3, $4, $5, $6,
+             $7, 'packed', $8, $9, $10,
+             $11, $12, $13,
+             $14, $15, $16, $17,
+             $18, $19, $20, $21,
+             $22, $23, $22, $23, NOW()
+           )
+           RETURNING *`,
+          [
+            dev.id,
+            dev.devotee_id || '',
+            dev.full_name || '',
+            dev.contact_no ? String(dev.contact_no) : '',
+            dev.town_city || '',
+            dev.full_address || '',
+            year,
+            deliveryMethod,
+            parcelCategory,
+            initialStatus,
+            occasion || null,
+            distanceKm,
+            suggestedMethod,
+            String(body.awb_number || '').trim() || null,
+            String(body.courier_partner || 'Delhivery').trim(),
+            String(body.tracking_url || '').trim() || null,
+            body.dispatch_date || null,
+            volunteerId,
+            volunteerName,
+            body.delivery_date || null,
+            String(body.remarks || '').trim() || null,
+            req.user.id,
+            req.user.name || req.user.username,
+          ]
+        );
+
+        const parcel = ins.rows[0];
+        const parcelCode = `PCL-${year}-${String(parcel.id).padStart(4, '0')}`;
+        await db.query('UPDATE parcels SET parcel_code = $1 WHERE id = $2', [
+          parcelCode,
+          parcel.id,
+        ]);
+        parcel.parcel_code = parcelCode;
+
+        await recordParcelHistory(db, {
+          parcelId: parcel.id,
+          action: 'PARCEL_REGISTERED',
+          toStatus: initialStatus,
+          deliveryMethod,
+          details: `${parcelCategory}${occasion ? ` (${occasion})` : ''} · Method: ${
+            deliveryMethod === 'delhivery' ? 'Delhivery Courier' : 'Self Delivery'
+          }${suggestedMethod !== deliveryMethod ? ` (Overrode suggestion: ${suggestedMethod})` : ''}`,
+          user: req.user,
+        });
+
+        await logAudit(
+          db,
+          req.user,
+          'PARCEL_REGISTER',
+          'parcels',
+          parcel.id,
+          `Registered ${parcelCode} for ${dev.full_name} via ${deliveryMethod}`
+        );
+
+        invalidateDevoteeCache();
+        res.status(201).json({ parcel });
+      } catch (err) {
+        if (err.code === '23505') {
+          return res.status(409).json({
+            error: 'An active parcel already exists for this devotee, category, and occasion.',
+          });
+        }
+        next(err);
+      }
+    }
+  );
+
+  router.patch(
+    '/:id',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const parcelId = Number(req.params.id);
+        const existingRes = await db.query(
+          'SELECT * FROM parcels WHERE id = $1 AND is_archived = FALSE',
+          [parcelId]
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          return res.status(404).json({ error: 'Parcel not found' });
+        }
+
+        const body = req.body || {};
+        const nextMethod =
+          body.delivery_method && DELIVERY_METHODS.includes(body.delivery_method)
+            ? body.delivery_method
+            : existing.delivery_method;
+        const nextCategory =
+          body.parcel_category && PARCEL_CATEGORIES.includes(body.parcel_category)
+            ? body.parcel_category
+            : existing.parcel_category;
+
+        let nextStatus = body.workflow_status || existing.workflow_status;
+        if (body.delivery_method && body.delivery_method !== existing.delivery_method && !body.workflow_status) {
+          nextStatus = 'Registered';
+        }
+        if (!isValidStatusForMethod(nextMethod, nextStatus)) {
+          return res.status(400).json({
+            error: `Status "${nextStatus}" is not valid for ${nextMethod === 'delhivery' ? 'Delhivery Courier' : 'Self Delivery'}`,
+          });
+        }
+
+        let volunteerId =
+          body.assigned_volunteer_id !== undefined
+            ? body.assigned_volunteer_id
+              ? Number(body.assigned_volunteer_id)
+              : null
+            : existing.assigned_volunteer_id;
+        let volunteerName = existing.assigned_volunteer_name;
+        if (body.assigned_volunteer_id !== undefined) {
+          if (volunteerId) {
+            const vRes = await db.query('SELECT name FROM users WHERE id = $1', [volunteerId]);
+            volunteerName = vRes.rows[0]?.name || null;
+          } else {
+            volunteerName = null;
+          }
+        }
+
+        const giftStatus = syncLegacyGiftStatus(nextStatus);
+        const upd = await db.query(
+          `UPDATE parcels
+              SET delivery_method = $1,
+                  parcel_category = $2,
+                  workflow_status = $3,
+                  gift_status = $4,
+                  awb_number = $5,
+                  courier_partner = $6,
+                  tracking_url = $7,
+                  dispatch_date = $8,
+                  receipt_url = $9,
+                  delivery_proof_url = $10,
+                  assigned_volunteer_id = $11,
+                  assigned_volunteer_name = $12,
+                  delivery_date = $13,
+                  recipient_confirmation = $14,
+                  remarks = $15,
+                  pod_url = $16,
+                  updated_by = $17,
+                  updated_by_name = $18,
+                  updated_at = NOW()
+            WHERE id = $19
+            RETURNING *`,
+          [
+            nextMethod,
+            nextCategory,
+            nextStatus,
+            giftStatus,
+            body.awb_number !== undefined ? String(body.awb_number || '').trim() || null : existing.awb_number,
+            body.courier_partner !== undefined ? String(body.courier_partner || 'Delhivery').trim() : existing.courier_partner,
+            body.tracking_url !== undefined ? String(body.tracking_url || '').trim() || null : existing.tracking_url,
+            body.dispatch_date !== undefined ? body.dispatch_date || null : existing.dispatch_date,
+            body.receipt_url !== undefined ? String(body.receipt_url || '').trim() || null : existing.receipt_url,
+            body.delivery_proof_url !== undefined ? String(body.delivery_proof_url || '').trim() || null : existing.delivery_proof_url,
+            volunteerId,
+            volunteerName,
+            body.delivery_date !== undefined ? body.delivery_date || null : existing.delivery_date,
+            body.recipient_confirmation !== undefined ? String(body.recipient_confirmation || '').trim() || null : existing.recipient_confirmation,
+            body.remarks !== undefined ? String(body.remarks || '').trim() || null : existing.remarks,
+            body.pod_url !== undefined ? String(body.pod_url || '').trim() || null : existing.pod_url,
+            req.user.id,
+            req.user.name || req.user.username,
+            parcelId,
+          ]
+        );
+
+        await recordParcelHistory(db, {
+          parcelId,
+          action: existing.workflow_status !== nextStatus ? 'STATUS_CHANGED' : 'PARCEL_UPDATED',
+          fromStatus: existing.workflow_status,
+          toStatus: nextStatus,
+          deliveryMethod: nextMethod,
+          details: [
+            existing.delivery_method !== nextMethod ? `Method → ${nextMethod}` : null,
+            body.awb_number ? `AWB: ${body.awb_number}` : null,
+            volunteerName && volunteerId !== existing.assigned_volunteer_id
+              ? `Volunteer: ${volunteerName}`
+              : null,
+            body.remarks ? `Remarks: ${body.remarks}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Updated parcel details',
+          user: req.user,
+        });
+
+        await logAudit(
+          db,
+          req.user,
+          'PARCEL_UPDATE',
+          'parcels',
+          parcelId,
+          `${existing.parcel_code || `#${parcelId}`}: ${existing.workflow_status} → ${nextStatus}`
+        );
+
+        invalidateDevoteeCache();
+        res.json({ parcel: upd.rows[0] });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/bulk-assign',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const {
+          ids = [],
+          delivery_method,
+          assigned_volunteer_id,
+          workflow_status,
+          delivery_date,
+        } = req.body || {};
+
+        const parcelIds = Array.isArray(ids)
+          ? ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+          : [];
+        if (parcelIds.length === 0) {
+          return res.status(400).json({ error: 'Select at least one parcel' });
+        }
+
+        let volunteerName = null;
+        const volId = assigned_volunteer_id ? Number(assigned_volunteer_id) : null;
+        if (volId) {
+          const vRes = await db.query('SELECT name FROM users WHERE id = $1', [volId]);
+          volunteerName = vRes.rows[0]?.name || null;
+        }
+
+        let updated = 0;
+        for (const id of parcelIds) {
+          const curRes = await db.query(
+            'SELECT * FROM parcels WHERE id = $1 AND is_archived = FALSE',
+            [id]
+          );
+          const cur = curRes.rows[0];
+          if (!cur) continue;
+
+          const nextMethod =
+            delivery_method && DELIVERY_METHODS.includes(delivery_method)
+              ? delivery_method
+              : cur.delivery_method;
+          let nextStatus = workflow_status || cur.workflow_status;
+          if (!isValidStatusForMethod(nextMethod, nextStatus)) {
+            nextStatus =
+              nextMethod === 'self_delivery' && volId
+                ? 'Volunteer Assigned'
+                : 'Registered';
+          }
+          const giftStatus = syncLegacyGiftStatus(nextStatus);
+
+          await db.query(
+            `UPDATE parcels
+                SET delivery_method = $1,
+                    workflow_status = $2,
+                    gift_status = $3,
+                    assigned_volunteer_id = COALESCE($4, assigned_volunteer_id),
+                    assigned_volunteer_name = COALESCE($5, assigned_volunteer_name),
+                    delivery_date = COALESCE($6, delivery_date),
+                    updated_by = $7,
+                    updated_by_name = $8,
+                    updated_at = NOW()
+              WHERE id = $9`,
+            [
+              nextMethod,
+              nextStatus,
+              giftStatus,
+              volId,
+              volunteerName,
+              delivery_date || null,
+              req.user.id,
+              req.user.name || req.user.username,
+              id,
+            ]
+          );
+
+          await recordParcelHistory(db, {
+            parcelId: id,
+            action: 'BULK_ASSIGN',
+            fromStatus: cur.workflow_status,
+            toStatus: nextStatus,
+            deliveryMethod: nextMethod,
+            details: [
+              delivery_method ? `Method: ${nextMethod}` : null,
+              volunteerName ? `Volunteer: ${volunteerName}` : null,
+              workflow_status ? `Status: ${nextStatus}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            user: req.user,
+          });
+          updated += 1;
+        }
+
+        await logAudit(
+          db,
+          req.user,
+          'PARCEL_BULK_ASSIGN',
+          'parcels',
+          null,
+          `Bulk updated ${updated} parcel(s)${volunteerName ? ` · Volunteer: ${volunteerName}` : ''}`
+        );
+        invalidateDevoteeCache();
+        res.json({ ok: true, updated });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.delete(
+    '/:id',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const parcelId = Number(req.params.id);
+        const curRes = await db.query(
+          'SELECT id, parcel_code, full_name, workflow_status FROM parcels WHERE id = $1 AND is_archived = FALSE',
+          [parcelId]
+        );
+        const cur = curRes.rows[0];
+        if (!cur) {
+          return res.status(404).json({ error: 'Parcel not found' });
+        }
+
+        await db.query(
+          `UPDATE parcels
+              SET is_archived = TRUE,
+                  gift_status = 'none',
+                  updated_by = $1,
+                  updated_by_name = $2,
+                  updated_at = NOW()
+            WHERE id = $3`,
+          [req.user.id, req.user.name || req.user.username, parcelId]
+        );
+
+        await recordParcelHistory(db, {
+          parcelId,
+          action: 'PARCEL_DELETED',
+          fromStatus: cur.workflow_status,
+          toStatus: 'Archived',
+          details: `Removed ${cur.parcel_code || `#${parcelId}`} from active parcels`,
+          user: req.user,
+        });
+
+        await logAudit(
+          db,
+          req.user,
+          'PARCEL_DELETE',
+          'parcels',
+          parcelId,
+          `Archived parcel ${cur.parcel_code || `#${parcelId}`} for ${cur.full_name}`
+        );
+        invalidateDevoteeCache();
+        res.json({ ok: true });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get(
+    '/:id/history',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const parcelId = Number(req.params.id);
+        const result = await db.query(
+          `SELECT * FROM parcel_history WHERE parcel_id = $1 ORDER BY created_at DESC, id DESC`,
+          [parcelId]
+        );
+        res.json({ history: result.rows });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  return router;
+}
+
+module.exports = createParcelRoutes;

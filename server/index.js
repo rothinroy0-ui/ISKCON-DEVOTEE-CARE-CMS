@@ -6,11 +6,13 @@ const path = require('node:path');
 const { initDb } = require('./db');
 const { ensureRecycleBinSchema } = require('./recycleBinMigration');
 const { ensureVisitPlannerSchema } = require('./visitPlannerMigration');
+const { ensureParcelManagementSchema } = require('./parcelManagementMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
 const createUserRoutes = require('./routes/users');
 const createDevoteeRoutes = require('./routes/devotees');
+const createParcelRoutes = require('./routes/parcels');
 const createAnalyticsRoutes = require('./routes/analytics');
 
 const PORT = Number(process.env.PORT) || 4000;
@@ -21,6 +23,7 @@ async function createApp() {
   const db = await initDb();
   await ensureRecycleBinSchema(db);
   await ensureVisitPlannerSchema(db);
+  await ensureParcelManagementSchema(db);
   const authMiddleware = createAuthMiddleware(db);
 
   // Keep the devotee cache warm on long-running servers. Serverless functions
@@ -48,6 +51,7 @@ async function createApp() {
   app.use('/api/auth', createAuthRoutes(db, authMiddleware));
   app.use('/api/users', createUserRoutes(db, authMiddleware));
   app.use('/api/devotees', createDevoteeRoutes(db, authMiddleware));
+  app.use('/api/parcels', createParcelRoutes(db, authMiddleware));
   app.use('/api/analytics', createAnalyticsRoutes(db, authMiddleware));
 
   app.get('/api/settings/marquee', authMiddleware.requireAuth, async (_req, res, next) => {
