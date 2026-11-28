@@ -7,7 +7,6 @@ import {
   Truck,
   Bike,
   LayoutDashboard,
-  Plus,
   Search,
   MapPin,
   Phone,
@@ -25,15 +24,12 @@ import {
   Route as RouteIcon,
   Loader2,
   ExternalLink,
-  Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import { hasPermission } from '../utils/permissions';
 import { exportCelebrationPdf } from '../utils/pdfExport';
-import ParcelRegistrationModal from '../components/ParcelRegistrationModal';
-import ParcelAiExtractModal from '../components/ParcelAiExtractModal';
 import ParcelDetailModal, {
   DELHIVERY_STATUSES,
   SELF_DELIVERY_STATUSES,
@@ -137,8 +133,6 @@ export default function Parcels({ user }) {
   const [bulkBusy, setBulkBusy] = useState(false);
 
   // Modals
-  const [registerOpen, setRegisterOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
   const [detailParcel, setDetailParcel] = useState(null);
 
   // Route Trip Creation
@@ -659,27 +653,6 @@ export default function Parcels({ user }) {
             );
           })}
         </div>
-
-        {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAiOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-violet-700 transition hover:bg-violet-100"
-            >
-              <Sparkles className="h-4 w-4" />
-              AI Upload
-            </button>
-            <button
-              type="button"
-              onClick={() => setRegisterOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" />
-              Register New Parcel
-            </button>
-          </div>
-        )}
       </div>
 
       {/* 1. PARCEL DASHBOARD TAB */}
@@ -992,7 +965,7 @@ export default function Parcels({ user }) {
               </div>
             ) : filteredParcels.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-500">
-                No parcels match your filters. Click <strong>Register New Parcel</strong> to create one.
+                No parcels match your filters. Click <strong>Parcel</strong> on a devotee in Birthdays or Anniversaries to add them here.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -1437,25 +1410,6 @@ export default function Parcels({ user }) {
           </div>
         </div>
       )}
-
-      <ParcelRegistrationModal
-        isOpen={registerOpen}
-        onClose={() => setRegisterOpen(false)}
-        volunteers={volunteers}
-        onRegistered={(p) => {
-          toast.success(`Registered ${p.parcel_code} (${p.delivery_method === 'delhivery' ? 'Delhivery' : 'Self Delivery'})`);
-          loadAll();
-        }}
-      />
-
-      <ParcelAiExtractModal
-        isOpen={aiOpen}
-        onClose={() => setAiOpen(false)}
-        onApplied={() => {
-          toast.success('AI extracted parcel data applied!');
-          loadAll();
-        }}
-      />
 
       <ParcelDetailModal
         parcel={detailParcel}
