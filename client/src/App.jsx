@@ -19,6 +19,7 @@ const DevoteeGreetings = lazy(() => import('./pages/DevoteeGreetings'));
 const DevoteeCalling = lazy(() => import('./pages/DevoteeCalling'));
 const Removals = lazy(() => import('./pages/Removals'));
 const Applications = lazy(() => import('./pages/Applications'));
+const VisitPlanner = lazy(() => import('./pages/VisitPlanner'));
 const MarqueeSettings = lazy(() => import('./pages/MarqueeSettings'));
 const RecycleBin = lazy(() => import('./pages/RecycleBin'));
 const BulkCorrection = lazy(() => import('./pages/BulkCorrection'));
@@ -174,6 +175,10 @@ export default function App() {
               {activePage === 'applications' &&
                 hasPermission(user, 'applications') && (
                   <Applications user={user} t={t} />
+                )}
+              {activePage === 'visit-planner' &&
+                hasPermission(user, 'devotees') && (
+                  <VisitPlanner user={user} />
                 )}
               {activePage === 'marquee' &&
                 hasPermission(user, 'devotees_edit') && (

@@ -66,6 +66,104 @@ async function sendWhatsAppNotification(rawPhone, message) {
   return { phone, message, waUrl, autoSent };
 }
 
+const VISIT_STATUSES = new Set(['pending', 'visited', 'delivered']);
+
+const TEMPLE_COORDS = { lat: 23.5350475, lng: 87.3380425 };
+const MAX_GEOCODE_RADIUS_KM = 400;
+const GENERIC_CITY_VALUES = new Set([
+  'other',
+  'others',
+  'n/a',
+  'na',
+  'none',
+  'unknown',
+  '-',
+  '',
+]);
+
+function distanceFromTempleKm(latitude, longitude) {
+  const R = 6371;
+  const dLat = ((latitude - TEMPLE_COORDS.lat) * Math.PI) / 180;
+  const dLng = ((longitude - TEMPLE_COORDS.lng) * Math.PI) / 180;
+  const lat1 = (TEMPLE_COORDS.lat * Math.PI) / 180;
+  const lat2 = (latitude * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function isPlausibleLocation(latitude, longitude) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false;
+  return distanceFromTempleKm(latitude, longitude) <= MAX_GEOCODE_RADIUS_KM;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function geocodeWithPhoton(query) {
+  try {
+    const url = `https://photon.komoot.io/api/?limit=1&lat=${TEMPLE_COORDS.lat}&lon=${TEMPLE_COORDS.lng}&q=${encodeURIComponent(query)}`;
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'ISKCON-Durgapur-CMS/1.0 (visit planner)' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const feature = Array.isArray(data?.features) ? data.features[0] : null;
+    const coords = feature?.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) return null;
+    const [longitude, latitude] = coords;
+    if (!isPlausibleLocation(latitude, longitude)) return null;
+    const p = feature.properties || {};
+    const label = [p.name, p.city, p.state].filter(Boolean).join(', ');
+    return { latitude, longitude, display_name: label || query };
+  } catch {
+    return null;
+  }
+}
+
+async function geocodeWithNominatim(query) {
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'ISKCON-Durgapur-CMS/1.0 (visit planner)' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const hit = Array.isArray(data) ? data[0] : null;
+    const latitude = Number(hit?.lat);
+    const longitude = Number(hit?.lon);
+    if (!isPlausibleLocation(latitude, longitude)) return null;
+    return { latitude, longitude, display_name: hit.display_name || query };
+  } catch {
+    return null;
+  }
+}
+
+async function geocodeDevoteeAddress(fullAddress, townCity) {
+  const address = String(fullAddress || '').trim();
+  const rawCity = String(townCity || '').trim();
+  const city = GENERIC_CITY_VALUES.has(rawCity.toLowerCase()) ? '' : rawCity;
+  const queries = [];
+  if (address && city) queries.push(`${address}, ${city}, West Bengal, India`);
+  if (address) queries.push(`${address}, West Bengal, India`);
+  if (city) queries.push(`${city}, West Bengal, India`);
+  if (address && city) queries.push(`${address}, ${city}`);
+
+  for (const query of queries.slice(0, 3)) {
+    const photon = await geocodeWithPhoton(query);
+    if (photon) return photon;
+    await sleep(150);
+    const nominatim = await geocodeWithNominatim(query);
+    if (nominatim) return nominatim;
+    await sleep(150);
+  }
+  return null;
+}
+
 function parsePhoneBigint(val) {
   if (val === undefined || val === null || val === '') return null;
   const digits = String(val).replace(/\D/g, '');
@@ -1380,6 +1478,137 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
       next(err);
     }
   });
+
+  router.post(
+    '/visit-planner/locations',
+    requirePermission('devotees', 'parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+        const ids = [
+          ...new Set(
+            rawIds
+              .map((value) => Number(value))
+              .filter((value) => Number.isInteger(value) && value > 0)
+          ),
+        ];
+        if (ids.length === 0) {
+          return res.json({ locations: [], geocoded: 0, notFound: [] });
+        }
+        if (ids.length > 100) {
+          return res.status(400).json({ error: 'Please select 100 devotees or fewer' });
+        }
+
+        const existing = await db.query(
+          'SELECT devotee_id, latitude, longitude, display_name FROM devotee_locations WHERE devotee_id = ANY($1::int[])',
+          [ids]
+        );
+        const found = new Map(existing.rows.map((row) => [row.devotee_id, row]));
+
+        const missingIds = ids.filter((id) => !found.has(id));
+        let pending = [];
+        if (missingIds.length > 0) {
+          const devRes = await db.query(
+            `SELECT id, full_address, town_city FROM devotee_data
+              WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
+            [missingIds]
+          );
+          pending = devRes.rows;
+        }
+
+        let geocoded = 0;
+        for (const devotee of pending) {
+          const geo = await geocodeDevoteeAddress(devotee.full_address, devotee.town_city);
+          if (!geo) continue;
+          const saved = await db.query(
+            `INSERT INTO devotee_locations (devotee_id, latitude, longitude, display_name, geocoded_at)
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT (devotee_id) DO UPDATE SET
+               latitude = EXCLUDED.latitude,
+               longitude = EXCLUDED.longitude,
+               display_name = EXCLUDED.display_name,
+               geocoded_at = NOW()
+             RETURNING devotee_id, latitude, longitude, display_name`,
+            [devotee.id, geo.latitude, geo.longitude, geo.display_name]
+          );
+          found.set(devotee.id, saved.rows[0]);
+          geocoded += 1;
+        }
+
+        const locations = ids.map((id) => found.get(id)).filter(Boolean);
+        const notFound = ids.filter((id) => !found.has(id));
+
+        res.json({ locations, geocoded, notFound });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get(
+    '/visit-planner/statuses',
+    requirePermission('devotees', 'parcels', 'devotees_edit'),
+    async (_req, res, next) => {
+      try {
+        const result = await db.query(
+          'SELECT devotee_id, status, updated_at, updated_by_name FROM devotee_visits'
+        );
+        res.json({ statuses: result.rows });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.put(
+    '/visit-planner/statuses/:id',
+    requirePermission('devotees_edit', 'parcels'),
+    async (req, res, next) => {
+      try {
+        const devoteeId = Number(req.params.id);
+        const status = String(req.body?.status || '').trim().toLowerCase();
+        if (!Number.isInteger(devoteeId) || devoteeId <= 0) {
+          return res.status(400).json({ error: 'Invalid devotee id' });
+        }
+        if (!VISIT_STATUSES.has(status)) {
+          return res.status(400).json({ error: 'Invalid visit status' });
+        }
+
+        const devRes = await db.query(
+          'SELECT id, full_name FROM devotee_data WHERE id = $1 AND deleted_at IS NULL',
+          [devoteeId]
+        );
+        if (devRes.rows.length === 0) {
+          return res.status(404).json({ error: 'Devotee not found' });
+        }
+
+        const updatedBy = req.user?.name || req.user?.username || null;
+        const result = await db.query(
+          `INSERT INTO devotee_visits (devotee_id, status, updated_at, updated_by_name)
+           VALUES ($1, $2, NOW(), $3)
+           ON CONFLICT (devotee_id) DO UPDATE SET
+             status = EXCLUDED.status,
+             updated_at = NOW(),
+             updated_by_name = EXCLUDED.updated_by_name
+           RETURNING devotee_id, status, updated_at, updated_by_name`,
+          [devoteeId, status, updatedBy]
+        );
+
+        await logAudit(
+          db,
+          req.user,
+          'VISIT_STATUS',
+          'devotee_visits',
+          devoteeId,
+          `Visit status "${status}" for ${devRes.rows[0].full_name}`
+        );
+
+        res.json({ visit: result.rows[0] });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   router.post('/bulk-update', requirePermission('bulk_fix'), async (req, res, next) => {
     try {
