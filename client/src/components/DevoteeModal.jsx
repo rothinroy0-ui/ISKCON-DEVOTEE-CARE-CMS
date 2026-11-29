@@ -202,6 +202,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               verified={form.is_verified}
               verifiedBy={form.is_verified ? devotee?.verified_by_name : null}
               verifiedAt={form.is_verified ? devotee?.verified_at : null}
+              showUnverified={Boolean(devotee)}
             />
           </div>
           <button
