@@ -41,6 +41,7 @@ export default function Devotees({ user, t }) {
   const [search, setSearch] = useState('');
   const [month, setMonth] = useState('');
   const [status, setStatus] = useState('all');
+  const [verifiedFilter, setVerifiedFilter] = useState('all');
   const sort = 'devotee_id';
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -49,7 +50,7 @@ export default function Devotees({ user, t }) {
   const canEdit = hasPermission(user, 'devotees_edit');
 
   const buildQuery = (limit, offset) => {
-    const params = new URLSearchParams({ search, month, status, sort });
+    const params = new URLSearchParams({ search, month, status, verified: verifiedFilter, sort });
     if (limit !== undefined) params.set('limit', String(limit));
     if (offset) params.set('offset', String(offset));
     return params.toString();
@@ -80,7 +81,7 @@ export default function Devotees({ user, t }) {
   useEffect(() => {
     const timer = setTimeout(() => loadDevotees({ limit: 60, offset: 0 }), 150);
     return () => clearTimeout(timer);
-  }, [search, month, status]);
+  }, [search, month, status, verifiedFilter]);
 
   useEffect(() => {
     const missingIds = devotees
@@ -176,6 +177,10 @@ export default function Devotees({ user, t }) {
       if (search.trim()) filters.push(`Search: "${search.trim()}"`);
       if (month) filters.push(`Month: ${MONTHS[Number(month) - 1]}`);
       if (status !== 'all') filters.push(`Status: ${status}`);
+      if (verifiedFilter !== 'all')
+        filters.push(
+          `Verification: ${verifiedFilter === 'verified' ? 'Verified' : 'Unverified'}`
+        );
       await exportDevoteesPdf(list, {
         subtitle: `ISKCON Durgapur · ${list.length} devotee${
           list.length === 1 ? '' : 's'
@@ -223,6 +228,16 @@ export default function Devotees({ user, t }) {
             <option value="all">{t.allStatus}</option>
             <option value="active">{t.active}</option>
             <option value="inactive">{t.inactive}</option>
+          </select>
+
+          <select
+            value={verifiedFilter}
+            onChange={(e) => setVerifiedFilter(e.target.value)}
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="all">All Verification</option>
+            <option value="verified">Verified</option>
+            <option value="unverified">Unverified</option>
           </select>
         </div>
 

@@ -186,7 +186,13 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
 
   router.get('/', async (req, res, next) => {
     try {
-      const { search = '', month = '', status = 'all', sort = 'upcoming_birthday' } = req.query;
+      const {
+        search = '',
+        month = '',
+        status = 'all',
+        verified = 'all',
+        sort = 'upcoming_birthday',
+      } = req.query;
       const refDate = getLocalToday();
       const year = refDate.getFullYear();
 
@@ -234,6 +240,12 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
 
       if (status === 'active' || status === 'inactive') {
         list = list.filter((d) => (d.status || 'active') === status);
+      }
+
+      if (verified === 'verified' || verified === 'true') {
+        list = list.filter((d) => Boolean(d.is_verified));
+      } else if (verified === 'unverified' || verified === 'false') {
+        list = list.filter((d) => !d.is_verified);
       }
 
       if (sort === 'devotee_id') {
