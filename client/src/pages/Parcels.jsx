@@ -406,7 +406,9 @@ export default function Parcels({ user }) {
     if (dateFilter) {
       list = list.filter((p) => toLocalDateKey(getParcelRelevantDate(p)) === dateFilter);
     }
-    if (statusFilter !== 'all') {
+    if (statusFilter === 'Not Delivered') {
+      list = list.filter((p) => parcelStatusGroup(p.workflow_status) !== 'Delivered');
+    } else if (statusFilter !== 'all') {
       list = list.filter((p) => parcelStatusGroup(p.workflow_status) === statusFilter);
     }
     if (methodFilter !== 'all') {
@@ -1193,6 +1195,7 @@ export default function Parcels({ user }) {
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="all">All Statuses</option>
+                <option value="Not Delivered">Not Delivered</option>
                 {PARCEL_STATUS_GROUPS.map((s) => (
                   <option key={s} value={s}>
                     {s}
