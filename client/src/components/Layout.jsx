@@ -30,6 +30,7 @@ import {
   ChevronRight,
   Home,
   Clock,
+  Wallet,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission } from '../utils/permissions';
@@ -211,6 +212,7 @@ export default function Layout({
 
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
+    { id: 'fund-management', label: t.navFundManagement || 'Fund Management', icon: Wallet, perm: 'finance' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
   ].filter((item) => hasPermission(user, item.perm));
 

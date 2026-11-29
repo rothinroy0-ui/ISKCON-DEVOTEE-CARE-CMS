@@ -25,6 +25,7 @@ const DuplicateFinder = lazy(() => import('./pages/DuplicateFinder'));
 const Insights = lazy(() => import('./pages/Insights'));
 const RecentActivity = lazy(() => import('./pages/RecentActivity'));
 const Users = lazy(() => import('./pages/Users'));
+const FundManagement = lazy(() => import('./pages/FundManagement'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -141,6 +142,9 @@ export default function App() {
             <Suspense fallback={<PageSkeleton />}>
               {activePage === 'dashboard' && hasPermission(user, 'dashboard') && (
                 <Dashboard user={user} t={t} onNavigate={setActivePage} />
+              )}
+              {activePage === 'fund-management' && hasPermission(user, 'finance') && (
+                <FundManagement user={user} t={t} />
               )}
               {activePage === 'devotees' && hasPermission(user, 'devotees') && (
                 <Devotees user={user} t={t} />

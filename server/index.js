@@ -9,6 +9,7 @@ const { ensureVisitPlannerSchema } = require('./visitPlannerMigration');
 const { ensureParcelManagementSchema } = require('./parcelManagementMigration');
 const { ensureDevoteeVerificationSchema } = require('./devoteeVerificationMigration');
 const { ensureMentorsSchema } = require('./mentorsMigration');
+const { ensureFundManagementSchema } = require('./fundManagementMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -16,6 +17,7 @@ const createUserRoutes = require('./routes/users');
 const createDevoteeRoutes = require('./routes/devotees');
 const createParcelRoutes = require('./routes/parcels');
 const createAnalyticsRoutes = require('./routes/analytics');
+const createFundRoutes = require('./routes/finance');
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -39,6 +41,9 @@ async function createApp() {
       ),
       ensureMentorsSchema(db).catch((err) =>
         console.error('Mentors migration warning:', err?.message)
+      ),
+      ensureFundManagementSchema(db).catch((err) =>
+        console.error('FundManagement migration warning:', err?.message)
       ),
     ]);
   }
@@ -71,6 +76,7 @@ async function createApp() {
   app.use('/api/devotees', createDevoteeRoutes(db, authMiddleware));
   app.use('/api/parcels', createParcelRoutes(db, authMiddleware));
   app.use('/api/analytics', createAnalyticsRoutes(db, authMiddleware));
+  app.use('/api/finance', createFundRoutes(db, authMiddleware));
 
   app.get('/api/settings/marquee', authMiddleware.requireAuth, async (_req, res, next) => {
     try {

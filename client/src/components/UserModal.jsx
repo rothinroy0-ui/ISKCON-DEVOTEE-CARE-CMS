@@ -165,6 +165,8 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
             >
               <option value="editor">{t.roleEditor}</option>
+              <option value="staff">{t.roleStaff || 'Staff'}</option>
+              <option value="data_operator">{t.roleDataOperator || 'Data Operator'}</option>
               <option value="admin">{t.roleAdmin}</option>
               <option value="viewer">{t.roleViewer}</option>
             </select>

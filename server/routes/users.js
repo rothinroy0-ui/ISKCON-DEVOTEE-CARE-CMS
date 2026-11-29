@@ -46,7 +46,7 @@ function createUserRoutes(db, { requireAuth, requirePermission }) {
       }
 
       const cleanUsername = String(username).trim().toLowerCase();
-      const validRole = ['admin', 'editor', 'viewer'].includes(role) ? role : 'editor';
+      const validRole = ['admin', 'staff', 'editor', 'data_operator', 'viewer'].includes(role) ? role : 'editor';
       const permsJson = sanitizePermissions(permissions, validRole);
 
       const existing = await db.query('SELECT id FROM users WHERE username = $1', [cleanUsername]);
@@ -91,7 +91,7 @@ function createUserRoutes(db, { requireAuth, requirePermission }) {
       const { name, email, role, permissions, is_active, password } = req.body || {};
       const nextName = name !== undefined ? String(name).trim() : existing.name;
       const nextEmail = email !== undefined ? (email ? String(email).trim() : null) : existing.email;
-      const nextRole = role && ['admin', 'editor', 'viewer'].includes(role) ? role : existing.role;
+      const nextRole = role && ['admin', 'staff', 'editor', 'data_operator', 'viewer'].includes(role) ? role : existing.role;
       const nextActive = is_active !== undefined ? Boolean(is_active) : existing.is_active;
       const nextPerms =
         permissions !== undefined
