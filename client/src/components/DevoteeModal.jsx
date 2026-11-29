@@ -75,6 +75,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
   const [error, setError] = useState('');
   const [geoInfo, setGeoInfo] = useState(null);
   const [checkingDist, setCheckingDist] = useState(false);
+  const [mentors, setMentors] = useState([]);
   const fileRef = useRef(null);
 
   useEffect(() => {
@@ -106,6 +107,26 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
     setGeoInfo(null);
     setError('');
   }, [devotee, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    apiRequest('/api/devotees/mentors', { cache: true })
+      .then((res) => {
+        if (cancelled) return;
+        setMentors(
+          (res?.mentors || [])
+            .map((m) => m.name || m.mentor_name)
+            .filter(Boolean)
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setMentors([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -407,10 +428,20 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               </label>
               <input
                 type="text"
+                list="mentor-suggestions"
                 value={form.teacher_name}
                 onChange={(e) => setForm({ ...form, teacher_name: e.target.value })}
+                placeholder="Type to search mentors..."
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
+              <datalist id="mentor-suggestions">
+                {mentors.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              <p className="mt-1 text-[10px] text-slate-400">
+                Choose from the mentor list or type a custom name.
+              </p>
             </div>
 
             <div>

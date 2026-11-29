@@ -279,6 +279,29 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  router.get('/mentors', async (_req, res, next) => {
+    try {
+      const result = await db.query(`
+        SELECT id, mentor_name, is_active, phone, email, notes
+          FROM mentors
+         WHERE is_active = TRUE
+         ORDER BY mentor_name ASC
+      `);
+      res.json({
+        mentors: result.rows.map((r) => ({
+          id: r.id,
+          name: r.mentor_name,
+          mentor_name: r.mentor_name,
+          phone: r.phone,
+          email: r.email,
+          notes: r.notes,
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/removals/list', async (_req, res, next) => {
     try {
       const result = await db.query(`

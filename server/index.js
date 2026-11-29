@@ -8,6 +8,7 @@ const { ensureRecycleBinSchema } = require('./recycleBinMigration');
 const { ensureVisitPlannerSchema } = require('./visitPlannerMigration');
 const { ensureParcelManagementSchema } = require('./parcelManagementMigration');
 const { ensureDevoteeVerificationSchema } = require('./devoteeVerificationMigration');
+const { ensureMentorsSchema } = require('./mentorsMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -35,6 +36,9 @@ async function createApp() {
       ),
       ensureDevoteeVerificationSchema(db).catch((err) =>
         console.error('DevoteeVerification migration warning:', err?.message)
+      ),
+      ensureMentorsSchema(db).catch((err) =>
+        console.error('Mentors migration warning:', err?.message)
       ),
     ]);
   }

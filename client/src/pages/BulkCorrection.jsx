@@ -55,6 +55,7 @@ export default function BulkCorrection() {
   const confirm = useConfirm();
 
   const [allDevotees, setAllDevotees] = useState([]);
+  const [mentorNames, setMentorNames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeField, setActiveField] = useState('spiritual_master');
   const [mode, setMode] = useState('grouped'); // 'grouped' | 'individual'
@@ -89,6 +90,18 @@ export default function BulkCorrection() {
   }, []);
 
   useEffect(() => {
+    apiRequest('/api/devotees/mentors', { cache: true })
+      .then((res) =>
+        setMentorNames(
+          (res?.mentors || [])
+            .map((m) => m.name || m.mentor_name)
+            .filter(Boolean)
+        )
+      )
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     setSelectedValues([]);
     setTargetValue('');
     setSearch('');
@@ -96,7 +109,16 @@ export default function BulkCorrection() {
     setVisibleCount(60);
   }, [activeField, mode]);
 
-  const fieldMeta = FIELDS.find((f) => f.key === activeField) || FIELDS[0];
+  const fields = useMemo(
+    () =>
+      FIELDS.map((f) =>
+        f.key === 'teacher_name'
+          ? { ...f, presets: mentorNames.slice(0, 12) }
+          : f
+      ),
+    [mentorNames]
+  );
+  const fieldMeta = fields.find((f) => f.key === activeField) || fields[0];
 
   const groupedValues = useMemo(() => {
     const map = new Map();
@@ -316,11 +338,19 @@ export default function BulkCorrection() {
                 </label>
                 <input
                   type="text"
+                  list={activeField === 'teacher_name' ? 'bulk-mentor-suggestions' : undefined}
                   value={targetValue}
                   onChange={(e) => setTargetValue(e.target.value)}
                   placeholder={`Enter correct ${fieldMeta.label}...`}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
+                {activeField === 'teacher_name' && (
+                  <datalist id="bulk-mentor-suggestions">
+                    {mentorNames.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                )}
               </div>
 
               <div className="flex items-end gap-2">
@@ -511,6 +541,7 @@ export default function BulkCorrection() {
                   <div className="flex flex-1 items-center gap-2 sm:max-w-md">
                     <input
                       type="text"
+                      list={activeField === 'teacher_name' ? 'bulk-mentor-suggestions' : undefined}
                       value={editedVal}
                       onChange={(e) =>
                         setInlineEdits((prev) => ({
@@ -521,6 +552,13 @@ export default function BulkCorrection() {
                       placeholder={`Enter ${fieldMeta.label}...`}
                       className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
                     />
+                    {activeField === 'teacher_name' && (
+                      <datalist id="bulk-mentor-suggestions">
+                        {mentorNames.map((name) => (
+                          <option key={name} value={name} />
+                        ))}
+                      </datalist>
+                    )}
                     <button
                       type="button"
                       disabled={!isDirty}
