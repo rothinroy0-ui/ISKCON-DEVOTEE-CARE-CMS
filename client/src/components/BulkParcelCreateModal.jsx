@@ -12,8 +12,8 @@ import {
 import { apiRequest } from '../api';
 
 const CATEGORIES = [
-  { value: 'Regular Devotee Parcel', label: 'Regular Devotee Parcel' },
-  { value: 'Special Mahaprasad Gift Box', label: 'Special Mahaprasad Gift Box' },
+  { value: 'Birthday Parcel', label: 'Birthday Parcel' },
+  { value: 'Anniversary Parcel', label: 'Anniversary Parcel' },
 ];
 
 const METHODS = [

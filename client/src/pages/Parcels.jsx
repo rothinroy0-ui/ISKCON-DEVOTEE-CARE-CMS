@@ -169,6 +169,25 @@ function getParcelRelevantDate(p) {
   return p.delivery_date || p.dispatch_date || p.created_at || p.updated_at;
 }
 
+const PARCEL_STATUS_GROUPS = [
+  'Ready to Dispatched',
+  'Dispatched',
+  'In Transit',
+  'Delivered',
+  'Return',
+];
+
+function parcelStatusGroup(status) {
+  const raw = String(status || '').trim().toLowerCase();
+  if (raw === 'delivered') return 'Delivered';
+  if (['returned', 'failed', 'rescheduled'].includes(raw)) return 'Return';
+  if (raw === 'in transit') return 'In Transit';
+  if (['handed over', 'volunteer assigned', 'out for delivery', 'dispatched'].includes(raw)) {
+    return 'Dispatched';
+  }
+  return 'Ready to Dispatched';
+}
+
 export default function Parcels({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -375,7 +394,7 @@ export default function Parcels({ user }) {
       list = list.filter((p) => toLocalDateKey(getParcelRelevantDate(p)) === dateFilter);
     }
     if (statusFilter !== 'all') {
-      list = list.filter((p) => p.workflow_status === statusFilter);
+      list = list.filter((p) => parcelStatusGroup(p.workflow_status) === statusFilter);
     }
     if (methodFilter !== 'all') {
       list = list.filter((p) => p.delivery_method === methodFilter);
@@ -1118,9 +1137,7 @@ export default function Parcels({ user }) {
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="all">All Statuses</option>
-                {Array.from(
-                  new Set([...DELHIVERY_STATUSES, ...SELF_DELIVERY_STATUSES])
-                ).map((s) => (
+                {PARCEL_STATUS_GROUPS.map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>

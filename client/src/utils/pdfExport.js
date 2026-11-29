@@ -167,20 +167,20 @@ function parcelStatusGroup(status) {
   if (['handed over', 'volunteer assigned', 'out for delivery', 'dispatched'].includes(raw)) {
     return 'Dispatched';
   }
-  return 'Ready to Dispatch';
+  return 'Ready to Dispatched';
 }
 
-// Parcel report uses its own landscape layout so all tracking columns fit on one page.
+// Parcel report uses a portrait layout; AutoTable fits columns to the page.
 export async function exportParcelsPdf(parcels, { subtitle = '', filename } = {}) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
   ]);
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 28;
+  const margin = 24;
   const maroon = [153, 27, 27];
   const today = new Date().toLocaleDateString('en-GB', {
     day: 'numeric',

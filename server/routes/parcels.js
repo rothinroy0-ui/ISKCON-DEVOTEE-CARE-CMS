@@ -54,6 +54,9 @@ const SELF_DELIVERY_RADIUS_KM = 8;
 const PARCEL_CATEGORIES = [
   'Regular Devotee Parcel',
   'Special Mahaprasad Gift Box',
+  // New UI categories; legacy values remain accepted for existing parcels.
+  'Birthday Parcel',
+  'Anniversary Parcel',
 ];
 
 const DELIVERY_METHODS = ['delhivery', 'self_delivery'];
@@ -241,6 +244,8 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               COUNT(*) FILTER (WHERE delivery_method = 'self_delivery')::int AS self_total,
               COUNT(*) FILTER (WHERE parcel_category = 'Regular Devotee Parcel')::int AS regular_total,
               COUNT(*) FILTER (WHERE parcel_category = 'Special Mahaprasad Gift Box')::int AS gift_box_total,
+              COUNT(*) FILTER (WHERE parcel_category = 'Birthday Parcel')::int AS birthday_total,
+              COUNT(*) FILTER (WHERE parcel_category = 'Anniversary Parcel')::int AS anniversary_total,
               COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int AS delivered_total,
               COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery', 'Handed Over'))::int AS in_transit_total,
               COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending_total,

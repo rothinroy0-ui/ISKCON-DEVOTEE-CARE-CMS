@@ -44,7 +44,7 @@ export default function ParcelDetailModal({
   const [townCity, setTownCity] = useState('');
   const [fullAddress, setFullAddress] = useState('');
   const [method, setMethod] = useState('self_delivery');
-  const [category, setCategory] = useState('Regular Devotee Parcel');
+  const [category, setCategory] = useState('Birthday Parcel');
   const [status, setStatus] = useState('Registered');
 
   // Delhivery fields
@@ -74,7 +74,7 @@ export default function ParcelDetailModal({
     setTownCity(parcel.town_city || '');
     setFullAddress(parcel.full_address || '');
     setMethod(parcel.delivery_method || 'self_delivery');
-    setCategory(parcel.parcel_category || 'Regular Devotee Parcel');
+    setCategory(parcel.parcel_category || 'Birthday Parcel');
     setStatus(parcel.workflow_status || 'Registered');
     setAwbNumber(parcel.awb_number || '');
     setCourierPartner(parcel.courier_partner || 'Delhivery');
@@ -280,10 +280,13 @@ export default function ParcelDetailModal({
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-indigo-500 focus:outline-none"
               >
-                <option value="Regular Devotee Parcel">Regular Devotee Parcel</option>
-                <option value="Special Mahaprasad Gift Box">
-                  Special Mahaprasad Gift Box
-                </option>
+                {!['Birthday Parcel', 'Anniversary Parcel'].includes(category) && (
+                  <option value={category} hidden>
+                    {category}
+                  </option>
+                )}
+                <option value="Birthday Parcel">Birthday Parcel</option>
+                <option value="Anniversary Parcel">Anniversary Parcel</option>
               </select>
             </div>
 
