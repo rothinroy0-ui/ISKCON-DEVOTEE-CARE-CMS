@@ -19,6 +19,7 @@ import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
 import { hasPermission } from '../utils/permissions';
+import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 
 const MONTH_NAMES = [
   'January',
@@ -52,9 +53,47 @@ export default function Birthdays({ user, t }) {
   const [error, setError] = useState('');
 
   const canEdit = hasPermission(user, 'devotees_edit');
+  const canBulkParcel =
+    hasPermission(user, 'parcels_manage') ||
+    hasPermission(user, 'parcels') ||
+    canEdit;
 
-  const loadAll = async () => {
-    setLoading(true);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  const selectedDevotees = useMemo(
+    () => allDevotees.filter((d) => selectedIds.has(d.id)),
+    [allDevotees, selectedIds]
+  );
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        if (next.size >= 200) {
+          toast.error('Maximum 200 devotees per batch. Create this batch first.');
+          return prev;
+        }
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const selectAllInView = () => {
+    const ids = filteredDevotees.slice(0, 200).map((d) => d.id);
+    setSelectedIds(new Set(ids));
+    if (filteredDevotees.length > 200) {
+      toast.error('Selected the first 200 devotees. Create this batch, then select the rest.');
+    }
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
+
+  const loadAll = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const dev = await apiRequest('/api/devotees?sort=upcoming_birthday', {
@@ -173,6 +212,10 @@ export default function Birthdays({ user, t }) {
     setVisibleCount(60);
   }, [selectedMonth, exactDate, selectedCities, search]);
 
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [selectedMonth, exactDate, selectedCities, search]);
+
   const todayAndTomorrowCount = useMemo(
     () =>
       allDevotees.filter(
@@ -250,7 +293,7 @@ export default function Birthdays({ user, t }) {
         <p className="text-sm font-semibold text-rose-800">{error}</p>
         <button
           type="button"
-          onClick={loadAll}
+          onClick={() => loadAll()}
           className="mt-3 rounded-xl bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
         >
           Retry
@@ -604,6 +647,52 @@ export default function Birthdays({ user, t }) {
             </div>
           </div>
 
+          {canBulkParcel && filteredDevotees.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-indigo-50/70 px-3 py-2 ring-1 ring-indigo-100">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-indigo-900">
+                <input
+                  type="checkbox"
+                  checked={
+                    filteredDevotees.length > 0 &&
+                    filteredDevotees
+                      .slice(0, 200)
+                      .every((d) => selectedIds.has(d.id))
+                  }
+                  onChange={(e) =>
+                    e.target.checked ? selectAllInView() : clearSelection()
+                  }
+                  className="h-4 w-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                Select all in view ({Math.min(filteredDevotees.length, 200)})
+              </label>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-indigo-700">
+                  {selectedIds.size} selected
+                </span>
+                <button
+                  type="button"
+                  disabled={selectedIds.size === 0}
+                  onClick={() => setBulkOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
+                >
+                  <Package className="h-3.5 w-3.5" />
+                  Create Parcels
+                </button>
+                {selectedIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearSelection}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    <X className="h-3 w-3" />
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {filteredDevotees.length === 0 ? (
             <div className="rounded-xl bg-slate-50 py-10 text-center text-sm text-slate-500">
               {t.noData}
@@ -613,9 +702,20 @@ export default function Birthdays({ user, t }) {
               {filteredDevotees.slice(0, visibleCount).map((d, idx) => (
                 <div
                   key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition ${
+                    selectedIds.has(d.id) ? 'bg-indigo-50/70' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-3">
+                    {canBulkParcel && (
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(d.id)}
+                        onChange={() => toggleSelect(d.id)}
+                        aria-label={`Select ${d.full_name}`}
+                        className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                    )}
                     <span className="w-7 shrink-0 text-center font-mono text-xs font-semibold text-slate-400">
                       {idx + 1}
                     </span>
@@ -732,6 +832,66 @@ export default function Birthdays({ user, t }) {
             </div>
           )}
       </div>
+
+      {selectedIds.size > 0 && (
+        <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-2xl ring-1 ring-white/10">
+          <div className="min-w-0">
+            <p className="text-sm font-bold">
+              {selectedIds.size} devotee{selectedIds.size === 1 ? '' : 's'} selected
+            </p>
+            <p className="truncate text-[11px] text-slate-300">
+              {selectedDevotees
+                .slice(0, 3)
+                .map((d) => d.full_name)
+                .join(', ')}
+              {selectedIds.size > 3 ? ` +${selectedIds.size - 3} more` : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="rounded-xl border border-white/20 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-400"
+            >
+              <Package className="h-3.5 w-3.5" />
+              Create Parcels
+            </button>
+          </div>
+        </div>
+      )}
+
+      <BulkParcelCreateModal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        devotees={selectedDevotees}
+        defaultOccasion={`Birthday ${new Date().getFullYear()}`}
+        sourceLabel="Birthday"
+        onCompleted={(res) => {
+          const createdCount = res?.created?.length || 0;
+          const skippedCount = res?.skipped?.length || 0;
+          const failedCount = res?.failed?.length || 0;
+          setSelectedIds(new Set());
+          loadAll({ silent: true });
+          if (createdCount > 0) {
+            toast.success(
+              `${createdCount} parcel${createdCount === 1 ? '' : 's'} created${
+                skippedCount ? ` · ${skippedCount} skipped` : ''
+              }`
+            );
+          } else if (failedCount > 0) {
+            toast.error('No parcels created — see the result list for details.');
+          } else {
+            toast.error('All selected devotees already have an active parcel.');
+          }
+        }}
+      />
     </div>
   );
 }
