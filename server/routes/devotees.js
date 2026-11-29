@@ -814,6 +814,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         anniversary_date,
         upload_your_passport_size_photo,
         photo_url,
+        is_verified,
       } = req.body || {};
 
       if (dob !== undefined && !parseDob(dob)) {
@@ -845,6 +846,13 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
       const rawAddr = full_address !== undefined ? full_address : address;
       const rawInit = initiated_name !== undefined ? initiated_name : spiritual_name;
       const rawPhoto = upload_your_passport_size_photo !== undefined ? upload_your_passport_size_photo : photo_url;
+      const nextVerified =
+        is_verified === undefined
+          ? true
+          : is_verified === true ||
+            is_verified === 1 ||
+            is_verified === '1' ||
+            String(is_verified).toLowerCase() === 'true';
 
       const updatedRes = await db.query(
         `UPDATE devotee_data SET
@@ -866,10 +874,10 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           second_initiation_date = $16,
           anniversary_date = $17,
           upload_your_passport_size_photo = $18,
-          is_verified = TRUE,
-          verified_at = NOW(),
-          verified_by = $20,
-          verified_by_name = $21
+          is_verified = $20::boolean,
+          verified_at = CASE WHEN $20::boolean THEN NOW() ELSE NULL END,
+          verified_by = CASE WHEN $20::boolean THEN $21::integer ELSE NULL END,
+          verified_by_name = CASE WHEN $20::boolean THEN $22::text ELSE NULL END
         WHERE id = $19
         RETURNING *`,
         [
@@ -892,6 +900,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           anniversary_date !== undefined ? (anniversary_date ? String(anniversary_date).trim() : null) : existing.anniversary_date,
           rawPhoto !== undefined ? (rawPhoto || null) : existing.upload_your_passport_size_photo,
           targetId,
+          nextVerified,
           req.user.id,
           req.user.name || req.user.username,
         ]
@@ -901,7 +910,14 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
       const refDate = getLocalToday();
       const wishedSet = await getWishedSet(refDate.getFullYear());
 
-      await logAudit(db, req.user, 'UPDATE_DEVOTEE', 'DEVOTEE', null, `Updated ${updated.full_name} (${updated.devotee_id})`);
+      await logAudit(
+        db,
+        req.user,
+        'UPDATE_DEVOTEE',
+        'DEVOTEE',
+        null,
+        `Updated ${updated.full_name} (${updated.devotee_id})${nextVerified ? '' : ' · marked unverified'}`
+      );
       res.json({ devotee: enrichDevotee(updated, wishedSet, refDate) });
     } catch (err) {
       next(err);

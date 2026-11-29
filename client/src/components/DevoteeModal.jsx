@@ -35,6 +35,7 @@ const EMPTY_FORM = {
   second_initiation_date: '',
   anniversary_date: '',
   photo_url: '',
+  is_verified: false,
   status: 'active',
 };
 
@@ -99,6 +100,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
         second_initiation_date: devotee.second_initiation_date || '',
         anniversary_date: devotee.anniversary_date || '',
         photo_url: devotee.photo_url || '',
+        is_verified: Boolean(devotee.is_verified),
         status: devotee.status || 'active',
       });
     } else {
@@ -197,10 +199,31 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               {devotee ? t.editDevotee : t.registerDevotee}
             </h2>
             <VerifiedBadge
-              verified={devotee?.is_verified}
-              verifiedBy={devotee?.verified_by_name}
-              verifiedAt={devotee?.verified_at}
+              verified={form.is_verified}
+              verifiedBy={form.is_verified ? devotee?.verified_by_name : null}
+              verifiedAt={form.is_verified ? devotee?.verified_at : null}
             />
+            {devotee && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Verification:
+                </span>
+                <select
+                  value={form.is_verified ? 'verified' : 'unverified'}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      is_verified: e.target.value === 'verified',
+                    })
+                  }
+                  title="Change verification status"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="verified">Verified</option>
+                  <option value="unverified">Unverified</option>
+                </select>
+              </div>
+            )}
           </div>
           <button
             type="button"
