@@ -212,20 +212,15 @@ export async function exportParcelsPdf(parcels, { subtitle = '', filename } = {}
 
   autoTable(doc, {
     startY: 70,
-    head: [
-      [
-        'NO',
-        'DEVOTEE',
-        'PHONE',
-        'CITY',
-        'CATEGORY',
-        'METHOD',
-        'STATUS',
-        'AWB',
-        'VOLUNTEER',
-        'TRIP',
-      ],
-    ],
+    head: [[
+      'NO',
+      'DEVOTEE',
+      'PHONE',
+      'CITY',
+      'CATEGORY',
+      'METHOD',
+      'STATUS',
+    ]],
     body: rows.map((p, idx) => [
       String(idx + 1),
       cell(p.full_name),
@@ -240,9 +235,6 @@ export async function exportParcelsPdf(parcels, { subtitle = '', filename } = {}
           : p.delivery_method
       ),
       parcelStatusGroup(p.workflow_status),
-      cell(p.awb_number),
-      cell(p.assigned_volunteer_name),
-      cell(p.trip_code),
     ]),
     theme: 'grid',
     styles: {
@@ -265,18 +257,15 @@ export async function exportParcelsPdf(parcels, { subtitle = '', filename } = {}
       lineWidth: 0.5,
     },
     alternateRowStyles: { fillColor: SLATE_50 },
-    tableWidth: 618,
+    // No fixed cell widths: AutoTable sizes columns from the content and fits
+    // them to the page, so long names or categories wrap instead of overflowing.
+    tableWidth: 'auto',
     columnStyles: {
-      0: { cellWidth: 22, halign: 'center' },
-      1: { cellWidth: 94 },
-      2: { cellWidth: 58, halign: 'center' },
-      3: { cellWidth: 50 },
-      4: { cellWidth: 70 },
-      5: { cellWidth: 56 },
-      6: { cellWidth: 84 },
-      7: { cellWidth: 76 },
-      8: { cellWidth: 62 },
-      9: { cellWidth: 46 },
+      0: { halign: 'center' },
+      1: { minCellWidth: 90 },
+      2: { halign: 'center' },
+      4: { minCellWidth: 90 },
+      6: { minCellWidth: 95 },
     },
     margin: { left: margin, right: margin, bottom: 36 },
     didDrawPage: () => {
