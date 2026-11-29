@@ -952,7 +952,7 @@ export default function Parcels({ user }) {
                   onClick={runDuplicateScan}
                   className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> AI Scan
+                  <Sparkles className="h-3.5 w-3.5" /> Duplicate Detector
                 </button>
                 <button
                   type="button"
@@ -1305,7 +1305,7 @@ export default function Parcels({ user }) {
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Sparkles className="h-4 w-4" /></span>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">AI Duplicate Parcel Scan</h3>
+                  <h3 className="text-sm font-bold text-slate-900">Duplicate Detector</h3>
                   <p className="text-[11px] text-slate-500">Smart matching by name, phone and parcel year</p>
                 </div>
               </div>
