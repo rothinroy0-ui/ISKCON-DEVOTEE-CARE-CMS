@@ -52,6 +52,7 @@ export default function Anniversaries({ user, t }) {
   const [citySearch, setCitySearch] = useState('');
   const cityDropdownRef = useRef(null);
   const [search, setSearch] = useState('');
+  const [verifiedFilter, setVerifiedFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -260,8 +261,14 @@ export default function Anniversaries({ user, t }) {
       );
     }
 
+    if (verifiedFilter === 'verified') {
+      list = list.filter((d) => Boolean(d.is_verified));
+    } else if (verifiedFilter === 'unverified') {
+      list = list.filter((d) => !d.is_verified);
+    }
+
     return list;
-  }, [allDevotees, selectedMonth, exactDate, selectedCities, search]);
+  }, [allDevotees, selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
 
   const selectedDevotees = useMemo(
     () => allDevotees.filter((d) => selectedIds.has(d.id)),
@@ -278,11 +285,11 @@ export default function Anniversaries({ user, t }) {
 
   useEffect(() => {
     setVisibleCount(60);
-  }, [selectedMonth, exactDate, selectedCities, search]);
+  }, [selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
 
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [selectedMonth, exactDate, selectedCities, search]);
+  }, [selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
 
   const todayAndTomorrowCount = useMemo(
     () =>
@@ -627,6 +634,21 @@ export default function Anniversaries({ user, t }) {
                 className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Verification:
+            </label>
+            <select
+              value={verifiedFilter}
+              onChange={(e) => setVerifiedFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="all">All Verification</option>
+              <option value="verified">Verified</option>
+              <option value="unverified">Unverified</option>
+            </select>
           </div>
         </div>
       </div>

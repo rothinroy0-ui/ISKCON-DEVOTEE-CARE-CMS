@@ -217,6 +217,7 @@ export default function Parcels({ user }) {
   const [monthFilter, setMonthFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
+  const [verifiedFilter, setVerifiedFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [dateDraft, setDateDraft] = useState('');
   const [dateOpen, setDateOpen] = useState(false);
@@ -411,6 +412,11 @@ export default function Parcels({ user }) {
     if (methodFilter !== 'all') {
       list = list.filter((p) => p.delivery_method === methodFilter);
     }
+    if (verifiedFilter === 'verified') {
+      list = list.filter((p) => Boolean(p.is_verified));
+    } else if (verifiedFilter === 'unverified') {
+      list = list.filter((p) => !p.is_verified);
+    }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -427,7 +433,7 @@ export default function Parcels({ user }) {
       );
     }
     return list;
-  }, [parcels, activeTab, monthFilter, statusFilter, methodFilter, search, dateFilter]);
+  }, [parcels, activeTab, monthFilter, statusFilter, methodFilter, verifiedFilter, search, dateFilter]);
 
   const allSelected =
     filteredParcels.length > 0 &&
@@ -1156,7 +1162,7 @@ export default function Parcels({ user }) {
         <div className="space-y-4">
           {/* Filters & Reports */}
           <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
               <div className="relative lg:col-span-2">
                 <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                 <input
@@ -1199,6 +1205,15 @@ export default function Parcels({ user }) {
                 <option value="all">All Modes of Delivery</option>
                 <option value="delhivery">Delhivery Courier</option>
                 <option value="self_delivery">Self Delivery (Temple)</option>
+              </select>
+              <select
+                value={verifiedFilter}
+                onChange={(e) => setVerifiedFilter(e.target.value)}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="all">All Verification</option>
+                <option value="verified">Verified</option>
+                <option value="unverified">Unverified</option>
               </select>
 
               <button
