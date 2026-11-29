@@ -48,7 +48,7 @@ function extractTextFromPdfBuffer(buffer) {
   }
 }
 
-const TEMPLE_COORDS = { lat: 23.5350475, lng: 87.3380425 };
+const TEMPLE_COORDS = { lat: 23.5784335, lng: 87.296964 };
 const SELF_DELIVERY_RADIUS_KM = 8;
 
 const PARCEL_CATEGORIES = [

@@ -18,9 +18,9 @@ const FIELDS = [
     key: 'spiritual_master',
     label: 'Spiritual Master',
     presets: [
-      'H.H. JAYAPATAKA SWAMI GURUMAHARAJ',
-      'H.H. BHAKTI CHARU SWAMI GURUMAHARAJ',
-      'H.H. SUBHAG SWAMI GURUMAHARAJ',
+      'H.H. Jayapataka Swami Guru Maharaj',
+      'H.H. Bhakti Charu Swami Guru Maharaj',
+      'H.H. Subhag Swami Guru Maharaj',
     ],
   },
   {

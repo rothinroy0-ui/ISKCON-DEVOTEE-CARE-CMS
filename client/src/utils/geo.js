@@ -1,6 +1,6 @@
 export const TEMPLE = {
-  lat: 23.5350475,
-  lng: 87.3380425,
+  lat: 23.5784335,
+  lng: 87.296964,
   label: 'ISKCON Durgapur (Start)',
 };
 

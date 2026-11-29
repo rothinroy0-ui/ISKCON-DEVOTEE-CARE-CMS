@@ -6,7 +6,7 @@
  * duplicating network logic. Behaviour is unchanged.
  */
 
-const TEMPLE_COORDS = { lat: 23.5350475, lng: 87.3380425 };
+const TEMPLE_COORDS = { lat: 23.5784335, lng: 87.296964 };
 const MAX_GEOCODE_RADIUS_KM = 400;
 const MAX_TEMPLE_HIT_KM = 0.15;
 const GENERIC_CITY_VALUES = new Set([
