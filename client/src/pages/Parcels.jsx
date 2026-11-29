@@ -39,6 +39,7 @@ import ParcelDetailModal, {
   SELF_DELIVERY_STATUSES,
 } from '../components/ParcelDetailModal';
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 import {
   TEMPLE,
   haversineKm,
@@ -1439,6 +1440,11 @@ export default function Parcels({ user }) {
                             <span className="font-semibold text-slate-900">
                               {p.full_name}
                             </span>
+                            <VerifiedBadge
+                              verified={p.is_verified}
+                              verifiedBy={p.verified_by_name}
+                              verifiedAt={p.verified_at}
+                            />
                             {p.workflow_status === 'Delivered' && (() => {
                               const rawD = p.delivery_date || p.updated_at;
                               const dt = rawD ? new Date(rawD) : null;

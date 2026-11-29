@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import DevoteeModal from '../components/DevoteeModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
@@ -318,7 +319,14 @@ export default function Devotees({ user, t }) {
                           </div>
                         )}
                         <div>
-                          <div className="font-semibold text-slate-900">{d.full_name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900">{d.full_name}</span>
+                            <VerifiedBadge
+                              verified={d.is_verified}
+                              verifiedBy={d.verified_by_name}
+                              verifiedAt={d.verified_at}
+                            />
+                          </div>
                           {(d.initiated_name || d.spiritual_name) && (
                             <div className="text-xs text-indigo-600">
                               {d.initiated_name || d.spiritual_name}

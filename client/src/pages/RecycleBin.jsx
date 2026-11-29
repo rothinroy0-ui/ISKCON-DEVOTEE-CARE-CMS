@@ -12,6 +12,7 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import { useImagePreview } from '../components/ImagePreviewModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 function formatDateTime(value) {
   if (!value) return '—';
@@ -412,9 +413,16 @@ export default function RecycleBin({ user }) {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-slate-900">
-                            {d.full_name}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate font-semibold text-slate-900">
+                              {d.full_name}
+                            </p>
+                            <VerifiedBadge
+                              verified={d.is_verified}
+                              verifiedBy={d.verified_by_name}
+                              verifiedAt={d.verified_at}
+                            />
+                          </div>
                           {d.initiated_name && (
                             <p className="truncate text-xs font-medium text-indigo-700">
                               {d.initiated_name}

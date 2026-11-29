@@ -19,6 +19,7 @@ import {
 import { apiRequest } from '../api';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 function isFilled(v) {
   if (v === null || v === undefined) return false;
@@ -830,6 +831,11 @@ export default function Insights() {
                                 ({d.initiated_name || d.spiritual_name})
                               </span>
                             )}
+                            <VerifiedBadge
+                              verified={d.is_verified}
+                              verifiedBy={d.verified_by_name}
+                              verifiedAt={d.verified_at}
+                            />
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                             <span className="font-mono text-[11px]">

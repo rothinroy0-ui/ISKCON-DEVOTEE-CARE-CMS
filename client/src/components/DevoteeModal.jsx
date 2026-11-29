@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Camera, Trash2, MapPin, Navigation, Loader2 } from 'lucide-react';
 import { apiRequest } from '../api';
+import VerifiedBadge from './VerifiedBadge';
 import { useImagePreview } from './ImagePreviewModal';
 import {
   TEMPLE,
@@ -170,9 +171,16 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
       <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-6 py-4">
-          <h2 className="text-lg font-bold text-slate-900">
-            {devotee ? t.editDevotee : t.registerDevotee}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-900">
+              {devotee ? t.editDevotee : t.registerDevotee}
+            </h2>
+            <VerifiedBadge
+              verified={devotee?.is_verified}
+              verifiedBy={devotee?.verified_by_name}
+              verifiedAt={devotee?.verified_at}
+            />
+          </div>
           <button
             type="button"
             onClick={onClose}

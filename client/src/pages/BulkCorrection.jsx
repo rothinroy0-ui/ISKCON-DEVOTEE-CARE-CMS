@@ -11,6 +11,7 @@ import {
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 const FIELDS = [
   {
@@ -490,8 +491,15 @@ export default function BulkCorrection() {
                       {idx + 1}
                     </span>
                     <div>
-                      <div className="text-sm font-semibold text-slate-900">
-                        {d.full_name}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {d.full_name}
+                        </span>
+                        <VerifiedBadge
+                          verified={d.is_verified}
+                          verifiedBy={d.verified_by_name}
+                          verifiedAt={d.verified_at}
+                        />
                       </div>
                       <div className="font-mono text-[11px] text-slate-400">
                         {d.devotee_id}
@@ -579,6 +587,11 @@ export default function BulkCorrection() {
                     <span className="font-semibold text-slate-900">
                       {d.full_name}
                     </span>
+                    <VerifiedBadge
+                      verified={d.is_verified}
+                      verifiedBy={d.verified_by_name}
+                      verifiedAt={d.verified_at}
+                    />
                     {d.initiated_name && (
                       <span className="ml-1.5 text-xs text-indigo-600">
                         ({d.initiated_name})

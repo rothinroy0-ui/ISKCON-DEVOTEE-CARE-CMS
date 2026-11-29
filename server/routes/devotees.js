@@ -299,6 +299,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           d.full_address,
           d.dob,
           d.anniversary_date,
+          d.is_verified,
+          d.verified_by_name,
+          d.verified_at,
           d.upload_your_passport_size_photo
         FROM devotee_removals r
         JOIN devotee_data d ON d.id = r.devotee_id
@@ -352,6 +355,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         wish_count: row.wish_count,
         parcel_count: row.parcel_count,
         removal_count: row.removal_count,
+        is_verified: row.is_verified,
+        verified_by_name: row.verified_by_name,
+        verified_at: row.verified_at,
       }));
       res.json({ devotees, total: devotees.length });
     } catch (err) {
@@ -836,7 +842,11 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           first_initiation_date = $15,
           second_initiation_date = $16,
           anniversary_date = $17,
-          upload_your_passport_size_photo = $18
+          upload_your_passport_size_photo = $18,
+          is_verified = TRUE,
+          verified_at = NOW(),
+          verified_by = $20,
+          verified_by_name = $21
         WHERE id = $19
         RETURNING *`,
         [
@@ -859,6 +869,8 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           anniversary_date !== undefined ? (anniversary_date ? String(anniversary_date).trim() : null) : existing.anniversary_date,
           rawPhoto !== undefined ? (rawPhoto || null) : existing.upload_your_passport_size_photo,
           targetId,
+          req.user.id,
+          req.user.name || req.user.username,
         ]
       );
 
@@ -1628,8 +1640,14 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
       }
 
       const upd = await db.query(
-        `UPDATE devotee_data SET ${field} = $1 WHERE id = ANY($2::int[]) AND deleted_at IS NULL`,
-        [cleanTo || null, ids]
+        `UPDATE devotee_data
+            SET ${field} = $1,
+                is_verified = TRUE,
+                verified_at = NOW(),
+                verified_by = $3,
+                verified_by_name = $4
+          WHERE id = ANY($2::int[]) AND deleted_at IS NULL`,
+        [cleanTo || null, ids, req.user.id, req.user.name || req.user.username]
       );
 
       await logAudit(

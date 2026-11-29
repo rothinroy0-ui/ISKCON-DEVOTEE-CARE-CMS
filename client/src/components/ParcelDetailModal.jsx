@@ -9,6 +9,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { apiRequest } from '../api';
+import VerifiedBadge from './VerifiedBadge';
 
 export const DELHIVERY_STATUSES = [
   'Registered',
@@ -159,6 +160,11 @@ export default function ParcelDetailModal({
               <h2 className="text-base font-bold text-slate-900">
                 {parcel.full_name}
               </h2>
+              <VerifiedBadge
+                verified={parcel.is_verified}
+                verifiedBy={parcel.verified_by_name}
+                verifiedAt={parcel.verified_at}
+              />
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
               {parcel.devotee_code} · {parcel.contact_no} · {parcel.town_city || '—'}

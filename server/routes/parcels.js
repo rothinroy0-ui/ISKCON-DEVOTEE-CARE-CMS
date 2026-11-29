@@ -494,6 +494,9 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         const result = await db.query(`
           SELECT p.*,
                  d.initiated_name,
+                 d.is_verified AS is_verified,
+                 d.verified_by_name AS verified_by_name,
+                 d.verified_at AS verified_at,
                  d.whatsapp_no,
                  d.upload_your_passport_size_photo AS photo_raw,
                  dl.latitude,

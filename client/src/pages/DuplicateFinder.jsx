@@ -21,6 +21,7 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import { useImagePreview } from '../components/ImagePreviewModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 const CATEGORIES = [
   {
@@ -744,6 +745,11 @@ export default function DuplicateFinder() {
                           <span className="font-semibold text-slate-900">
                             {d.full_name}
                           </span>
+                          <VerifiedBadge
+                            verified={d.is_verified}
+                            verifiedBy={d.verified_by_name}
+                            verifiedAt={d.verified_at}
+                          />
                           {(d.initiated_name || d.spiritual_name) && (
                             <span className="text-xs font-medium text-indigo-600">
                               ({d.initiated_name || d.spiritual_name})

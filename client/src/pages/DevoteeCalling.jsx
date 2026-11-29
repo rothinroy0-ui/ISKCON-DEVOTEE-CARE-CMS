@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 const OUTCOMES = [
   {
@@ -355,8 +356,15 @@ export default function DevoteeCalling() {
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900">
-                          {d.initiated_name || d.spiritual_name || d.full_name}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900">
+                            {d.initiated_name || d.spiritual_name || d.full_name}
+                          </span>
+                          <VerifiedBadge
+                            verified={d.is_verified}
+                            verifiedBy={d.verified_by_name}
+                            verifiedAt={d.verified_at}
+                          />
                         </div>
                         <div className="text-xs text-slate-500">
                           {d.initiated_name ? `${d.full_name} · ` : ''}

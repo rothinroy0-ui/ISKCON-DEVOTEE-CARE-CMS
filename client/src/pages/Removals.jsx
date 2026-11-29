@@ -12,6 +12,7 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { hasPermission } from '../utils/permissions';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 const CATEGORY_META = {
   birthday: {
@@ -285,8 +286,15 @@ export default function Removals({ user }) {
                             </span>
                           )}
                           <div>
-                            <div className="font-semibold text-slate-900">
-                              {item.full_name}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-slate-900">
+                                {item.full_name}
+                              </span>
+                              <VerifiedBadge
+                                verified={item.is_verified}
+                                verifiedBy={item.verified_by_name}
+                                verifiedAt={item.verified_at}
+                              />
                             </div>
                             {item.initiated_name && (
                               <div className="text-xs text-indigo-600">
