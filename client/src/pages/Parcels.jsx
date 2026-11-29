@@ -27,9 +27,8 @@ import {
   X,
   Send,
   PhoneCall,
-  CalendarDays,
-  Plus,
   History,
+  Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -41,7 +40,6 @@ import ParcelDetailModal, {
   SELF_DELIVERY_STATUSES,
 } from '../components/ParcelDetailModal';
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
-import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import QuickExport from '../components/QuickExport';
 import VerifiedBadge from '../components/VerifiedBadge';
 import {
@@ -177,21 +175,6 @@ const PARCEL_TAB_NAMES = {
   self_delivery: 'Self Delivery',
 };
 
-function toLocalDateKey(value) {
-  if (!value) return '';
-  const raw = String(value);
-  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (!match) return '';
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return match[1];
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function getParcelRelevantDate(p) {
-  return p.delivery_date || p.dispatch_date || p.created_at || p.updated_at;
-}
-
 const PARCEL_STATUS_GROUPS = [
   'Ready to Dispatched',
   'Dispatched',
@@ -229,9 +212,6 @@ export default function Parcels({ user }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
   const [verifiedFilter, setVerifiedFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('');
-  const [dateDraft, setDateDraft] = useState('');
-  const [dateOpen, setDateOpen] = useState(false);
 
   // Selection & Bulk Assignment
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -240,12 +220,10 @@ export default function Parcels({ user }) {
   const [bulkStatus, setBulkStatus] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  // Create New Parcel flow
-  const [createDevotees, setCreateDevotees] = useState([]);
-  const [createSearch, setCreateSearch] = useState('');
-  const [createSelected, setCreateSelected] = useState(() => new Set());
-  const [bulkCreateOpen, setBulkCreateOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  // Duplicate scanner
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanGroups, setScanGroups] = useState([]);
+  const [scanLoading, setScanLoading] = useState(false);
 
   // Modals
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
@@ -414,9 +392,6 @@ export default function Parcels({ user }) {
         return !Number.isNaN(d.getTime()) && d.getMonth() + 1 === targetMonth;
       });
     }
-    if (dateFilter) {
-      list = list.filter((p) => toLocalDateKey(getParcelRelevantDate(p)) === dateFilter);
-    }
     if (statusFilter === 'Not Delivered') {
       list = list.filter((p) => parcelStatusGroup(p.workflow_status) !== 'Delivered');
     } else if (statusFilter !== 'all') {
@@ -446,7 +421,7 @@ export default function Parcels({ user }) {
       );
     }
     return list;
-  }, [parcels, monthFilter, statusFilter, methodFilter, verifiedFilter, search, dateFilter]);
+  }, [parcels, monthFilter, statusFilter, methodFilter, verifiedFilter, search]);
 
   const allSelected =
     filteredParcels.length > 0 &&
@@ -701,27 +676,41 @@ export default function Parcels({ user }) {
     }
   };
 
-  const applyDateFilter = () => {
-    if (!dateDraft) {
-      toast.error('Choose a date first.');
-      return;
+  const runDuplicateScan = async () => {
+    setScanOpen(true);
+    setScanLoading(true);
+    try {
+      const res = await apiRequest('/api/parcels/duplicates', { cache: false });
+      setScanGroups(res.groups || []);
+      toast.success(`Scan complete: ${res.groups?.length || 0} duplicate group(s) found.`);
+    } catch (err) {
+      toast.error(err.message || 'Duplicate scan failed');
+    } finally {
+      setScanLoading(false);
     }
-    setDateFilter(dateDraft);
-    setMonthFilter('all');
-    setDateOpen(false);
-    toast.success(`Showing parcels dated ${dateDraft}.`);
   };
 
-  const todayKey = () => {
-    const now = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  };
-
-  const clearDateFilter = () => {
-    setDateFilter('');
-    setDateDraft('');
-    setDateOpen(false);
+  const archiveDuplicateExtras = async (group) => {
+    const ids = group.parcels.slice(1).map((p) => p.id);
+    if (ids.length === 0) return;
+    const ok = await confirm({
+      title: 'Archive Duplicate Parcels?',
+      message: `Keep ${group.parcels[0].parcel_code || 'the first parcel'} and archive ${ids.length} duplicate parcel(s)? History will be preserved.`,
+      confirmText: 'Yes, Archive',
+      variant: 'warning',
+    });
+    if (!ok) return;
+    try {
+      await apiRequest('/api/parcels/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      toast.success(`${ids.length} duplicate parcel(s) archived.`);
+      await runDuplicateScan();
+      await loadAll();
+    } catch (err) {
+      toast.error(err.message || 'Failed to archive duplicates');
+    }
   };
 
   const handleExportCsv = () => {
@@ -830,27 +819,6 @@ export default function Parcels({ user }) {
   }, [routeStops]);
 
   const fullRouteUrl = useMemo(() => buildGoogleMapsRouteUrl(routeStops), [routeStops]);
-
-  const openCreateModal = async () => {
-    setCreateOpen(true);
-    if (createDevotees.length === 0) {
-      try {
-        const res = await apiRequest('/api/devotees?sort=name', { cache: true });
-        setCreateDevotees(res.devotees || []);
-      } catch (err) {
-        toast.error(err.message || 'Failed to load devotees');
-      }
-    }
-  };
-
-  const toggleCreateDevotee = (id) => {
-    setCreateSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
 
   const handleCreateTrip = async (e) => {
     e.preventDefault();
@@ -962,66 +930,7 @@ export default function Parcels({ user }) {
                 <option value="verified">Verified</option>
                 <option value="unverified">Unverified</option>
               </select>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDateDraft(dateFilter);
-                  setDateOpen((prev) => !prev);
-                }}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                  dateFilter
-                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-                title="Search parcels by delivery, dispatch, creation or update date"
-              >
-                <CalendarDays className="h-3.5 w-3.5" />
-                {dateFilter ? `Date: ${dateFilter}` : 'Date Search'}
-              </button>
             </div>
-
-            {dateOpen && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50/70 px-3 py-2 ring-1 ring-indigo-100">
-                <CalendarDays className="h-4 w-4 shrink-0 text-indigo-500" />
-                <input
-                  type="date"
-                  value={dateDraft}
-                  onChange={(e) => setDateDraft(e.target.value)}
-                  className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={applyDateFilter}
-                  className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
-                >
-                  Search
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateDraft(todayKey());
-                    setDateFilter(todayKey());
-                    setMonthFilter('all');
-                    setDateOpen(false);
-                  }}
-                  className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={clearDateFilter}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
-                >
-                  <X className="h-3 w-3" />
-                  Clear
-                </button>
-                <span className="text-[11px] text-indigo-700">
-                  Matches delivery, dispatch, created or updated date. Month filter resets.
-                </span>
-              </div>
-            )}
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
               <div className="flex items-center gap-2">
@@ -1040,10 +949,10 @@ export default function Parcels({ user }) {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={openCreateModal}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  onClick={runDuplicateScan}
+                  className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Create New Parcel
+                  <Sparkles className="h-3.5 w-3.5" /> AI Scan
                 </button>
                 <button
                   type="button"
@@ -1076,7 +985,7 @@ export default function Parcels({ user }) {
                   ]}
                   title="Parcel Report"
                   filename="ISKCON_parcels"
-                  filters={{ search, month: monthFilter, status: statusFilter, method: methodFilter, verified: verifiedFilter, date: dateFilter }}
+                  filters={{ search, month: monthFilter, status: statusFilter, method: methodFilter, verified: verifiedFilter }}
                 />
                 {canEdit && (
                   <button
@@ -1388,61 +1297,63 @@ export default function Parcels({ user }) {
           </div>
         </div>
 
-      {createOpen && (
-        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
+
+      {scanOpen && (
+        <div className="fixed inset-0 z-[68] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Create New Parcel</h3>
-                <p className="text-[11px] text-slate-500">{createSelected.size} devotee(s) selected</p>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Sparkles className="h-4 w-4" /></span>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">AI Duplicate Parcel Scan</h3>
+                  <p className="text-[11px] text-slate-500">Smart matching by name, phone and parcel year</p>
+                </div>
               </div>
-              <button type="button" onClick={() => setCreateOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
-            </div>
-            <div className="border-b border-slate-100 p-4">
-              <div className="relative">
-                <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-                <input value={createSearch} onChange={(e) => setCreateSearch(e.target.value)} placeholder="Search devotee name, ID, phone or city..." className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-xs" />
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={runDuplicateScan} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">Re-scan</button>
+                <button type="button" onClick={() => setScanOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
               </div>
             </div>
-            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
-              {createDevotees
-                .filter((d) => {
-                  const q = createSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  return [d.full_name, d.devotee_id, d.contact_no, d.town_city].some((v) => String(v || '').toLowerCase().includes(q));
-                })
-                .slice(0, 300)
-                .map((d) => (
-                  <label key={d.id} className={`flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-xs ${createSelected.has(d.id) ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}>
-                    <input type="checkbox" checked={createSelected.has(d.id)} onChange={() => toggleCreateDevotee(d.id)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
-                    <span className="font-semibold text-slate-800">{d.full_name}</span>
-                    <span className="font-mono text-[11px] text-slate-500">{d.devotee_id}</span>
-                    <span className="text-slate-400">{d.town_city || d.city || ''}</span>
-                  </label>
-                ))}
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+              {scanLoading ? (
+                <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Scanning parcels...</div>
+              ) : scanGroups.length === 0 ? (
+                <div className="rounded-xl bg-emerald-50 px-4 py-6 text-center text-xs font-semibold text-emerald-700">No duplicate parcels found.</div>
+              ) : (
+                scanGroups.map((group, idx) => (
+                  <div key={`${group.name_key}-${group.phone_key}-${idx}`} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">{group.parcels?.[0]?.full_name || 'Unknown'}</div>
+                        <div className="text-[11px] text-slate-500">{group.reason} · {group.parcel_count} parcel(s)</div>
+                      </div>
+                      {canEdit && group.parcels.length > 1 && (
+                        <button type="button" onClick={() => archiveDuplicateExtras(group)} className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700">
+                          Archive {group.parcels.length - 1} duplicate(s)
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-2 space-y-1">
+                      {group.parcels.map((p, pIdx) => (
+                        <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] ring-1 ring-slate-200">
+                          <span className="font-mono font-semibold text-slate-700">{p.parcel_code || `PCL-${p.id}`}</span>
+                          <span className="text-slate-500">{p.workflow_status} · {p.delivery_method}</span>
+                          <span className={pIdx === 0 ? 'font-bold text-emerald-700' : 'font-bold text-rose-700'}>
+                            {pIdx === 0 ? 'Keep' : 'Duplicate'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
-            <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
-              <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs">Cancel</button>
-              <button type="button" disabled={createSelected.size === 0} onClick={() => { setCreateOpen(false); setBulkCreateOpen(true); }} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">Continue to Create</button>
+            <div className="border-t border-slate-100 px-5 py-2.5 text-[10px] text-slate-400">
+              Archiving keeps parcel history and audit records. No record is permanently deleted.
             </div>
           </div>
         </div>
       )}
-
-      <BulkParcelCreateModal
-        open={bulkCreateOpen}
-        onClose={() => setBulkCreateOpen(false)}
-        devotees={createDevotees.filter((d) => createSelected.has(d.id))}
-        defaultOccasion={`Birthday ${new Date().getFullYear()}`}
-        sourceLabel="Parcel"
-        onCompleted={(res) => {
-          const createdCount = res?.created?.length || 0;
-          toast.success(`${createdCount} parcel(s) created.`);
-          setBulkCreateOpen(false);
-          setCreateSelected(new Set());
-          loadAll();
-        }}
-      />
 
       <BulkEditParcelsModal
         open={bulkEditOpen}

@@ -339,6 +339,58 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     }
   );
 
+  router.get(
+    '/duplicates',
+    requirePermission('parcels', 'devotees_edit'),
+    async (_req, res, next) => {
+      try {
+        const result = await db.query(`
+          WITH enriched AS (
+            SELECT p.*,
+                   lower(regexp_replace(COALESCE(d.full_name, ''), '[^a-z0-9 ]', '', 'g')) AS name_key,
+                   regexp_replace(COALESCE(d.contact_no::text, ''), '\\D', '', 'g') AS phone_key
+              FROM parcels p
+              JOIN devotee_data d ON d.id = p.devotee_id
+             WHERE p.is_archived = FALSE
+          )
+          SELECT name_key,
+                 phone_key,
+                 parcel_year,
+                 COUNT(*)::int AS parcel_count,
+                 COUNT(DISTINCT devotee_id)::int AS devotee_count,
+                 jsonb_agg(
+                   jsonb_build_object(
+                     'id', id,
+                     'parcel_code', parcel_code,
+                     'full_name', full_name,
+                     'devotee_id', devotee_id,
+                     'workflow_status', workflow_status,
+                     'delivery_method', delivery_method,
+                     'parcel_category', parcel_category,
+                     'occasion', occasion,
+                     'created_at', created_at
+                   ) ORDER BY id
+                 ) AS parcels
+            FROM enriched
+           WHERE name_key <> '' OR phone_key <> ''
+           GROUP BY name_key, phone_key, parcel_year
+          HAVING COUNT(*) > 1
+           ORDER BY parcel_count DESC, name_key ASC
+           LIMIT 100
+        `);
+        const groups = result.rows.map((r) => ({
+          ...r,
+          reason: r.devotee_count > 1
+            ? 'Same name/phone across multiple devotee records'
+            : 'Multiple active parcels for the same devotee',
+        }));
+        res.json({ groups });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   router.post(
     '/trips',
     requirePermission('parcels', 'devotees_edit'),

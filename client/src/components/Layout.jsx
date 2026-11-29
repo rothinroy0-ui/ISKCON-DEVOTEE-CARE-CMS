@@ -542,6 +542,8 @@ export default function Layout({
             groupRef={dataRef}
           />
 
+          {standalone('fund-management') && renderNavItem(standalone('fund-management'))}
+          {standalone('reports') && renderNavItem(standalone('reports'))}
           {standalone('users') && renderNavItem(standalone('users'))}
         </nav>
 
