@@ -215,7 +215,6 @@ export default function Parcels({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
 
-  const [activeTab, setActiveTab] = useState('all'); // dashboard | all | delivered | delhivery | self_delivery
   const [parcels, setParcels] = useState([]);
   const [dashboard, setDashboard] = useState(null);
   const [monthlyData, setMonthlyData] = useState(null);
@@ -246,11 +245,7 @@ export default function Parcels({ user }) {
   const [createSearch, setCreateSearch] = useState('');
   const [createSelected, setCreateSelected] = useState(() => new Set());
   const [bulkCreateOpen, setBulkCreateOpen] = useState(false);
-
-  // Parcel history
-  const [historyParcelId, setHistoryParcelId] = useState('');
-  const [historyRows, setHistoryRows] = useState([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
 
   // Modals
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
@@ -410,13 +405,6 @@ export default function Parcels({ user }) {
 
   const filteredParcels = useMemo(() => {
     let list = parcels;
-    if (activeTab === 'delivered') {
-      list = list.filter((p) => p.workflow_status === 'Delivered');
-    } else if (activeTab === 'delhivery') {
-      list = list.filter((p) => p.delivery_method === 'delhivery');
-    } else if (activeTab === 'self_delivery') {
-      list = list.filter((p) => p.delivery_method === 'self_delivery');
-    }
     if (monthFilter !== 'all') {
       const targetMonth = Number(monthFilter);
       list = list.filter((p) => {
@@ -458,7 +446,7 @@ export default function Parcels({ user }) {
       );
     }
     return list;
-  }, [parcels, activeTab, monthFilter, statusFilter, methodFilter, verifiedFilter, search, dateFilter]);
+  }, [parcels, monthFilter, statusFilter, methodFilter, verifiedFilter, search, dateFilter]);
 
   const allSelected =
     filteredParcels.length > 0 &&
@@ -778,7 +766,7 @@ export default function Parcels({ user }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ISKCON_Parcels_${activeTab}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `ISKCON_Parcels_All_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${filteredParcels.length} parcel(s) to CSV.`);
@@ -789,7 +777,7 @@ export default function Parcels({ user }) {
     try {
       const monthName =
         monthFilter !== 'all' ? MONTHS[Number(monthFilter) - 1] : 'All Months';
-      const tabName = PARCEL_TAB_NAMES[activeTab] || 'All';
+      const tabName = 'All';
       const monthToken = monthName.replace(/\s+/g, '');
       await exportParcelsPdf(filteredParcels, {
         subtitle: `${filteredParcels.length} parcel(s) · Tab: ${tabName}${
@@ -843,8 +831,8 @@ export default function Parcels({ user }) {
 
   const fullRouteUrl = useMemo(() => buildGoogleMapsRouteUrl(routeStops), [routeStops]);
 
-  const openCreateTab = async () => {
-    setActiveTab('create');
+  const openCreateModal = async () => {
+    setCreateOpen(true);
     if (createDevotees.length === 0) {
       try {
         const res = await apiRequest('/api/devotees?sort=name', { cache: true });
@@ -863,20 +851,6 @@ export default function Parcels({ user }) {
       return next;
     });
   };
-
-  useEffect(() => {
-    if (!historyParcelId) {
-      setHistoryRows([]);
-      return;
-    }
-    let cancelled = false;
-    setHistoryLoading(true);
-    apiRequest(`/api/parcels/${historyParcelId}/history`, { cache: false })
-      .then((res) => { if (!cancelled) setHistoryRows(res.history || []); })
-      .catch((err) => { if (!cancelled) toast.error(err.message || 'Failed to load history'); })
-      .finally(() => { if (!cancelled) setHistoryLoading(false); });
-    return () => { cancelled = true; };
-  }, [historyParcelId, toast]);
 
   const handleCreateTrip = async (e) => {
     e.preventDefault();
@@ -930,446 +904,8 @@ export default function Parcels({ user }) {
 
   return (
     <div className="space-y-6">
-      {/* Top Sub-Navigation & Register Action */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'dashboard', label: 'Parcel Dashboard', icon: LayoutDashboard },
-            { id: 'create', label: 'Create New Parcel', icon: Plus },
-            { id: 'all', label: `All Parcels (${parcels.length})`, icon: Package },
-            {
-              id: 'self_delivery',
-              label: `Self Delivery Filter (${parcels.filter((p) => p.delivery_method === 'self_delivery').length})`,
-              icon: Bike,
-              accent: 'emerald',
-            },
-            {
-              id: 'delhivery',
-              label: `Courier Filter (${parcels.filter((p) => p.delivery_method === 'delhivery').length})`,
-              icon: Truck,
-              accent: 'amber',
-            },
-            { id: 'trip_planner', label: 'Delivery Trip Planner', icon: CalendarDays },
-            { id: 'history', label: 'Parcel History', icon: History },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            const activeClass =
-              tab.accent === 'amber'
-                ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-300'
-                : tab.accent === 'emerald'
-                ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-300'
-                : 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200';
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  if (tab.id === 'create') openCreateTab();
-                  else {
-                    setActiveTab(tab.id);
-                    setStatusFilter('all');
-                  }
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                  active
-                    ? activeClass
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {activeTab === 'create' && (
-        <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Create New Parcel</h3>
-              <p className="text-xs text-slate-500">
-                Search devotees, select one or more, then create parcels in one batch.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700">
-                {createSelected.size} selected
-              </span>
-              <button
-                type="button"
-                disabled={createSelected.size === 0 || !canEdit}
-                onClick={() => setBulkCreateOpen(true)}
-                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
-              >
-                <Plus className="h-3.5 w-3.5" /> Continue to Create
-              </button>
-            </div>
-          </div>
-          <div className="relative">
-            <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-            <input
-              value={createSearch}
-              onChange={(e) => setCreateSearch(e.target.value)}
-              placeholder="Search devotee name, ID, phone or city..."
-              className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-xs"
-            />
-          </div>
-          <div className="max-h-[520px] space-y-1 overflow-y-auto rounded-xl border border-slate-200">
-            {createDevotees
-              .filter((d) => {
-                const q = createSearch.trim().toLowerCase();
-                if (!q) return true;
-                return [d.full_name, d.devotee_id, d.contact_no, d.town_city]
-                  .some((v) => String(v || '').toLowerCase().includes(q));
-              })
-              .slice(0, 300)
-              .map((d) => (
-                <label
-                  key={d.id}
-                  className={`flex cursor-pointer items-center gap-3 px-3 py-2 text-xs transition ${createSelected.has(d.id) ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={createSelected.has(d.id)}
-                    onChange={() => toggleCreateDevotee(d.id)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                  />
-                  <span className="font-semibold text-slate-800">{d.full_name}</span>
-                  <span className="font-mono text-[11px] text-slate-500">{d.devotee_id}</span>
-                  <span className="text-slate-400">{d.town_city || d.city || ''}</span>
-                </label>
-              ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'trip_planner' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80 lg:col-span-2">
-            <h3 className="text-sm font-bold text-slate-900">Delivery Trip Planner</h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Select parcels in All Parcels, or leave unselected to include all mapped active parcels.
-            </p>
-            {canEdit && (
-              <form onSubmit={handleCreateTrip} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Trip Name">
-                  <input required value={tripName} onChange={(e) => setTripName(e.target.value)} placeholder="e.g. Evening Self Delivery Run" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-                </Field>
-                <Field label="Trip Date">
-                  <input type="date" value={tripDate} onChange={(e) => setTripDate(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-                </Field>
-                <Field label="Volunteer">
-                  <select value={tripVolunteer} onChange={(e) => setTripVolunteer(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-                    <option value="">Select...</option>
-                    {volunteers.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                  </select>
-                </Field>
-                <Field label="Notes">
-                  <input value={tripNotes} onChange={(e) => setTripNotes(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-                </Field>
-                <div className="sm:col-span-2">
-                  <button type="submit" disabled={creatingTrip} className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40">
-                    {creatingTrip ? 'Creating...' : `Create Trip (${selectedIds.size || routeStops.length} stops)`}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-            <h3 className="text-sm font-bold text-slate-900">Saved Trips ({trips.length})</h3>
-            <div className="mt-3 max-h-[420px] space-y-2 overflow-y-auto">
-              {trips.map((tr) => (
-                <div key={tr.id} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-900">{tr.trip_name}</span>
-                    <span className="font-mono text-[10px] text-indigo-600">{tr.trip_code}</span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                    <span>{tr.stop_count} stops · {tr.delivered_count} delivered</span>
-                    {canEdit && (
-                      <select value={tr.status} onChange={(e) => handleUpdateTripStatus(tr, e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px]">
-                        <option value="Planned">Planned</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    )}
-                  </div>
-                </div>
-              ))}
-              {trips.length === 0 && <p className="text-xs text-slate-400">No trips created yet.</p>}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'history' && (
-        <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Parcel History</h3>
-              <p className="text-xs text-slate-500">Select a parcel to see its complete status and movement history.</p>
-            </div>
-            <select value={historyParcelId} onChange={(e) => setHistoryParcelId(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 text-xs">
-              <option value="">Select a parcel...</option>
-              {parcels.map((p) => <option key={p.id} value={p.id}>{p.parcel_code || `PCL-${p.id}`} · {p.full_name}</option>)}
-            </select>
-          </div>
-          <div className="mt-4 overflow-x-auto">
-            {historyLoading ? (
-              <div className="flex items-center gap-2 py-6 text-xs text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading history...</div>
-            ) : historyRows.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-400">Choose a parcel to view its history.</p>
-            ) : (
-              <table className="w-full min-w-[700px] text-xs">
-                <thead className="bg-slate-50 text-left text-[11px] uppercase text-slate-500"><tr><th className="px-3 py-2">Date</th><th>Action</th><th>From</th><th>To</th><th>Method</th><th>Details</th><th>Changed By</th></tr></thead>
-                <tbody className="divide-y divide-slate-100">
-                  {historyRows.map((h) => <tr key={h.id}><td className="px-3 py-2">{new Date(h.created_at).toLocaleString()}</td><td>{h.action}</td><td>{h.from_status || '—'}</td><td>{h.to_status || '—'}</td><td>{h.delivery_method || '—'}</td><td>{h.details || '—'}</td><td>{h.changed_by_name || 'Staff'}</td></tr>)}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* 1. PARCEL DASHBOARD TAB */}
-      {activeTab === 'dashboard' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-              <div className="text-xs font-semibold text-slate-500">Total Active</div>
-              <div className="mt-1.5 text-2xl font-bold text-slate-900">
-                {dashSummary.total ?? 0}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-400">
-                Reg: {dashSummary.regular_total ?? 0} · Gift Box: {dashSummary.gift_box_total ?? 0}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-amber-50/70 p-4 shadow-sm ring-1 ring-amber-200">
-              <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
-                <span>Delhivery Courier</span>
-                <Truck className="h-4 w-4 text-amber-600" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-amber-900">
-                {dashSummary.delhivery_total ?? 0}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-emerald-50/70 p-4 shadow-sm ring-1 ring-emerald-200">
-              <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
-                <span>Self Delivery</span>
-                <Bike className="h-4 w-4 text-emerald-600" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-emerald-900">
-                {dashSummary.self_total ?? 0}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-              <div className="flex items-center justify-between text-xs font-semibold text-indigo-700">
-                <span>In Transit / Out</span>
-                <Clock className="h-4 w-4 text-indigo-500" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-indigo-700">
-                {dashSummary.in_transit_total ?? 0}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-              <div className="flex items-center justify-between text-xs font-semibold text-emerald-700">
-                <span>Delivered</span>
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-emerald-700">
-                {dashSummary.delivered_total ?? 0}
-              </div>
-              {(dashSummary.failed_total ?? 0) > 0 && (
-                <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-rose-600">
-                  <AlertTriangle className="h-3 w-3" />
-                  {dashSummary.failed_total} Failed/Returned
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-              <h3 className="mb-3 text-sm font-bold text-slate-900">
-                Workflow Status Breakdown
-              </h3>
-              {(dashboard?.byStatus || []).length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-500">
-                  No parcels registered yet.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {dashboard.byStatus.map((row, idx) => (
-                    <div
-                      key={`${row.delivery_method}-${row.workflow_status}-${idx}`}
-                      className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            row.delivery_method === 'delhivery'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {row.delivery_method === 'delhivery' ? 'Delhivery' : 'Self'}
-                        </span>
-                        <span className="font-semibold text-slate-800">
-                          {row.workflow_status}
-                        </span>
-                      </div>
-                      <span className="font-mono font-bold text-slate-900">
-                        {row.count}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-              <h3 className="mb-3 text-sm font-bold text-slate-900">
-                Recent Parcel Activity
-              </h3>
-              {(dashboard?.recentHistory || []).length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-500">
-                  No parcel activity recorded yet.
-                </p>
-              ) : (
-                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                  {dashboard.recentHistory.map((h) => (
-                    <div
-                      key={h.id}
-                      className="flex items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-900">
-                          {h.parcel_code || `#${h.parcel_id}`} · {h.full_name}
-                        </div>
-                        <div className="truncate text-[11px] text-slate-600">
-                          {h.action} {h.to_status ? `(${h.to_status})` : ''} — {h.details}
-                        </div>
-                      </div>
-                      <div className="shrink-0 text-right text-[10px] text-slate-400">
-                        <div>{h.changed_by_name}</div>
-                        <div>{new Date(h.created_at).toLocaleDateString()}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Month-wise Parcel Chart */}
-          {(() => {
-            const months = monthlyData?.months || [];
-            const summary = monthlyData?.summary || {};
-            const years = monthlyData?.availableYears?.length
-              ? monthlyData.availableYears
-              : [new Date().getFullYear()];
-            const maxVal = Math.max(1, ...months.map((m) => m.total));
-            const meta = [
-              { key: 'delivered', label: 'Delivered', color: 'bg-emerald-500', light: 'bg-emerald-50', text: 'text-emerald-700' },
-              { key: 'in_transit', label: 'In Transit', color: 'bg-amber-400', light: 'bg-amber-50', text: 'text-amber-700' },
-              { key: 'packed', label: 'Pending / Dispatched', color: 'bg-indigo-400', light: 'bg-indigo-50', text: 'text-indigo-700' },
-            ];
-            return (
-              <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Month-wise Parcel Chart ({monthlyYear})
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Monthly breakdown of delivered, in-transit &amp; dispatched parcels
-                    </p>
-                  </div>
-                  <select
-                    value={monthlyYear}
-                    onChange={(e) => setMonthlyYear(Number(e.target.value))}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-                  >
-                    {years.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="mb-4 flex flex-wrap gap-2">
-                  {meta.map((s) => (
-                    <div
-                      key={s.key}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${s.light} ${s.text}`}
-                    >
-                      <span className={`h-2 w-2 rounded-full ${s.color}`} />
-                      {s.label}: {summary[s.key] ?? 0}
-                    </div>
-                  ))}
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                    Total: {summary.total ?? 0}
-                  </div>
-                </div>
-
-                {months.length === 0 || (summary.total ?? 0) === 0 ? (
-                  <div className="rounded-xl bg-slate-50 py-10 text-center text-xs text-slate-500">
-                    No monthly parcel data for {monthlyYear}.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto pb-1">
-                    <div className="flex min-w-[520px] items-end gap-1.5" style={{ height: '170px' }}>
-                      {months.map((m) => {
-                        const totalH = maxVal > 0 ? Math.round((m.total / maxVal) * 140) : 0;
-                        const delivH = m.total > 0 ? Math.round((m.delivered / m.total) * totalH) : 0;
-                        const transitH = m.total > 0 ? Math.round((m.in_transit / m.total) * totalH) : 0;
-                        const packedH = totalH - delivH - transitH;
-
-                        return (
-                          <div key={m.month} className="group relative flex flex-1 flex-col items-center">
-                            {m.total > 0 && (
-                              <div className="pointer-events-none absolute bottom-full z-10 mb-2 hidden whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-xl group-hover:block">
-                                <p className="mb-1 font-bold text-slate-800">{m.name}</p>
-                                <p className="text-emerald-700">✓ Delivered: {m.delivered}</p>
-                                <p className="text-amber-600">⟳ In Transit: {m.in_transit}</p>
-                                <p className="text-indigo-600">□ Dispatched: {m.packed}</p>
-                                <p className="mt-1 font-semibold text-slate-700">Total: {m.total}</p>
-                              </div>
-                            )}
-                            <div
-                              className="flex w-full flex-col-reverse items-stretch overflow-hidden rounded-t-md"
-                              style={{ height: `${totalH}px` }}
-                            >
-                              {m.packed > 0 && <div style={{ height: `${packedH}px` }} className="bg-indigo-400" />}
-                              {m.in_transit > 0 && <div style={{ height: `${transitH}px` }} className="bg-amber-400" />}
-                              {m.delivered > 0 && <div style={{ height: `${delivH}px` }} className="bg-emerald-500" />}
-                            </div>
-                            <span className="mt-1.5 text-[10px] font-medium text-slate-500">{m.shortName}</span>
-                            {m.total > 0 && (
-                              <span className="text-[9px] font-bold text-slate-600">{m.total}</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
       {/* 2. ALL PARCELS / DELIVERED / DELHIVERY / SELF DELIVERY LIST */}
-      {(activeTab === 'all' ||
-        activeTab === 'delivered' ||
-        activeTab === 'delhivery' ||
-        activeTab === 'self_delivery') && (
-        <div className="space-y-4">
+      <div className="space-y-4">
           {/* Filters & Reports */}
           <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
@@ -1502,6 +1038,13 @@ export default function Parcels({ user }) {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Create New Parcel
+                </button>
                 <button
                   type="button"
                   disabled={filteredParcels.length === 0}
@@ -1844,6 +1387,46 @@ export default function Parcels({ user }) {
             )}
           </div>
         </div>
+
+      {createOpen && (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Create New Parcel</h3>
+                <p className="text-[11px] text-slate-500">{createSelected.size} devotee(s) selected</p>
+              </div>
+              <button type="button" onClick={() => setCreateOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="border-b border-slate-100 p-4">
+              <div className="relative">
+                <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                <input value={createSearch} onChange={(e) => setCreateSearch(e.target.value)} placeholder="Search devotee name, ID, phone or city..." className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-xs" />
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
+              {createDevotees
+                .filter((d) => {
+                  const q = createSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return [d.full_name, d.devotee_id, d.contact_no, d.town_city].some((v) => String(v || '').toLowerCase().includes(q));
+                })
+                .slice(0, 300)
+                .map((d) => (
+                  <label key={d.id} className={`flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-xs ${createSelected.has(d.id) ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}>
+                    <input type="checkbox" checked={createSelected.has(d.id)} onChange={() => toggleCreateDevotee(d.id)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
+                    <span className="font-semibold text-slate-800">{d.full_name}</span>
+                    <span className="font-mono text-[11px] text-slate-500">{d.devotee_id}</span>
+                    <span className="text-slate-400">{d.town_city || d.city || ''}</span>
+                  </label>
+                ))}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
+              <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs">Cancel</button>
+              <button type="button" disabled={createSelected.size === 0} onClick={() => { setCreateOpen(false); setBulkCreateOpen(true); }} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">Continue to Create</button>
+            </div>
+          </div>
+        </div>
       )}
 
       <BulkParcelCreateModal
@@ -1857,7 +1440,6 @@ export default function Parcels({ user }) {
           toast.success(`${createdCount} parcel(s) created.`);
           setBulkCreateOpen(false);
           setCreateSelected(new Set());
-          setActiveTab('all');
           loadAll();
         }}
       />
