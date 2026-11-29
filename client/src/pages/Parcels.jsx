@@ -162,6 +162,7 @@ const PARCEL_TAB_NAMES = {
   delivered: 'Delivered',
   delhivery: 'Delhivery',
   self_delivery: 'Self Delivery',
+  self_plan: 'Self Delivery Within Durgapur',
   route_map: 'Route Map',
 };
 
@@ -197,6 +198,37 @@ function parcelStatusGroup(status) {
     return 'Dispatched';
   }
   return 'Ready to Dispatched';
+}
+
+const PLAN_AREAS = [
+  'Benachity',
+  'City Centre',
+  'Bidhannagar',
+  'Muchipara',
+  'Other Areas',
+];
+
+function parcelPlanArea(p) {
+  const text = `${p?.town_city || p?.city || ''} ${p?.full_address || p?.address || ''}`
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return 'Other Areas';
+  if (text.includes('benachity')) return 'Benachity';
+  if (text.includes('city centre') || text.includes('citycenter')) return 'City Centre';
+  if (text.includes('bidhan nagar') || text.includes('bidhannagar')) return 'Bidhannagar';
+  if (text.includes('muchipara')) return 'Muchipara';
+  return 'Other Areas';
+}
+
+function planCoords(p, locationMap) {
+  const geo = locationMap.get(p?.devotee_id);
+  const lat = geo?.latitude ?? Number(p?.latitude);
+  const lng = geo?.longitude ?? Number(p?.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) {
+    return null;
+  }
+  return { lat, lng };
 }
 
 export default function Parcels({ user }) {
@@ -247,6 +279,11 @@ export default function Parcels({ user }) {
   const [tripVolunteer, setTripVolunteer] = useState('');
   const [tripNotes, setTripNotes] = useState('');
   const [creatingTrip, setCreatingTrip] = useState(false);
+
+  // Self Delivery Within Durgapur planner
+  const [planVolunteer, setPlanVolunteer] = useState('');
+  const [planRemarks, setPlanRemarks] = useState('');
+  const [planBusy, setPlanBusy] = useState(false);
 
   // Geo resolution cache
   const [locationMap, setLocationMap] = useState(() => new Map());
@@ -393,6 +430,12 @@ export default function Parcels({ user }) {
       list = list.filter((p) => p.delivery_method === 'delhivery');
     } else if (activeTab === 'self_delivery') {
       list = list.filter((p) => p.delivery_method === 'self_delivery');
+    } else if (activeTab === 'self_plan') {
+      list = list.filter(
+        (p) =>
+          p.delivery_method === 'self_delivery' &&
+          p.workflow_status !== 'Delivered'
+      );
     }
     if (monthFilter !== 'all') {
       const targetMonth = Number(monthFilter);
@@ -820,6 +863,119 @@ export default function Parcels({ user }) {
 
   const fullRouteUrl = useMemo(() => buildGoogleMapsRouteUrl(routeStops), [routeStops]);
 
+  const selfPlanParcels = useMemo(
+    () =>
+      parcels.filter(
+        (p) =>
+          p.delivery_method === 'self_delivery' &&
+          p.workflow_status !== 'Delivered'
+      ),
+    [parcels]
+  );
+
+  const planAreaGroups = useMemo(() => {
+    const groups = new Map(PLAN_AREAS.map((area) => [area, []]));
+    for (const p of selfPlanParcels) {
+      groups.get(parcelPlanArea(p)).push(p);
+    }
+    return PLAN_AREAS.map((name) => ({ name, parcels: groups.get(name) })).filter(
+      (g) => g.parcels.length > 0
+    );
+  }, [selfPlanParcels]);
+
+  const nearbySuggestions = useMemo(() => {
+    const selected = selfPlanParcels.filter((p) => selectedIds.has(p.id));
+    if (selected.length === 0) return [];
+    const selectedCoords = selected
+      .map((p) => planCoords(p, locationMap))
+      .filter(Boolean);
+    if (selectedCoords.length === 0) return [];
+
+    const suggestions = [];
+    for (const p of selfPlanParcels) {
+      if (selectedIds.has(p.id)) continue;
+      const coords = planCoords(p, locationMap);
+      if (!coords) continue;
+      let minKm = Infinity;
+      for (const s of selectedCoords) {
+        minKm = Math.min(
+          minKm,
+          haversineKm(s, { lat: coords.lat, lng: coords.lng })
+        );
+      }
+      if (minKm <= 2) {
+        suggestions.push({ ...p, nearbyKm: Number(minKm.toFixed(1)) });
+      }
+    }
+    return suggestions.sort((a, b) => a.nearbyKm - b.nearbyKm).slice(0, 8);
+  }, [selfPlanParcels, selectedIds, locationMap]);
+
+  const handleSelectPlanArea = (group) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const p of group.parcels) next.add(p.id);
+      return next;
+    });
+  };
+
+  const handleAddNearby = (parcel) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.add(parcel.id);
+      return next;
+    });
+  };
+
+  const handlePlanBulkUpdate = async (payload, successMessage) => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) {
+      toast.error('Select at least one parcel first.');
+      return;
+    }
+    setPlanBusy(true);
+    try {
+      await apiRequest('/api/parcels/bulk-assign', {
+        method: 'POST',
+        body: JSON.stringify({ ids, ...payload }),
+      });
+      toast.success(successMessage);
+      await loadAll();
+      window.dispatchEvent(new Event('cms:parcel-updated'));
+    } catch (err) {
+      toast.error(err.message || 'Update failed');
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+
+  const handleAssignPlanVolunteer = () => {
+    if (!planVolunteer) {
+      toast.error('Choose a volunteer first.');
+      return;
+    }
+    return handlePlanBulkUpdate(
+      { assigned_volunteer_id: planVolunteer },
+      'Delivery volunteer assigned.'
+    );
+  };
+
+  const handleMarkPlanDelivered = () =>
+    handlePlanBulkUpdate(
+      {
+        workflow_status: 'Delivered',
+        delivery_date: new Date().toISOString().slice(0, 10),
+      },
+      'Selected parcels marked as delivered.'
+    );
+
+  const handleSavePlanRemarks = () => {
+    if (!planRemarks.trim()) {
+      toast.error('Enter delivery remarks first.');
+      return;
+    }
+    return handlePlanBulkUpdate({ remarks: planRemarks.trim() }, 'Remarks saved.');
+  };
+
   const handleCreateTrip = async (e) => {
     e.preventDefault();
     const targetIds =
@@ -894,6 +1050,12 @@ export default function Parcels({ user }) {
               id: 'self_delivery',
               label: `Self Delivery (${parcels.filter((p) => p.delivery_method === 'self_delivery').length})`,
               icon: Bike,
+              accent: 'emerald',
+            },
+            {
+              id: 'self_plan',
+              label: `Self Delivery Within Durgapur (${selfPlanParcels.length})`,
+              icon: MapPin,
               accent: 'emerald',
             },
             { id: 'route_map', label: 'Delivery Route Map', icon: RouteIcon },
@@ -1634,7 +1796,191 @@ export default function Parcels({ user }) {
       )}
 
       {/* 3. DELIVERY ROUTE MAP & TEMPLE TRIPS */}
-      {activeTab === 'route_map' && (
+      {activeTab === 'self_plan' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Self Delivery Within Durgapur — Area-wise Planning
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {selfPlanParcels.length} pending self-delivery parcel(s) · addresses
+                  auto-fetched from the database
+                  {locatingMap ? ' · Locating...' : ''}
+                </p>
+              </div>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                {selectedIds.size} selected
+              </span>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {planAreaGroups.length === 0 ? (
+                <p className="col-span-full text-xs text-slate-400">
+                  No pending self-delivery parcels found.
+                </p>
+              ) : (
+                planAreaGroups.map((group) => (
+                  <button
+                    key={group.name}
+                    type="button"
+                    onClick={() => handleSelectPlanArea(group)}
+                    className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-left transition hover:bg-emerald-100"
+                  >
+                    <div className="text-xs font-bold text-emerald-900">
+                      {group.name}
+                    </div>
+                    <div className="mt-1 text-[11px] text-emerald-700">
+                      {group.parcels.length} devotee
+                      {group.parcels.length === 1 ? '' : 's'} · select area
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+              <h3 className="text-sm font-bold text-slate-900">
+                Selected Stops ({selectedIds.size})
+              </h3>
+              {selectedIds.size === 0 ? (
+                <p className="mt-2 text-xs text-slate-400">
+                  Select an area above or choose nearby devotees below. You can also
+                  tick parcels in the All Parcels tab.
+                </p>
+              ) : (
+                <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1">
+                  {selfPlanParcels
+                    .filter((p) => selectedIds.has(p.id))
+                    .map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="font-semibold text-slate-800">
+                          {p.full_name}
+                        </span>
+                        <span className="font-mono text-slate-500">
+                          {parcelPlanArea(p)}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+              <h3 className="text-sm font-bold text-slate-900">
+                Nearby Devotees (within 2 km)
+              </h3>
+              {nearbySuggestions.length === 0 ? (
+                <p className="mt-2 text-xs text-slate-400">
+                  Select a devotee first — the system will suggest other nearby
+                  devotees who also need parcels.
+                </p>
+              ) : (
+                <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1">
+                  {nearbySuggestions.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50/70 px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-slate-800">
+                          {p.full_name}
+                        </div>
+                        <div className="text-slate-500">
+                          {p.nearbyKm} km away · {parcelPlanArea(p)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canEdit || planBusy}
+                        onClick={() => handleAddNearby(p)}
+                        className="shrink-0 rounded-lg bg-emerald-600 px-2 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+            <h3 className="text-sm font-bold text-slate-900">
+              Quick Actions for Selected Parcels
+            </h3>
+            {canEdit ? (
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Delivery Volunteer
+                  </label>
+                  <select
+                    value={planVolunteer}
+                    onChange={(e) => setPlanVolunteer(e.target.value)}
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    <option value="">Select...</option>
+                    {volunteers.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  disabled={planBusy || selectedIds.size === 0}
+                  onClick={handleAssignPlanVolunteer}
+                  className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-40"
+                >
+                  Assign Volunteer
+                </button>
+                <div className="min-w-[220px] flex-1">
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Delivery Remarks
+                  </label>
+                  <input
+                    type="text"
+                    value={planRemarks}
+                    onChange={(e) => setPlanRemarks(e.target.value)}
+                    placeholder="e.g. Left at gate, phone confirmed"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={planBusy || selectedIds.size === 0}
+                  onClick={handleSavePlanRemarks}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  Save Remarks
+                </button>
+                <button
+                  type="button"
+                  disabled={planBusy || selectedIds.size === 0}
+                  onClick={handleMarkPlanDelivered}
+                  className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                >
+                  Mark as Delivered
+                </button>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-slate-400">
+                You need edit permission to update these parcels.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(activeTab === 'route_map' || activeTab === 'self_plan') && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* Map */}
@@ -1642,11 +1988,16 @@ export default function Parcels({ user }) {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Temple Delivery Route Map ({routeStops.length} stops · {totalRouteKm} km)
+                    {activeTab === 'self_plan'
+                      ? 'Self Delivery Within Durgapur — Route Map'
+                      : 'Temple Delivery Route Map'}{' '}
+                    ({routeStops.length} stops · {totalRouteKm} km)
                   </h3>
                   <p className="text-xs text-slate-500">
                     {selectedIds.size > 0
                       ? `Showing ${selectedIds.size} selected parcel(s)`
+                      : activeTab === 'self_plan'
+                      ? 'Showing all mapped pending self-delivery parcels'
                       : 'Showing all mapped active parcels (select checkboxes in All Parcels for a custom trip)'}
                     {locatingMap ? ' · Locating...' : ''}
                   </p>
@@ -1727,7 +2078,9 @@ export default function Parcels({ user }) {
               <div className="flex items-center gap-2">
                 <MapIcon className="h-5 w-5 text-emerald-600" />
                 <h3 className="text-base font-bold text-slate-900">
-                  Plan Temple Delivery Trip
+                  {activeTab === 'self_plan'
+                    ? 'Plan Self Delivery Trip'
+                    : 'Plan Temple Delivery Trip'}
                 </h3>
               </div>
               {canEdit && (
