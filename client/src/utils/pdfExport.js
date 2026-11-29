@@ -171,7 +171,10 @@ function parcelStatusGroup(status) {
 }
 
 // Parcel report uses a portrait layout; AutoTable fits columns to the page.
-export async function exportParcelsPdf(parcels, { subtitle = '', filename } = {}) {
+export async function exportParcelsPdf(
+  parcels,
+  { subtitle = '', filename, monthLabel = '' } = {}
+) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
@@ -204,14 +207,22 @@ export async function exportParcelsPdf(parcels, { subtitle = '', filename } = {}
   doc.text(`Generated: ${today}`, pageWidth - margin, 34, { align: 'right' });
   doc.text(`Records: ${rows.length}`, pageWidth - margin, 48, { align: 'right' });
 
+  if (monthLabel) {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...maroon);
+    doc.text(monthLabel, pageWidth - margin, 60, { align: 'right' });
+  }
+
+  const headerLineY = monthLabel ? 66 : 60;
+  const tableStartY = headerLineY + 10;
   doc.setDrawColor(...maroon);
   doc.setLineWidth(1.2);
-  doc.line(margin, 60, pageWidth - margin, 60);
+  doc.line(margin, headerLineY, pageWidth - margin, headerLineY);
 
   const cell = (value) => String(value ?? '').replace(/\r?\n/g, ' ').trim();
 
   autoTable(doc, {
-    startY: 70,
+    startY: tableStartY,
     head: [[
       'NO',
       'DEVOTEE',

@@ -154,6 +154,15 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
+const PARCEL_TAB_NAMES = {
+  dashboard: 'Dashboard',
+  all: 'All',
+  delivered: 'Delivered',
+  delhivery: 'Delhivery',
+  self_delivery: 'Self Delivery',
+  route_map: 'Route Map',
+};
+
 function toLocalDateKey(value) {
   if (!value) return '';
   const raw = String(value);
@@ -711,11 +720,16 @@ export default function Parcels({ user }) {
   const handleExportPdf = async () => {
     if (filteredParcels.length === 0) return;
     try {
+      const monthName =
+        monthFilter !== 'all' ? MONTHS[Number(monthFilter) - 1] : 'All Months';
+      const tabName = PARCEL_TAB_NAMES[activeTab] || 'All';
+      const monthToken = monthName.replace(/\s+/g, '');
       await exportParcelsPdf(filteredParcels, {
-        subtitle: `${filteredParcels.length} parcel(s) · Tab: ${activeTab}${
+        subtitle: `${filteredParcels.length} parcel(s) · Tab: ${tabName}${
           search ? ` · Search: ${search}` : ''
         }`,
-        filename: `ISKCON_Parcels_${activeTab}_${new Date().toISOString().slice(0, 10)}.pdf`,
+        monthLabel: `Birthday Month: ${monthName}`,
+        filename: `ISKCON_Parcels_${tabName}_${monthToken}.pdf`,
       });
       toast.success(`Exported ${filteredParcels.length} parcel(s) to PDF.`);
     } catch (err) {
