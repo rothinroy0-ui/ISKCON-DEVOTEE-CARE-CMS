@@ -162,7 +162,6 @@ const PARCEL_TAB_NAMES = {
   delivered: 'Delivered',
   delhivery: 'Delhivery',
   self_delivery: 'Self Delivery',
-  route_map: 'Route Map',
 };
 
 function toLocalDateKey(value) {
@@ -203,7 +202,7 @@ export default function Parcels({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
 
-  const [activeTab, setActiveTab] = useState('all'); // dashboard | all | delivered | delhivery | self_delivery | route_map
+  const [activeTab, setActiveTab] = useState('all'); // dashboard | all | delivered | delhivery | self_delivery
   const [parcels, setParcels] = useState([]);
   const [dashboard, setDashboard] = useState(null);
   const [monthlyData, setMonthlyData] = useState(null);
@@ -896,7 +895,6 @@ export default function Parcels({ user }) {
               icon: Bike,
               accent: 'emerald',
             },
-            { id: 'route_map', label: 'Delivery Route Map', icon: RouteIcon },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1394,14 +1392,6 @@ export default function Parcels({ user }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('route_map')}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                >
-                  <RouteIcon className="h-3.5 w-3.5" />
-                  Plot on Map
-                </button>
-                <button
-                  type="button"
                   onClick={() => setSelectedIds(new Set())}
                   className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
@@ -1629,222 +1619,6 @@ export default function Parcels({ user }) {
                 })}
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* 3. DELIVERY ROUTE MAP & TEMPLE TRIPS */}
-      {activeTab === 'route_map' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {/* Map */}
-            <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80 lg:col-span-2">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Temple Delivery Route Map ({routeStops.length} stops · {totalRouteKm} km)
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {selectedIds.size > 0
-                      ? `Showing ${selectedIds.size} selected parcel(s)`
-                      : 'Showing all mapped active parcels (select checkboxes in All Parcels for a custom trip)'}
-                    {locatingMap ? ' · Locating...' : ''}
-                  </p>
-                </div>
-                {fullRouteUrl && (
-                  <a
-                    href={fullRouteUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Navigate Route (Google Maps)
-                  </a>
-                )}
-              </div>
-
-              <div className="h-[420px] overflow-hidden rounded-xl border border-slate-200">
-                <MapContainer
-                  center={[TEMPLE.lat, TEMPLE.lng]}
-                  zoom={12}
-                  scrollWheelZoom
-                  className="z-0 h-full w-full"
-                >
-                  <TileLayer
-                    attribution="&copy; OpenStreetMap contributors"
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  />
-                  <FitParcelBounds stops={routeStops} />
-                  <Marker position={[TEMPLE.lat, TEMPLE.lng]} icon={templeIcon}>
-                    <Popup>
-                      <div className="text-xs font-bold text-slate-900">
-                        {TEMPLE.label}
-                      </div>
-                    </Popup>
-                  </Marker>
-                  {routeStops.map((stop, idx) => (
-                    <Marker
-                      key={stop.id}
-                      position={[stop.lat, stop.lng]}
-                      icon={numberedIcon(idx + 1, stop.delivery_method)}
-                    >
-                      <Popup>
-                        <div className="min-w-[190px] space-y-1 text-xs">
-                          <div className="font-bold text-slate-900">
-                            Stop #{idx + 1} · {stop.full_name}
-                          </div>
-                          <div className="font-mono text-[11px] text-slate-500">
-                            {stop.parcel_code} · {stop.workflow_status}
-                          </div>
-                          <div className="font-semibold text-emerald-700">
-                            📍 {stop.distKm} km from Durgapur
-                          </div>
-                          <div className="text-slate-600">
-                            {stop.full_address || stop.town_city}
-                          </div>
-                        </div>
-                      </Popup>
-                    </Marker>
-                  ))}
-                  {routePositions.length > 1 && (
-                    <Polyline
-                      positions={routePositions}
-                      pathOptions={{
-                        color: '#4f46e5',
-                        weight: 3,
-                        dashArray: '6 6',
-                        opacity: 0.8,
-                      }}
-                    />
-                  )}
-                </MapContainer>
-              </div>
-            </div>
-
-            {/* Create Temple Delivery Trip */}
-            <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-              <div className="flex items-center gap-2">
-                <MapIcon className="h-5 w-5 text-emerald-600" />
-                <h3 className="text-base font-bold text-slate-900">
-                  Plan Temple Delivery Trip
-                </h3>
-              </div>
-              {canEdit && (
-                <form onSubmit={handleCreateTrip} className="space-y-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Trip / Route Name *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={tripName}
-                      onChange={(e) => setTripName(e.target.value)}
-                      placeholder="e.g. City Centre & Bidhannagar Morning Run"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Trip Date
-                      </label>
-                      <input
-                        type="date"
-                        value={tripDate}
-                        onChange={(e) => setTripDate(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Volunteer
-                      </label>
-                      <select
-                        value={tripVolunteer}
-                        onChange={(e) => setTripVolunteer(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                      >
-                        <option value="">Select...</option>
-                        {volunteers.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Trip Notes
-                    </label>
-                    <input
-                      type="text"
-                      value={tripNotes}
-                      onChange={(e) => setTripNotes(e.target.value)}
-                      placeholder="Vehicle / timing notes..."
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={creatingTrip || routeStops.length === 0}
-                    className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    {creatingTrip
-                      ? 'Creating Trip...'
-                      : `Create Trip (${selectedIds.size > 0 ? selectedIds.size : routeStops.length} Stops)`}
-                  </button>
-                </form>
-              )}
-
-              <div className="border-t border-slate-100 pt-3">
-                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Saved Trips ({trips.length})
-                </h4>
-                {trips.length === 0 ? (
-                  <p className="text-xs text-slate-400">No trips created yet.</p>
-                ) : (
-                  <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                    {trips.map((tr) => (
-                      <div
-                        key={tr.id}
-                        className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900">
-                            {tr.trip_name}
-                          </span>
-                          <span className="font-mono text-[10px] font-semibold text-indigo-600">
-                            {tr.trip_code}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                          <span>
-                            {tr.stop_count} stops ({tr.delivered_count} delivered)
-                            {tr.volunteer_name ? ` · ${tr.volunteer_name}` : ''}
-                          </span>
-                          {canEdit && (
-                            <select
-                              value={tr.status}
-                              onChange={(e) =>
-                                handleUpdateTripStatus(tr, e.target.value)
-                              }
-                              className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold"
-                            >
-                              <option value="Planned">Planned</option>
-                              <option value="In Progress">In Progress</option>
-                              <option value="Completed">Completed</option>
-                            </select>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
           </div>
         </div>
       )}
