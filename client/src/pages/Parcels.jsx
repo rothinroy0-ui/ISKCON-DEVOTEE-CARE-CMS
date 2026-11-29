@@ -42,6 +42,7 @@ import ParcelDetailModal, {
 } from '../components/ParcelDetailModal';
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
+import QuickExport from '../components/QuickExport';
 import VerifiedBadge from '../components/VerifiedBadge';
 import {
   TEMPLE,
@@ -1519,6 +1520,21 @@ export default function Parcels({ user }) {
                   <FileText className="h-3.5 w-3.5" />
                   Export PDF
                 </button>
+                <QuickExport
+                  rows={filteredParcels}
+                  headers={[
+                    { key: 'parcel_code', label: 'Parcel Code' },
+                    { key: 'full_name', label: 'Name' },
+                    { key: 'workflow_status', label: 'Status' },
+                    { key: 'delivery_method', label: 'Method' },
+                    { key: 'parcel_category', label: 'Category' },
+                    { key: 'awb_number', label: 'AWB' },
+                    { key: 'delivery_date', label: 'Delivery Date' },
+                  ]}
+                  title="Parcel Report"
+                  filename="ISKCON_parcels"
+                  filters={{ search, month: monthFilter, status: statusFilter, method: methodFilter, verified: verifiedFilter, date: dateFilter }}
+                />
                 {canEdit && (
                   <button
                     type="button"

@@ -18,6 +18,7 @@ const createDevoteeRoutes = require('./routes/devotees');
 const createParcelRoutes = require('./routes/parcels');
 const createAnalyticsRoutes = require('./routes/analytics');
 const createFundRoutes = require('./routes/finance');
+const createReportRoutes = require('./routes/reports');
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -77,6 +78,7 @@ async function createApp() {
   app.use('/api/parcels', createParcelRoutes(db, authMiddleware));
   app.use('/api/analytics', createAnalyticsRoutes(db, authMiddleware));
   app.use('/api/finance', createFundRoutes(db, authMiddleware));
+  app.use('/api/reports', createReportRoutes(db, authMiddleware));
 
   app.get('/api/settings/marquee', authMiddleware.requireAuth, async (_req, res, next) => {
     try {

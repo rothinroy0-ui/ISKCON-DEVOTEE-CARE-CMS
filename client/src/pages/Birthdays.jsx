@@ -23,6 +23,7 @@ import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
 import VerifiedBadge from '../components/VerifiedBadge';
+import QuickExport from '../components/QuickExport';
 
 const MONTH_NAMES = [
   'January',
@@ -686,6 +687,20 @@ export default function Birthdays({ user, t }) {
                 <FileText className="h-3.5 w-3.5" />
                 Export PDF
               </button>
+              <QuickExport
+                rows={filteredDevotees}
+                headers={[
+                  { key: 'devotee_id', label: 'Devotee ID' },
+                  { key: 'full_name', label: 'Name' },
+                  { key: 'dob', label: 'DOB' },
+                  { key: 'days_until_birthday', label: 'Days Until' },
+                  { key: 'contact_no', label: 'Phone' },
+                  { key: 'town_city', label: 'City' },
+                ]}
+                title="Birthday Report"
+                filename="ISKCON_birthdays"
+                filters={{ month: selectedMonth, date: exactDate, city: selectedCities.join(','), search, verified: verifiedFilter }}
+              />
             </div>
           </div>
 

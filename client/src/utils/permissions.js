@@ -29,6 +29,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'finance_close', group: 'Finance', label: 'Monthly Closing', desc: 'Close/reopen months and authorize adjustments' },
   { key: 'finance_reports', group: 'Finance', label: 'Financial Reports', desc: 'View and export monthly financial reports' },
   { key: 'finance_inventory', group: 'Finance', label: 'Inventory Management', desc: 'Record stock purchases, usage and adjustments' },
+  { key: 'reports', group: 'Finance', label: 'Reports & Analytics', desc: 'View and export central reports' },
 
   // Administration
   { key: 'users', group: 'Administration', label: 'User Management', desc: 'Create, edit & manage portal users' },
@@ -50,10 +51,11 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'duplicate_finder',
     'recent_activity',
     'marquee',
+    'reports',
   ],
   staff: [
     'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels',
-    'finance', 'finance_inventory', 'finance_reports',
+    'finance', 'finance_inventory', 'finance_reports', 'reports',
   ],
   data_operator: [
     'dashboard', 'devotees', 'parcels', 'finance_inventory',

@@ -26,6 +26,7 @@ const Insights = lazy(() => import('./pages/Insights'));
 const RecentActivity = lazy(() => import('./pages/RecentActivity'));
 const Users = lazy(() => import('./pages/Users'));
 const FundManagement = lazy(() => import('./pages/FundManagement'));
+const Reports = lazy(() => import('./pages/Reports'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -145,6 +146,9 @@ export default function App() {
               )}
               {activePage === 'fund-management' && hasPermission(user, 'finance') && (
                 <FundManagement user={user} t={t} />
+              )}
+              {activePage === 'reports' && hasPermission(user, 'reports') && (
+                <Reports user={user} />
               )}
               {activePage === 'devotees' && hasPermission(user, 'devotees') && (
                 <Devotees user={user} t={t} />

@@ -7,6 +7,7 @@ import {
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
+import QuickExport from '../components/QuickExport';
 import { hasPermission } from '../utils/permissions';
 
 const SECTIONS = [
@@ -340,6 +341,21 @@ export default function FundManagement({ user }) {
             <div className="flex gap-2">
               <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." className="rounded-xl border border-slate-300 px-3 py-2 text-xs" />
               <button type="button" onClick={() => openModal('expense')} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" /> Add Expense</button>
+              <QuickExport
+                rows={filtered(expenses)}
+                headers={[
+                  { key: 'expense_no', label: 'Expense ID' },
+                  { key: 'txn_date', label: 'Date' },
+                  { key: 'category', label: 'Category' },
+                  { key: 'description', label: 'Description' },
+                  { key: 'amount', label: 'Amount' },
+                  { key: 'payment_mode', label: 'Mode' },
+                  { key: 'approval_status', label: 'Status' },
+                ]}
+                title="Expense Report"
+                filename="ISKCON_expenses"
+                filters={{ month: monthValue.slice(0, 7), search }}
+              />
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -377,6 +393,20 @@ export default function FundManagement({ user }) {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900">Stock Movements ({movements.length})</h3>
               <button type="button" onClick={() => openModal('movement')} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" /> Add Movement</button>
+              <QuickExport
+                rows={filtered(movements)}
+                headers={[
+                  { key: 'movement_no', label: 'Movement' },
+                  { key: 'movement_date', label: 'Date' },
+                  { key: 'item_name', label: 'Item' },
+                  { key: 'movement_type', label: 'Type' },
+                  { key: 'quantity', label: 'Qty' },
+                  { key: 'vendor', label: 'Vendor' },
+                ]}
+                title="Inventory Report"
+                filename="ISKCON_inventory"
+                filters={{ month: monthValue.slice(0, 7), search }}
+              />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-xs">

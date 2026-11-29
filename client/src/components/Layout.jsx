@@ -213,6 +213,7 @@ export default function Layout({
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'fund-management', label: t.navFundManagement || 'Fund Management', icon: Wallet, perm: 'finance' },
+    { id: 'reports', label: t.navReports || 'Reports & Analytics', icon: BarChart3, perm: 'reports' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
   ].filter((item) => hasPermission(user, item.perm));
 
