@@ -203,27 +203,6 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               verifiedBy={form.is_verified ? devotee?.verified_by_name : null}
               verifiedAt={form.is_verified ? devotee?.verified_at : null}
             />
-            {devotee && (
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-slate-500">
-                  Verification:
-                </span>
-                <select
-                  value={form.is_verified ? 'verified' : 'unverified'}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      is_verified: e.target.value === 'verified',
-                    })
-                  }
-                  title="Change verification status"
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="verified">Verified</option>
-                  <option value="unverified">Unverified</option>
-                </select>
-              </div>
-            )}
           </div>
           <button
             type="button"
@@ -554,6 +533,27 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
                 <option value="inactive">{t.inactive}</option>
               </select>
             </div>
+
+            {devotee && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Verification Status
+                </label>
+                <select
+                  value={form.is_verified ? 'verified' : 'unverified'}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      is_verified: e.target.value === 'verified',
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="verified">Verified</option>
+                  <option value="unverified">Unverified</option>
+                </select>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
