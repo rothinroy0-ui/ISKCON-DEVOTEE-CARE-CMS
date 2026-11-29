@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ArchiveX,
   Package,
+  Pencil,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -20,6 +21,7 @@ import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
+import DevoteeModal from '../components/DevoteeModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 
 const MONTHS = [
@@ -37,7 +39,7 @@ const MONTHS = [
   { month: 12, name: 'December', shortName: 'Dec' },
 ];
 
-export default function Anniversaries({ user }) {
+export default function Anniversaries({ user, t }) {
   const toast = useToast();
   const { openImage } = useImagePreview();
   const confirm = useConfirm();
@@ -60,6 +62,8 @@ export default function Anniversaries({ user }) {
     canEdit;
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingDevotee, setEditingDevotee] = useState(null);
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) => {
@@ -342,6 +346,15 @@ export default function Anniversaries({ user }) {
     } catch (err) {
       toast.error(err.message || 'Failed to update parcel status');
     }
+  };
+
+  const handleSaveDevotee = async (form, id) => {
+    await apiRequest(`/api/devotees/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(form),
+    });
+    toast.success('Devotee profile updated successfully!');
+    await loadAll({ silent: true });
   };
 
   if (loading && allDevotees.length === 0) {
@@ -858,6 +871,18 @@ export default function Anniversaries({ user }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => {
+                        setEditingDevotee(d);
+                        setEditOpen(true);
+                      }}
+                      title="Edit devotee profile"
+                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleParcelToggle(d)}
                       title="Add or toggle Parcel status"
                       className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
@@ -968,6 +993,14 @@ export default function Anniversaries({ user }) {
             toast.error('All selected couples already have an active parcel.');
           }
         }}
+      />
+
+      <DevoteeModal
+        isOpen={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSave={handleSaveDevotee}
+        devotee={editingDevotee}
+        t={t}
       />
     </div>
   );

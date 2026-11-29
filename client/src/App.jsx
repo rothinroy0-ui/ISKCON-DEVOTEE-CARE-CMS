@@ -150,7 +150,7 @@ export default function App() {
               )}
               {activePage === 'anniversaries' &&
                 hasPermission(user, 'anniversaries') && (
-                  <Anniversaries user={user} />
+                  <Anniversaries user={user} t={t} />
                 )}
               {activePage === 'parcels' && hasPermission(user, 'parcels') && (
                 <Parcels user={user} />
