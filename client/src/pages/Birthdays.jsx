@@ -103,7 +103,7 @@ export default function Birthdays({ user, t }) {
     setError('');
     try {
       const dev = await apiRequest('/api/devotees?sort=upcoming_birthday', {
-        cache: true,
+        cache: false,
       });
       setAllDevotees(
         (dev.devotees || []).filter(
@@ -120,6 +120,12 @@ export default function Birthdays({ user, t }) {
 
   useEffect(() => {
     loadAll();
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => loadAll({ silent: true });
+    window.addEventListener('cms:parcel-updated', refresh);
+    return () => window.removeEventListener('cms:parcel-updated', refresh);
   }, []);
 
   useEffect(() => {

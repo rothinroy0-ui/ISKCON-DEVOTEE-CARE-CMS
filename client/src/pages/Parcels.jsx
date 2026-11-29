@@ -624,6 +624,7 @@ export default function Parcels({ user }) {
         return next;
       });
       await loadAll();
+      window.dispatchEvent(new Event('cms:parcel-updated'));
     } catch (err) {
       toast.error(err.message || 'Failed to delete parcel');
     }
@@ -679,6 +680,7 @@ export default function Parcels({ user }) {
       toast.success(`Deleted ${res.deleted} parcel(s).`);
       setSelectedIds(new Set());
       await loadAll();
+      window.dispatchEvent(new Event('cms:parcel-updated'));
     } catch (err) {
       toast.error(err.message || 'Bulk delete failed');
     } finally {

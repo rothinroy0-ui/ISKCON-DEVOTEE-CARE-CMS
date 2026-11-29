@@ -88,7 +88,7 @@ export default function Anniversaries({ user, t }) {
     if (!silent) setLoading(true);
     setError('');
     try {
-      const dev = await apiRequest('/api/devotees', { cache: true });
+      const dev = await apiRequest('/api/devotees', { cache: false });
       const cleanName = (val) =>
         String(val || '')
           .toLowerCase()
@@ -165,6 +165,12 @@ export default function Anniversaries({ user, t }) {
 
   useEffect(() => {
     loadAll();
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => loadAll({ silent: true });
+    window.addEventListener('cms:parcel-updated', refresh);
+    return () => window.removeEventListener('cms:parcel-updated', refresh);
   }, []);
 
   useEffect(() => {
