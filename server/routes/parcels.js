@@ -1004,6 +1004,77 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     }
   );
 
+  router.post(
+    '/bulk-delete',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const ids = Array.isArray(req.body?.ids)
+          ? [...new Set(req.body.ids.map(Number).filter((id) => Number.isInteger(id)))]
+          : [];
+        if (ids.length === 0) {
+          return res.status(400).json({ error: 'Select at least one parcel to delete.' });
+        }
+
+        const currentRes = await db.query(
+          `SELECT id, parcel_code, full_name, workflow_status
+             FROM parcels
+            WHERE id = ANY($1::int[]) AND is_archived = FALSE`,
+          [ids]
+        );
+        const current = currentRes.rows;
+        if (current.length === 0) {
+          return res.status(404).json({ error: 'No active parcels found for the selected rows.' });
+        }
+
+        const activeIds = current.map((row) => row.id);
+        await db.query(
+          `UPDATE parcels
+              SET is_archived = TRUE,
+                  gift_status = 'none',
+                  updated_by = $1,
+                  updated_by_name = $2,
+                  updated_at = NOW()
+            WHERE id = ANY($3::int[])`,
+          [req.user.id, req.user.name || req.user.username, activeIds]
+        );
+
+        for (const row of current) {
+          await recordParcelHistory(db, {
+            parcelId: row.id,
+            action: 'PARCEL_DELETED',
+            fromStatus: row.workflow_status,
+            toStatus: 'Archived',
+            details: `Removed ${row.parcel_code || `#${row.id}`} from active parcels (bulk delete)`,
+            user: req.user,
+          });
+        }
+
+        await logAudit(
+          db,
+          req.user,
+          'PARCEL_BULK_DELETE',
+          'parcels',
+          activeIds[0],
+          `Bulk deleted ${activeIds.length} parcel(s): ${current
+            .slice(0, 10)
+            .map((row) => row.parcel_code || `#${row.id}`)
+            .join(', ')}${activeIds.length > 10 ? '…' : ''}`
+        );
+        invalidateDevoteeCache();
+
+        res.json({
+          ok: true,
+          requested: ids.length,
+          deleted: activeIds.length,
+          skipped: ids.length - activeIds.length,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   router.patch(
     '/:id',
     requirePermission('parcels', 'devotees_edit'),
@@ -1160,6 +1231,8 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           assigned_volunteer_id,
           workflow_status,
           delivery_date,
+          parcel_category,
+          remarks,
         } = req.body || {};
 
         const parcelIds = Array.isArray(ids)
@@ -1197,26 +1270,38 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                 : 'Registered';
           }
           const giftStatus = syncLegacyGiftStatus(nextStatus);
+          const nextCategory =
+            parcel_category && PARCEL_CATEGORIES.includes(parcel_category)
+              ? parcel_category
+              : cur.parcel_category;
+          const nextRemarks =
+            remarks !== undefined && String(remarks).trim()
+              ? String(remarks).trim()
+              : cur.remarks;
 
           await db.query(
             `UPDATE parcels
                 SET delivery_method = $1,
                     workflow_status = $2,
                     gift_status = $3,
-                    assigned_volunteer_id = COALESCE($4, assigned_volunteer_id),
-                    assigned_volunteer_name = COALESCE($5, assigned_volunteer_name),
-                    delivery_date = COALESCE($6, delivery_date),
-                    updated_by = $7,
-                    updated_by_name = $8,
+                    parcel_category = $4,
+                    assigned_volunteer_id = COALESCE($5, assigned_volunteer_id),
+                    assigned_volunteer_name = COALESCE($6, assigned_volunteer_name),
+                    delivery_date = COALESCE($7, delivery_date),
+                    remarks = COALESCE($8, remarks),
+                    updated_by = $9,
+                    updated_by_name = $10,
                     updated_at = NOW()
-              WHERE id = $9`,
+              WHERE id = $11`,
             [
               nextMethod,
               nextStatus,
               giftStatus,
+              nextCategory,
               volId,
               volunteerName,
               delivery_date || null,
+              nextRemarks,
               req.user.id,
               req.user.name || req.user.username,
               id,
@@ -1225,14 +1310,17 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
           await recordParcelHistory(db, {
             parcelId: id,
-            action: 'BULK_ASSIGN',
+            action: 'BULK_EDIT',
             fromStatus: cur.workflow_status,
             toStatus: nextStatus,
             deliveryMethod: nextMethod,
             details: [
+              parcel_category ? `Category: ${nextCategory}` : null,
               delivery_method ? `Method: ${nextMethod}` : null,
               volunteerName ? `Volunteer: ${volunteerName}` : null,
               workflow_status ? `Status: ${nextStatus}` : null,
+              delivery_date ? `Date: ${delivery_date}` : null,
+              remarks ? `Remarks: ${String(remarks).trim()}` : null,
             ]
               .filter(Boolean)
               .join(' · '),
@@ -1241,10 +1329,13 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           updated += 1;
         }
 
+        const hasEditFields = Boolean(
+          parcel_category || remarks || delivery_method || workflow_status || volId || delivery_date
+        );
         await logAudit(
           db,
           req.user,
-          'PARCEL_BULK_ASSIGN',
+          hasEditFields ? 'PARCEL_BULK_EDIT' : 'PARCEL_BULK_ASSIGN',
           'parcels',
           null,
           `Bulk updated ${updated} parcel(s)${volunteerName ? ` · Volunteer: ${volunteerName}` : ''}`

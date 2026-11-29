@@ -38,6 +38,7 @@ import ParcelDetailModal, {
   DELHIVERY_STATUSES,
   SELF_DELIVERY_STATUSES,
 } from '../components/ParcelDetailModal';
+import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
 import {
   TEMPLE,
   haversineKm,
@@ -227,6 +228,7 @@ export default function Parcels({ user }) {
   const [bulkBusy, setBulkBusy] = useState(false);
 
   // Modals
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [detailParcel, setDetailParcel] = useState(null);
   const [waModalParcel, setWaModalParcel] = useState(null);
   const [waTemplateKey, setWaTemplateKey] = useState('dispatched');
@@ -429,6 +431,11 @@ export default function Parcels({ user }) {
   const allSelected =
     filteredParcels.length > 0 &&
     filteredParcels.every((p) => selectedIds.has(p.id));
+
+  const selectedParcels = useMemo(
+    () => parcels.filter((p) => selectedIds.has(p.id)),
+    [parcels, selectedIds]
+  );
 
   const toggleSelectAll = () => {
     setSelectedIds((prev) => {
@@ -641,6 +648,32 @@ export default function Parcels({ user }) {
       await loadAll();
     } catch (err) {
       toast.error(err.message || 'Bulk assignment failed');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    const ok = await confirm({
+      title: 'Delete Selected Parcels?',
+      message: `Remove ${ids.length} selected parcel${ids.length === 1 ? '' : 's'} from active parcels? This archives the records and keeps their history.`,
+      confirmText: 'Yes, Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setBulkBusy(true);
+    try {
+      const res = await apiRequest('/api/parcels/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      toast.success(`Deleted ${res.deleted} parcel(s).`);
+      setSelectedIds(new Set());
+      await loadAll();
+    } catch (err) {
+      toast.error(err.message || 'Bulk delete failed');
     } finally {
       setBulkBusy(false);
     }
@@ -1260,6 +1293,17 @@ export default function Parcels({ user }) {
                   <FileText className="h-3.5 w-3.5" />
                   Export PDF
                 </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={selectedIds.size === 0 || bulkBusy}
+                    onClick={handleBulkDelete}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {bulkBusy ? 'Deleting...' : 'Delete Selected'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1285,6 +1329,14 @@ export default function Parcels({ user }) {
                   <option value="self_delivery">Self Delivery</option>
                   <option value="delhivery">Delhivery Courier</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={() => setBulkEditOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
+                </button>
                 <select
                   value={bulkVolunteer}
                   onChange={(e) => setBulkVolunteer(e.target.value)}
@@ -1770,6 +1822,19 @@ export default function Parcels({ user }) {
           </div>
         </div>
       )}
+
+      <BulkEditParcelsModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        parcels={selectedParcels}
+        volunteers={volunteers}
+        onCompleted={(res) => {
+          toast.success(`Updated ${res.updated} parcel(s).`);
+          setBulkEditOpen(false);
+          setSelectedIds(new Set());
+          loadAll();
+        }}
+      />
 
       <ParcelDetailModal
         parcel={detailParcel}

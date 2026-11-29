@@ -27,12 +27,29 @@ const COMBINED_SQL = `
          dl.longitude      AS geo_lng,
          COALESCE(r.categories, ARRAY[]::text[]) AS removed_categories
     FROM devotee_data d
-    LEFT JOIN devotee_birthday_wishes w
-      ON w.devotee_id = d.id::text AND w.wish_year = $1
-    LEFT JOIN parcels p
-      ON p.devotee_id = d.id AND p.parcel_year = $1
-    LEFT JOIN devotee_locations dl
-      ON dl.devotee_id = d.id AND dl.failed = FALSE
+    LEFT JOIN LATERAL (
+      SELECT w.wish_year, w.channel, w.gift_status, w.wished_at
+        FROM devotee_birthday_wishes w
+       WHERE w.devotee_id = d.id::text AND w.wish_year = $1
+       ORDER BY w.wished_at DESC NULLS LAST
+       LIMIT 1
+    ) w ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT p.gift_status
+        FROM parcels p
+       WHERE p.devotee_id = d.id
+         AND p.parcel_year = $1
+         AND COALESCE(p.is_archived, FALSE) = FALSE
+         AND p.gift_status <> 'none'
+       ORDER BY p.updated_at DESC, p.id DESC
+       LIMIT 1
+    ) p ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT dl.latitude, dl.longitude
+        FROM devotee_locations dl
+       WHERE dl.devotee_id = d.id AND dl.failed = FALSE
+       LIMIT 1
+    ) dl ON TRUE
     LEFT JOIN LATERAL (
       SELECT array_agg(rr.category) AS categories
         FROM devotee_removals rr
