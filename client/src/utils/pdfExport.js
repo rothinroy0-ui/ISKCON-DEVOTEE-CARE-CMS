@@ -157,3 +157,153 @@ export async function exportCelebrationPdf({
 
   doc.save(filename);
 }
+
+// The PDF shows one of five broad stages instead of every raw workflow status.
+function parcelStatusGroup(status) {
+  const raw = String(status || '').trim().toLowerCase();
+  if (raw === 'delivered') return 'Delivered';
+  if (['returned', 'failed', 'rescheduled'].includes(raw)) return 'Return';
+  if (raw === 'in transit') return 'In Transit';
+  if (['handed over', 'volunteer assigned', 'out for delivery', 'dispatched'].includes(raw)) {
+    return 'Dispatched';
+  }
+  return 'Ready to Dispatch';
+}
+
+// Parcel report uses its own landscape layout so all tracking columns fit on one page.
+export async function exportParcelsPdf(parcels, { subtitle = '', filename } = {}) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 28;
+  const maroon = [153, 27, 27];
+  const today = new Date().toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const rows = Array.isArray(parcels) ? parcels : [];
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...maroon);
+  doc.text('ISKCON Durgapur — Parcel Management Report', margin, 36);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...SLATE_500);
+  doc.text(subtitle || `${rows.length} parcel(s)`, margin, 51);
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(...SLATE_900);
+  doc.text(`Generated: ${today}`, pageWidth - margin, 34, { align: 'right' });
+  doc.text(`Records: ${rows.length}`, pageWidth - margin, 48, { align: 'right' });
+
+  doc.setDrawColor(...maroon);
+  doc.setLineWidth(1.2);
+  doc.line(margin, 60, pageWidth - margin, 60);
+
+  const cell = (value) => String(value ?? '').replace(/\r?\n/g, ' ').trim();
+
+  autoTable(doc, {
+    startY: 70,
+    head: [
+      [
+        'NO',
+        'DEVOTEE',
+        'PHONE',
+        'CITY',
+        'CATEGORY',
+        'METHOD',
+        'STATUS',
+        'AWB',
+        'VOLUNTEER',
+        'TRIP',
+      ],
+    ],
+    body: rows.map((p, idx) => [
+      String(idx + 1),
+      cell(p.full_name),
+      cell(p.contact_no || p.whatsapp_no),
+      cell(p.town_city),
+      cell(p.parcel_category),
+      cell(
+        p.delivery_method === 'delhivery'
+          ? 'Delhivery'
+          : p.delivery_method === 'self_delivery'
+          ? 'Self Delivery'
+          : p.delivery_method
+      ),
+      parcelStatusGroup(p.workflow_status),
+      cell(p.awb_number),
+      cell(p.assigned_volunteer_name),
+      cell(p.trip_code),
+    ]),
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 7.5,
+      cellPadding: { top: 4, right: 5, bottom: 4, left: 5 },
+      textColor: SLATE_900,
+      lineColor: [203, 213, 225],
+      lineWidth: 0.5,
+      valign: 'middle',
+      overflow: 'linebreak',
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: SLATE_900,
+      fontStyle: 'bold',
+      fontSize: 7.5,
+      halign: 'center',
+      lineColor: [203, 213, 225],
+      lineWidth: 0.5,
+    },
+    alternateRowStyles: { fillColor: SLATE_50 },
+    tableWidth: 618,
+    columnStyles: {
+      0: { cellWidth: 22, halign: 'center' },
+      1: { cellWidth: 94 },
+      2: { cellWidth: 58, halign: 'center' },
+      3: { cellWidth: 50 },
+      4: { cellWidth: 70 },
+      5: { cellWidth: 56 },
+      6: { cellWidth: 84 },
+      7: { cellWidth: 76 },
+      8: { cellWidth: 62 },
+      9: { cellWidth: 46 },
+    },
+    margin: { left: margin, right: margin, bottom: 36 },
+    didDrawPage: () => {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...SLATE_500);
+      doc.text(
+        'ISKCON Radhapur Devotee Care · Parcel Report',
+        margin,
+        pageHeight - 16
+      );
+    },
+  });
+
+  const pageCount = doc.internal.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE_500);
+    doc.text(`${page}/${pageCount}`, pageWidth - margin, pageHeight - 16, {
+      align: 'right',
+    });
+  }
+
+  doc.save(
+    filename ||
+      `ISKCON_Parcels_${new Date().toISOString().slice(0, 10)}.pdf`
+  );
+}

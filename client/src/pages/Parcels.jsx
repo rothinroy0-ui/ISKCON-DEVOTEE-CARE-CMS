@@ -27,12 +27,13 @@ import {
   X,
   Send,
   PhoneCall,
+  CalendarDays,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import { hasPermission } from '../utils/permissions';
-import { exportCelebrationPdf } from '../utils/pdfExport';
+import { exportParcelsPdf } from '../utils/pdfExport';
 import ParcelDetailModal, {
   DELHIVERY_STATUSES,
   SELF_DELIVERY_STATUSES,
@@ -148,22 +149,47 @@ function getParcelDigits(p) {
   return raw.length === 10 ? `91${raw}` : raw.startsWith('0') ? `91${raw.slice(1)}` : raw;
 }
 
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function toLocalDateKey(value) {
+  if (!value) return '';
+  const raw = String(value);
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (!match) return '';
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return match[1];
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function getParcelRelevantDate(p) {
+  return p.delivery_date || p.dispatch_date || p.created_at || p.updated_at;
+}
+
 export default function Parcels({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
 
-  const [activeTab, setActiveTab] = useState('all'); // dashboard | all | delhivery | self_delivery | route_map
+  const [activeTab, setActiveTab] = useState('all'); // dashboard | all | delivered | delhivery | self_delivery | route_map
   const [parcels, setParcels] = useState([]);
   const [dashboard, setDashboard] = useState(null);
+  const [monthlyData, setMonthlyData] = useState(null);
+  const [monthlyYear, setMonthlyYear] = useState(new Date().getFullYear());
   const [volunteers, setVolunteers] = useState([]);
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filters
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [monthFilter, setMonthFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [volunteerFilter, setVolunteerFilter] = useState('all');
+  const [methodFilter, setMethodFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('');
+  const [dateDraft, setDateDraft] = useState('');
+  const [dateOpen, setDateOpen] = useState(false);
 
   // Selection & Bulk Assignment
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -197,14 +223,15 @@ export default function Parcels({ user }) {
   const canEdit =
     hasPermission(user, 'parcels') || hasPermission(user, 'devotees_edit');
 
-  const loadAll = async () => {
+  const loadAll = async (year = monthlyYear) => {
     setLoading(true);
     try {
-      const [parcelsOut, dashOut, volOut, tripsOut] = await Promise.allSettled([
+      const [parcelsOut, dashOut, volOut, tripsOut, monthlyOut] = await Promise.allSettled([
         apiRequest('/api/parcels', { cache: false }),
         apiRequest('/api/parcels/dashboard', { cache: false }),
         apiRequest('/api/parcels/volunteers', { cache: true }),
         apiRequest('/api/parcels/trips', { cache: false }),
+        apiRequest(`/api/analytics/monthly-parcels?year=${year}`, { cache: false }),
       ]);
 
       let loadedParcels =
@@ -255,10 +282,17 @@ export default function Parcels({ user }) {
       if (dashOut.status === 'fulfilled') setDashboard(dashOut.value);
       if (volOut.status === 'fulfilled') setVolunteers(volOut.value?.volunteers || []);
       if (tripsOut.status === 'fulfilled') setTrips(tripsOut.value?.trips || []);
+      if (monthlyOut.status === 'fulfilled') setMonthlyData(monthlyOut.value);
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    apiRequest(`/api/analytics/monthly-parcels?year=${monthlyYear}`, { cache: false })
+      .then((res) => setMonthlyData(res))
+      .catch(() => {});
+  }, [monthlyYear]);
 
   useEffect(() => {
     loadAll();
@@ -328,16 +362,23 @@ export default function Parcels({ user }) {
     } else if (activeTab === 'self_delivery') {
       list = list.filter((p) => p.delivery_method === 'self_delivery');
     }
-    if (categoryFilter !== 'all') {
-      list = list.filter((p) => p.parcel_category === categoryFilter);
+    if (monthFilter !== 'all') {
+      const targetMonth = Number(monthFilter);
+      list = list.filter((p) => {
+        const rawDate = p.delivery_date || p.dispatch_date || p.updated_at || p.created_at;
+        if (!rawDate) return false;
+        const d = new Date(rawDate);
+        return !Number.isNaN(d.getTime()) && d.getMonth() + 1 === targetMonth;
+      });
+    }
+    if (dateFilter) {
+      list = list.filter((p) => toLocalDateKey(getParcelRelevantDate(p)) === dateFilter);
     }
     if (statusFilter !== 'all') {
       list = list.filter((p) => p.workflow_status === statusFilter);
     }
-    if (volunteerFilter !== 'all') {
-      list = list.filter(
-        (p) => String(p.assigned_volunteer_id || '') === String(volunteerFilter)
-      );
+    if (methodFilter !== 'all') {
+      list = list.filter((p) => p.delivery_method === methodFilter);
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -355,7 +396,7 @@ export default function Parcels({ user }) {
       );
     }
     return list;
-  }, [parcels, activeTab, categoryFilter, statusFilter, volunteerFilter, search]);
+  }, [parcels, activeTab, monthFilter, statusFilter, methodFilter, search, dateFilter]);
 
   const allSelected =
     filteredParcels.length > 0 &&
@@ -482,6 +523,23 @@ export default function Parcels({ user }) {
     }
   };
 
+  const handleQuickDateChange = async (parcel, dateStr) => {
+    try {
+      const payload =
+        parcel.delivery_method === 'delhivery'
+          ? { dispatch_date: dateStr || null }
+          : { delivery_date: dateStr || null };
+      await apiRequest(`/api/parcels/${parcel.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      toast.success(`Date updated for ${parcel.full_name}`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err.message || 'Failed to update date');
+    }
+  };
+
   const handleToggleDelivered = async (parcel) => {
     const isAlreadyDelivered = parcel.workflow_status === 'Delivered';
     const nextStatus = isAlreadyDelivered
@@ -560,6 +618,29 @@ export default function Parcels({ user }) {
     }
   };
 
+  const applyDateFilter = () => {
+    if (!dateDraft) {
+      toast.error('Choose a date first.');
+      return;
+    }
+    setDateFilter(dateDraft);
+    setMonthFilter('all');
+    setDateOpen(false);
+    toast.success(`Showing parcels dated ${dateDraft}.`);
+  };
+
+  const todayKey = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
+
+  const clearDateFilter = () => {
+    setDateFilter('');
+    setDateDraft('');
+    setDateOpen(false);
+  };
+
   const handleExportCsv = () => {
     if (filteredParcels.length === 0) return;
     const headers = [
@@ -611,19 +692,13 @@ export default function Parcels({ user }) {
   const handleExportPdf = async () => {
     if (filteredParcels.length === 0) return;
     try {
-      await exportCelebrationPdf(
-        filteredParcels.map((p) => ({
-          ...p,
-          devotee_id: p.devotee_code || p.parcel_code,
-          dob: p.workflow_status,
-          gift_status: p.delivery_method === 'delhivery' ? 'Delhivery' : 'Self Delivery',
-        })),
-        {
-          title: 'ISKCON Durgapur — Parcel Management Report',
-          subtitle: `${filteredParcels.length} parcel(s) · Tab: ${activeTab}`,
-          filename: `ISKCON_Parcels_${activeTab}.pdf`,
-        }
-      );
+      await exportParcelsPdf(filteredParcels, {
+        subtitle: `${filteredParcels.length} parcel(s) · Tab: ${activeTab}${
+          search ? ` · Search: ${search}` : ''
+        }`,
+        filename: `ISKCON_Parcels_${activeTab}_${new Date().toISOString().slice(0, 10)}.pdf`,
+      });
+      toast.success(`Exported ${filteredParcels.length} parcel(s) to PDF.`);
     } catch (err) {
       toast.error(err.message || 'Failed to export PDF');
     }
@@ -905,6 +980,104 @@ export default function Parcels({ user }) {
               )}
             </div>
           </div>
+
+          {/* Month-wise Parcel Chart */}
+          {(() => {
+            const months = monthlyData?.months || [];
+            const summary = monthlyData?.summary || {};
+            const years = monthlyData?.availableYears?.length
+              ? monthlyData.availableYears
+              : [new Date().getFullYear()];
+            const maxVal = Math.max(1, ...months.map((m) => m.total));
+            const meta = [
+              { key: 'delivered', label: 'Delivered', color: 'bg-emerald-500', light: 'bg-emerald-50', text: 'text-emerald-700' },
+              { key: 'in_transit', label: 'In Transit', color: 'bg-amber-400', light: 'bg-amber-50', text: 'text-amber-700' },
+              { key: 'packed', label: 'Pending / Dispatched', color: 'bg-indigo-400', light: 'bg-indigo-50', text: 'text-indigo-700' },
+            ];
+            return (
+              <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Month-wise Parcel Chart ({monthlyYear})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Monthly breakdown of delivered, in-transit &amp; dispatched parcels
+                    </p>
+                  </div>
+                  <select
+                    value={monthlyYear}
+                    onChange={(e) => setMonthlyYear(Number(e.target.value))}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                  >
+                    {years.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="mb-4 flex flex-wrap gap-2">
+                  {meta.map((s) => (
+                    <div
+                      key={s.key}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${s.light} ${s.text}`}
+                    >
+                      <span className={`h-2 w-2 rounded-full ${s.color}`} />
+                      {s.label}: {summary[s.key] ?? 0}
+                    </div>
+                  ))}
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                    Total: {summary.total ?? 0}
+                  </div>
+                </div>
+
+                {months.length === 0 || (summary.total ?? 0) === 0 ? (
+                  <div className="rounded-xl bg-slate-50 py-10 text-center text-xs text-slate-500">
+                    No monthly parcel data for {monthlyYear}.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto pb-1">
+                    <div className="flex min-w-[520px] items-end gap-1.5" style={{ height: '170px' }}>
+                      {months.map((m) => {
+                        const totalH = maxVal > 0 ? Math.round((m.total / maxVal) * 140) : 0;
+                        const delivH = m.total > 0 ? Math.round((m.delivered / m.total) * totalH) : 0;
+                        const transitH = m.total > 0 ? Math.round((m.in_transit / m.total) * totalH) : 0;
+                        const packedH = totalH - delivH - transitH;
+
+                        return (
+                          <div key={m.month} className="group relative flex flex-1 flex-col items-center">
+                            {m.total > 0 && (
+                              <div className="pointer-events-none absolute bottom-full z-10 mb-2 hidden whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-xl group-hover:block">
+                                <p className="mb-1 font-bold text-slate-800">{m.name}</p>
+                                <p className="text-emerald-700">✓ Delivered: {m.delivered}</p>
+                                <p className="text-amber-600">⟳ In Transit: {m.in_transit}</p>
+                                <p className="text-indigo-600">□ Dispatched: {m.packed}</p>
+                                <p className="mt-1 font-semibold text-slate-700">Total: {m.total}</p>
+                              </div>
+                            )}
+                            <div
+                              className="flex w-full flex-col-reverse items-stretch overflow-hidden rounded-t-md"
+                              style={{ height: `${totalH}px` }}
+                            >
+                              {m.packed > 0 && <div style={{ height: `${packedH}px` }} className="bg-indigo-400" />}
+                              {m.in_transit > 0 && <div style={{ height: `${transitH}px` }} className="bg-amber-400" />}
+                              {m.delivered > 0 && <div style={{ height: `${delivH}px` }} className="bg-emerald-500" />}
+                            </div>
+                            <span className="mt-1.5 text-[10px] font-medium text-slate-500">{m.shortName}</span>
+                            {m.total > 0 && (
+                              <span className="text-[9px] font-bold text-slate-600">{m.total}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -916,27 +1089,28 @@ export default function Parcels({ user }) {
         <div className="space-y-4">
           {/* Filters & Reports */}
           <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
               <div className="relative lg:col-span-2">
                 <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search parcel code, name, phone, city, AWB, volunteer..."
+                  placeholder="Search parcel code, name, phone, city, AWB..."
                   className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-xs focus:border-indigo-500 focus:outline-none"
                 />
               </div>
               <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                value={monthFilter}
+                onChange={(e) => setMonthFilter(e.target.value)}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="all">All Categories</option>
-                <option value="Regular Devotee Parcel">Regular Devotee Parcel</option>
-                <option value="Special Mahaprasad Gift Box">
-                  Special Mahaprasad Gift Box
-                </option>
+                <option value="all">All Months</option>
+                {MONTHS.map((mName, idx) => (
+                  <option key={mName} value={String(idx + 1)}>
+                    {mName}
+                  </option>
+                ))}
               </select>
               <select
                 value={statusFilter}
@@ -953,18 +1127,74 @@ export default function Parcels({ user }) {
                 ))}
               </select>
               <select
-                value={volunteerFilter}
-                onChange={(e) => setVolunteerFilter(e.target.value)}
+                value={methodFilter}
+                onChange={(e) => setMethodFilter(e.target.value)}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="all">All Volunteers</option>
-                {volunteers.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
+                <option value="all">All Modes of Delivery</option>
+                <option value="delhivery">Delhivery Courier</option>
+                <option value="self_delivery">Self Delivery (Temple)</option>
               </select>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDateDraft(dateFilter);
+                  setDateOpen((prev) => !prev);
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  dateFilter
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+                title="Search parcels by delivery, dispatch, creation or update date"
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                {dateFilter ? `Date: ${dateFilter}` : 'Date Search'}
+              </button>
             </div>
+
+            {dateOpen && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50/70 px-3 py-2 ring-1 ring-indigo-100">
+                <CalendarDays className="h-4 w-4 shrink-0 text-indigo-500" />
+                <input
+                  type="date"
+                  value={dateDraft}
+                  onChange={(e) => setDateDraft(e.target.value)}
+                  className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={applyDateFilter}
+                  className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                >
+                  Search
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateDraft(todayKey());
+                    setDateFilter(todayKey());
+                    setMonthFilter('all');
+                    setDateOpen(false);
+                  }}
+                  className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={clearDateFilter}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                >
+                  <X className="h-3 w-3" />
+                  Clear
+                </button>
+                <span className="text-[11px] text-indigo-700">
+                  Matches delivery, dispatch, created or updated date. Month filter resets.
+                </span>
+              </div>
+            )}
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
               <div className="flex items-center gap-2">
@@ -1126,20 +1356,27 @@ export default function Parcels({ user }) {
                             <span className="font-semibold text-slate-900">
                               {p.full_name}
                             </span>
-                            {p.workflow_status === 'Delivered' && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-300">
-                                <CheckCircle2 className="h-3 w-3" />
-                                {isDelhivery
-                                  ? 'Delivered by Courier (Delhivery)'
-                                  : 'Delivered by Self Delivery'}
-                                {' · '}
-                                {new Date(p.delivery_date || p.updated_at).toLocaleDateString(undefined, {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })}
-                              </span>
-                            )}
+                            {p.workflow_status === 'Delivered' && (() => {
+                              const rawD = p.delivery_date || p.updated_at;
+                              const dt = rawD ? new Date(rawD) : null;
+                              const dateLabel =
+                                dt && !Number.isNaN(dt.getTime())
+                                  ? ` · ${dt.toLocaleDateString(undefined, {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    })}`
+                                  : '';
+                              return (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-300">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  {isDelhivery
+                                    ? 'Delivered by Courier (Delhivery)'
+                                    : 'Delivered by Self Delivery'}
+                                  {dateLabel}
+                                </span>
+                              );
+                            })()}
                           </div>
 
                           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
@@ -1176,6 +1413,19 @@ export default function Parcels({ user }) {
                             <option value="self_delivery">Self Delivery</option>
                             <option value="delhivery">Delhivery Courier</option>
                           </select>
+                        )}
+                        {canEdit && !isDelhivery && (
+                          <input
+                            type="date"
+                            value={
+                              p.delivery_date
+                                ? String(p.delivery_date).slice(0, 10)
+                                : ''
+                            }
+                            onChange={(e) => handleQuickDateChange(p, e.target.value)}
+                            title="Select Self Delivery Date"
+                            className="w-[126px] shrink-0 rounded-xl border border-emerald-200 bg-emerald-50/50 px-2 py-1 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
+                          />
                         )}
                         {canEdit && (
                           <button
