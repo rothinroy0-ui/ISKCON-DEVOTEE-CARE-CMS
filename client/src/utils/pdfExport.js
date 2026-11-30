@@ -51,8 +51,9 @@ function buildSubtitle(subtitle, count) {
 export async function exportDevoteesPdf(devotees, { subtitle = '' } = {}) {
   const date = new Date().toISOString().slice(0, 10);
   await exportCelebrationPdf({
-    subtitle: subtitle || 'Devotee Directory — Name, Birthday, Phone & Address',
+    subtitle: subtitle || 'Devotee Directory — Name, Phone & Address',
     dateColumnLabel: 'BIRTHDAY',
+    includeDate: false,
     filename: `ISKCON_Durgapur_Devotees_${date}.pdf`,
     rows: devotees.map((d) => {
       const initName = (d.initiated_name || d.spiritual_name || '').trim();
@@ -69,6 +70,7 @@ export async function exportDevoteesPdf(devotees, { subtitle = '' } = {}) {
         date: d.dob_iso || d.dob || '',
         phone: d.contact_no || d.phone || '',
         address: fullAddr,
+        verified: Boolean(d.is_verified),
       };
     }),
   });
@@ -92,6 +94,7 @@ export async function exportCelebrationPdf({
   rows,
   filename,
   formatDate = true,
+  includeDate = true,
 }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
@@ -137,17 +140,41 @@ export async function exportCelebrationPdf({
   doc.setLineWidth(1.2);
   doc.line(margin, 60, pageWidth - margin, 60);
 
+  const head = ['S.NO.', 'DEVOTEE NAME'];
+  if (includeDate) head.push(dateColumnLabel);
+  head.push('PHONE', 'ADDRESS', 'CHECK');
+  const checkIndex = head.length - 1;
+  const verifiedFlags = rows.map((r) =>
+    typeof r.verified === 'boolean' ? r.verified : null
+  );
+  const body = rows.map((r, idx) => {
+    const cells = [String(idx + 1), r.name];
+    if (includeDate) {
+      cells.push(formatDate ? formatReadableDate(r.date) : (r.date || ''));
+    }
+    cells.push(r.phone || '', r.address || '', '');
+    return cells;
+  });
+
+  const columnStyles = {
+    0: { cellWidth: 32, halign: 'center' },
+    1: { cellWidth: includeDate ? 130 : 150 },
+  };
+  let colIndex = 2;
+  if (includeDate) {
+    columnStyles[colIndex] = { cellWidth: 80, halign: 'center' };
+    colIndex += 1;
+  }
+  columnStyles[colIndex] = { cellWidth: 68, halign: 'center' };
+  colIndex += 1;
+  columnStyles[colIndex] = { minCellWidth: includeDate ? 100 : 180 };
+  colIndex += 1;
+  columnStyles[colIndex] = { cellWidth: 38, halign: 'center' };
+
   autoTable(doc, {
     startY: 70,
-    head: [['S.NO.', 'DEVOTEE NAME', dateColumnLabel, 'PHONE', 'ADDRESS', 'CHECK']],
-    body: rows.map((r, idx) => [
-      String(idx + 1),
-      r.name,
-      formatDate ? formatReadableDate(r.date) : (r.date || ''),
-      r.phone || '',
-      r.address || '',
-      '',
-    ]),
+    head: [head],
+    body,
     theme: 'grid',
     styles: {
       font: 'helvetica',
@@ -169,25 +196,29 @@ export async function exportCelebrationPdf({
       lineWidth: 0.5,
     },
     alternateRowStyles: { fillColor: [248, 250, 252] },
-    columnStyles: {
-      0: { cellWidth: 32, halign: 'center' },
-      1: { cellWidth: 130 },
-      2: { cellWidth: 80, halign: 'center' },
-      3: { cellWidth: 68, halign: 'center' },
-      5: { cellWidth: 38, halign: 'center' },
-    },
+    columnStyles,
     didDrawCell: (data) => {
-      if (data.section === 'body' && data.column.index === 5) {
-        const size = 9;
-        doc.setDrawColor(...SLATE_500);
-        doc.setLineWidth(0.6);
-        doc.rect(
-          data.cell.x + data.cell.width / 2 - size / 2,
-          data.cell.y + data.cell.height / 2 - size / 2,
-          size,
-          size
-        );
+      if (data.section !== 'body' || data.column.index !== checkIndex) return;
+      const size = 11;
+      const cx = data.cell.x + data.cell.width / 2;
+      const cy = data.cell.y + data.cell.height / 2;
+      doc.setDrawColor(...SLATE_500);
+      doc.setLineWidth(0.6);
+      doc.rect(cx - size / 2, cy - size / 2, size, size);
+
+      const verified = verifiedFlags[data.row.index];
+      if (verified === true) {
+        doc.setDrawColor(22, 163, 74);
+        doc.setLineWidth(1.4);
+        doc.line(cx - 3.5, cy, cx - 1, cy + 3);
+        doc.line(cx - 1, cy + 3, cx + 4, cy - 3.5);
+      } else if (verified === false) {
+        doc.setDrawColor(220, 38, 38);
+        doc.setLineWidth(1.4);
+        doc.line(cx - 3, cy - 3, cx + 3, cy + 3);
+        doc.line(cx + 3, cy - 3, cx - 3, cy + 3);
       }
+      doc.setLineWidth(0.5);
     },
     margin: { left: margin, right: margin, bottom: 36 },
   });
