@@ -223,7 +223,7 @@ export async function exportCelebrationPdf({
     headStyles: {
       fillColor: [241, 245, 249],
       textColor: SLATE_900,
-      fontStyle: 'bold',
+      fontStyle: 'normal',
       fontSize: 8,
       halign: 'center',
       lineColor: [203, 213, 225],
@@ -231,12 +231,6 @@ export async function exportCelebrationPdf({
     },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles,
-    didParseCell: (data) => {
-      if (data.section === 'body' && data.column.index === 1) {
-        data.cell.styles.fontSize = 9.5;
-        data.cell.styles.fontStyle = 'bold';
-      }
-    },
     didDrawCell: (data) => {
       if (data.section !== 'body' || data.column.index !== checkIndex) return;
       const size = 11;
@@ -378,7 +372,7 @@ export async function exportParcelsPdf(
     headStyles: {
       fillColor: [241, 245, 249],
       textColor: SLATE_900,
-      fontStyle: 'bold',
+      fontStyle: 'normal',
       fontSize: 7.5,
       halign: 'center',
       lineColor: [203, 213, 225],
