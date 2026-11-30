@@ -1,14 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Plus,
   Search,
   FileDown,
   Pencil,
   Trash2,
-  Cake,
-  Phone,
-  MapPin,
-  Navigation,
+  ChevronDown,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import DevoteeModal from '../components/DevoteeModal';
@@ -18,12 +14,6 @@ import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportDevoteesPdf } from '../utils/pdfExport';
 import { hasPermission } from '../utils/permissions';
-import {
-  TEMPLE,
-  haversineKm,
-  getDevoteeDistanceKm,
-  buildGoogleMapsDirectionsUrl,
-} from '../utils/geo';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -42,15 +32,22 @@ export default function Devotees({ user, t }) {
   const [month, setMonth] = useState('');
   const [status, setStatus] = useState('all');
   const [verifiedFilter, setVerifiedFilter] = useState('all');
+  const [cityFilter, setCityFilter] = useState('');
+  const [cityOptions, setCityOptions] = useState([]);
+  const [cityOpen, setCityOpen] = useState(false);
+  const [citySearch, setCitySearch] = useState('');
+  const cityRef = useRef(null);
+  const filteredCityOptions = cityOptions.filter((city) =>
+    city.toLowerCase().includes(citySearch.trim().toLowerCase())
+  );
   const sort = 'devotee_id';
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [locationMap, setLocationMap] = useState(() => new Map());
 
   const canEdit = hasPermission(user, 'devotees_edit');
 
   const buildQuery = (limit, offset) => {
-    const params = new URLSearchParams({ search, month, status, verified: verifiedFilter, sort });
+    const params = new URLSearchParams({ search, month, status, verified: verifiedFilter, city: cityFilter, sort });
     if (limit !== undefined) params.set('limit', String(limit));
     if (offset) params.set('offset', String(offset));
     return params.toString();
@@ -81,57 +78,23 @@ export default function Devotees({ user, t }) {
   useEffect(() => {
     const timer = setTimeout(() => loadDevotees({ limit: 60, offset: 0 }), 150);
     return () => clearTimeout(timer);
-  }, [search, month, status, verifiedFilter]);
+  }, [search, month, status, verifiedFilter, cityFilter]);
 
   useEffect(() => {
-    const missingIds = devotees
-      .filter((d) => {
-        if (locationMap.has(d.id)) return false;
-        if (!(d.full_address || d.town_city || d.city)) return false;
-        const dist = getDevoteeDistanceKm(d);
-        if (dist === null) return true;
-        const addrLower = `${d.full_address || ''} ${d.town_city || ''}`.toLowerCase();
-        return (
-          dist === 0 &&
-          !addrLower.includes('iskcon') &&
-          !addrLower.includes('radhapur')
-        );
-      })
-      .slice(0, 25)
-      .map((d) => d.id);
-    if (missingIds.length === 0) return;
-
-    let cancelled = false;
-    apiRequest('/api/devotees/visit-planner/locations', {
-      method: 'POST',
-      body: JSON.stringify({ ids: missingIds }),
-    })
-      .then((res) => {
-        if (cancelled) return;
-        const locs = res?.locations || [];
-        if (locs.length === 0) return;
-        setLocationMap((prev) => {
-          const next = new Map(prev);
-          for (const loc of locs) {
-            const lat = Number(loc.latitude);
-            const lng = Number(loc.longitude);
-            if (Number.isFinite(lat) && Number.isFinite(lng)) {
-              next.set(loc.devotee_id, {
-                latitude: lat,
-                longitude: lng,
-                distance_km: Number(haversineKm(TEMPLE, { lat, lng }).toFixed(1)),
-              });
-            }
-          }
-          return next;
-        });
-      })
+    apiRequest('/api/devotees/cities', { cache: true })
+      .then((res) => setCityOptions(res.cities || []))
       .catch(() => {});
+  }, []);
 
-    return () => {
-      cancelled = true;
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (cityRef.current && !cityRef.current.contains(e.target)) {
+        setCityOpen(false);
+      }
     };
-  }, [devotees]);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const handleSave = async (form, id) => {
     if (id) {
@@ -177,6 +140,7 @@ export default function Devotees({ user, t }) {
       if (search.trim()) filters.push(`Search: "${search.trim()}"`);
       if (month) filters.push(`Month: ${MONTHS[Number(month) - 1]}`);
       if (status !== 'all') filters.push(`Status: ${status}`);
+      if (cityFilter) filters.push(`City: ${cityFilter}`);
       if (verifiedFilter !== 'all')
         filters.push(
           `Verification: ${verifiedFilter === 'verified' ? 'Verified' : 'Unverified'}`
@@ -205,6 +169,61 @@ export default function Devotees({ user, t }) {
               onChange={(e) => setSearch(e.target.value)}
               className="w-full rounded-xl border border-slate-300 py-2 pr-4 pl-10 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
             />
+          </div>
+
+          <div className="relative" ref={cityRef}>
+            <button
+              type="button"
+              onClick={() => setCityOpen((v) => !v)}
+              className="inline-flex min-w-[150px] items-center justify-between gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:border-slate-400 focus:border-indigo-500 focus:outline-none"
+            >
+              <span className="truncate">{cityFilter || 'All Cities'}</span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            </button>
+            {cityOpen && (
+              <div className="absolute left-0 z-30 mt-1 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+                <div className="relative border-b border-slate-100 p-2">
+                  <Search className="absolute top-4 left-5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={citySearch}
+                    onChange={(e) => setCitySearch(e.target.value)}
+                    placeholder="Search city..."
+                    className="w-full rounded-lg border border-slate-200 py-1.5 pr-2 pl-8 text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div className="max-h-52 overflow-y-auto py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCityFilter('');
+                      setCitySearch('');
+                      setCityOpen(false);
+                    }}
+                    className={`block w-full px-3 py-2 text-left text-xs font-semibold ${cityFilter === '' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'}`}
+                  >
+                    All Cities
+                  </button>
+                  {filteredCityOptions.map((city) => (
+                    <button
+                      key={city}
+                      type="button"
+                      onClick={() => {
+                        setCityFilter(city);
+                        setCitySearch('');
+                        setCityOpen(false);
+                      }}
+                      className={`block w-full px-3 py-2 text-left text-xs ${cityFilter === city ? 'bg-indigo-50 font-semibold text-indigo-700' : 'text-slate-600 hover:bg-slate-50'}`}
+                    >
+                      {city}
+                    </button>
+                  ))}
+                  {filteredCityOptions.length === 0 && (
+                    <p className="px-3 py-3 text-center text-[11px] text-slate-400">No city found</p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <select
@@ -251,19 +270,6 @@ export default function Devotees({ user, t }) {
             <FileDown className="h-4 w-4" />
             {t.exportPdf}
           </button>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" />
-              {t.registerDevotee}
-            </button>
-          )}
         </div>
       </div>
 
@@ -276,8 +282,9 @@ export default function Devotees({ user, t }) {
                 <th className="px-4 py-3.5">SL NO</th>
                 <th className="px-5 py-3.5">{t.devoteeId}</th>
                 <th className="px-5 py-3.5">{t.fullName}</th>
-                <th className="px-5 py-3.5">{t.phone}</th>
-                <th className="px-5 py-3.5">{t.dob}</th>
+                <th className="px-5 py-3.5">Phone Number</th>
+                <th className="px-5 py-3.5">Address</th>
+                <th className="px-5 py-3.5">City</th>
                 <th className="px-5 py-3.5">{t.status}</th>
                 {canEdit && <th className="px-5 py-3.5 text-right">Actions</th>}
               </tr>
@@ -290,7 +297,8 @@ export default function Devotees({ user, t }) {
                     <td className="px-5 py-4"><div className="h-4 w-24 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-40 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-28 rounded bg-slate-100" /></td>
-                    <td className="px-5 py-4"><div className="h-4 w-24 rounded bg-slate-100" /></td>
+                    <td className="px-5 py-4"><div className="h-4 w-32 rounded bg-slate-100" /></td>
+                    <td className="px-5 py-4"><div className="h-4 w-20 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-16 rounded bg-slate-100" /></td>
                     {canEdit && (
                       <td className="px-5 py-4"><div className="ml-auto h-4 w-16 rounded bg-slate-100" /></td>
@@ -299,7 +307,7 @@ export default function Devotees({ user, t }) {
                 ))
               ) : devotees.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-5 py-10 text-center text-slate-500">
                     {t.noData}
                   </td>
                 </tr>
@@ -350,65 +358,20 @@ export default function Devotees({ user, t }) {
                       </div>
                     </td>
 
-                    <td className="px-5 py-4 text-slate-600">
-                      <div className="inline-flex items-center gap-1.5">
-                        <Phone className="h-3.5 w-3.5 text-slate-400" />
-                        {d.contact_no || d.phone}
-                      </div>
-                      {(d.town_city || d.city || d.blood_group) && (
-                        <div className="text-xs text-slate-400">
-                          {[d.town_city || d.city, d.blood_group].filter(Boolean).join(' • ')}
-                        </div>
-                      )}
-                      {(() => {
-                        const geo = locationMap.get(d.id);
-                        const distKm = geo?.distance_km ?? getDevoteeDistanceKm(d);
-                        const navUrl = buildGoogleMapsDirectionsUrl(
-                          geo ? { ...d, latitude: geo.latitude, longitude: geo.longitude } : d
-                        );
-                        if (distKm === null) return null;
-                        return (
-                          <div className="mt-1 flex items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
-                              <MapPin className="h-3 w-3" />
-                              {distKm} km from Durgapur
-                            </span>
-                            {navUrl && (
-                              <a
-                                href={navUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Navigate from ISKCON Durgapur"
-                                className="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80 hover:bg-indigo-100"
-                              >
-                                <Navigation className="h-2.5 w-2.5" />
-                                Map
-                              </a>
-                            )}
-                          </div>
-                        );
-                      })()}
+                    <td className="px-5 py-4 text-slate-700">
+                      {d.contact_no || d.phone || '—'}
                     </td>
 
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-1.5 font-medium text-slate-800">
-                        <Cake className="h-3.5 w-3.5 text-rose-500" />
-                        {d.dob}
-                        {d.age !== null && (
-                          <span className="text-xs text-slate-500">({d.age} yrs)</span>
-                        )}
-                      </div>
-                      {d.is_birthday_today ? (
-                        <span className="mt-1 inline-block rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
-                          {t.birthdayTodayBadge}
-                        </span>
-                      ) : (
-                        d.days_until_birthday !== null && (
-                          <span className="text-xs text-slate-500">
-                            {t.inDays.replace('{n}', d.days_until_birthday)}
-                          </span>
-                        )
-                      )}
+                    <td className="max-w-[260px] px-5 py-4 text-slate-600">
+                      <span className="block break-words text-xs leading-relaxed">
+                        {d.full_address || d.address || '—'}
+                      </span>
+                    </td>
+
+                    <td className="px-5 py-4 text-slate-600">
+                      <span className="text-xs font-medium">
+                        {d.town_city || d.city || '—'}
+                      </span>
                     </td>
 
                     <td className="px-5 py-4">

@@ -191,6 +191,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         month = '',
         status = 'all',
         verified = 'all',
+        city = '',
         sort = 'upcoming_birthday',
       } = req.query;
       const refDate = getLocalToday();
@@ -242,6 +243,13 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         list = list.filter((d) => (d.status || 'active') === status);
       }
 
+      if (city) {
+        const wanted = String(city).trim().toLowerCase();
+        list = list.filter((d) =>
+          String(d.town_city || d.city || '').trim().toLowerCase() === wanted
+        );
+      }
+
       if (verified === 'verified' || verified === 'true') {
         list = list.filter((d) => Boolean(d.is_verified));
       } else if (verified === 'unverified' || verified === 'false') {
@@ -277,6 +285,20 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
       }
 
       res.json({ devotees: list, total });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/cities', async (_req, res, next) => {
+    try {
+      const result = await db.query(`
+        SELECT DISTINCT TRIM(town_city) AS city
+          FROM devotee_data
+         WHERE deleted_at IS NULL AND town_city IS NOT NULL AND TRIM(town_city) <> ''
+         ORDER BY city ASC
+      `);
+      res.json({ cities: result.rows.map((r) => r.city) });
     } catch (err) {
       next(err);
     }
