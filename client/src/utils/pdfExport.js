@@ -51,11 +51,11 @@ function addPdfWatermark(doc, logoDataUrl) {
   if (!logoDataUrl) return;
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const size = Math.min(pageWidth, pageHeight) * 0.22;
+  const size = Math.min(pageWidth, pageHeight) * 0.42;
   const x = (pageWidth - size) / 2;
-  const y = pageHeight - 100 - size;
+  const y = (pageHeight - size) / 2;
   try {
-    doc.setGState(new doc.GState({ opacity: 0.3 }));
+    doc.setGState(new doc.GState({ opacity: 0.2 }));
     doc.addImage(logoDataUrl, 'PNG', x, y, size, size);
     doc.setGState(new doc.GState({ opacity: 1 }));
   } catch {
