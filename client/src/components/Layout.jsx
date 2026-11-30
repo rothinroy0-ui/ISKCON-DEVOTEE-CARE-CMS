@@ -358,11 +358,6 @@ export default function Layout({
               onClick={() => onNavigate('dashboard')}
               className="flex min-w-0 items-center gap-3 text-left"
             >
-              <img
-                src="/logo.png"
-                alt="ISKCON Durgapur"
-                className="h-10 w-10 shrink-0 rounded-xl bg-white object-contain p-1 ring-1 ring-slate-200"
-              />
               <div className="min-w-0">
                 <h1 className="truncate text-sm font-bold text-slate-900 sm:text-base">
                   {t.appName}
@@ -616,12 +611,6 @@ export default function Layout({
 
       {/* Main Content */}
       <main className="relative p-4 sm:p-8">
-        <img
-          src="/watermark.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none fixed top-1/2 left-1/2 z-0 w-72 -translate-x-1/2 -translate-y-1/2 select-none opacity-30 sm:w-96"
-        />
         <div className="relative z-10 [&_.bg-white]:bg-white/85">
           {/* Breadcrumb Navigation */}
           <nav

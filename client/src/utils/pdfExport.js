@@ -6,6 +6,38 @@ const SLATE_50 = [248, 250, 252];
 
 const PAGE_MARGIN = 40;
 
+let logoDataUrlCache = null;
+
+async function getLogoDataUrl() {
+  if (logoDataUrlCache) return logoDataUrlCache;
+  const res = await fetch('/logo.png');
+  if (!res.ok) throw new Error('Logo not found');
+  const blob = await res.blob();
+  logoDataUrlCache = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read logo'));
+    reader.readAsDataURL(blob);
+  });
+  return logoDataUrlCache;
+}
+
+function addPdfWatermark(doc, logoDataUrl) {
+  if (!logoDataUrl) return;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const size = Math.min(pageWidth, pageHeight) * 0.68;
+  const x = (pageWidth - size) / 2;
+  const y = (pageHeight - size) / 2;
+  try {
+    doc.setGState(new doc.GState({ opacity: 0.3 }));
+    doc.addImage(logoDataUrl, 'PNG', x, y, size, size);
+    doc.setGState(new doc.GState({ opacity: 1 }));
+  } catch {
+    // Older jsPDF builds may not support GState; skip rather than break export.
+  }
+}
+
 function formatStatus(status) {
   if (!status) return '';
   return status.charAt(0).toUpperCase() + status.slice(1);
@@ -65,6 +97,7 @@ export async function exportCelebrationPdf({
     import('jspdf'),
     import('jspdf-autotable'),
   ]);
+  const watermarkLogo = await getLogoDataUrl().catch(() => null);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -162,6 +195,7 @@ export async function exportCelebrationPdf({
   const pageCount = doc.internal.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
+    addPdfWatermark(doc, watermarkLogo);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...SLATE_500);
@@ -194,6 +228,7 @@ export async function exportParcelsPdf(
     import('jspdf'),
     import('jspdf-autotable'),
   ]);
+  const watermarkLogo = await getLogoDataUrl().catch(() => null);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -301,6 +336,7 @@ export async function exportParcelsPdf(
   const pageCount = doc.internal.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
+    addPdfWatermark(doc, watermarkLogo);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...SLATE_500);

@@ -65,19 +65,8 @@ export default function Login({ onLogin, t }) {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-4">
-      <img
-        src="/watermark.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none fixed top-1/2 left-1/2 z-0 w-72 -translate-x-1/2 -translate-y-1/2 select-none opacity-30 sm:w-96"
-      />
       <div className="relative z-10 w-full max-w-md rounded-3xl bg-white/85 p-8 shadow-xl ring-1 ring-slate-200/80">
         <div className="mb-6 text-center">
-          <img
-            src="/logo.png"
-            alt="ISKCON Durgapur"
-            className="mx-auto mb-3 h-20 w-20 rounded-2xl bg-white object-contain p-2 shadow-sm ring-1 ring-slate-200"
-          />
           <h1 className="text-2xl font-bold text-slate-900">{t.loginTitle}</h1>
           <p className="mt-1 text-sm text-slate-500">
             {forgotMode ? 'Reset Your Account Password' : t.loginSub}
