@@ -198,7 +198,7 @@ export async function exportCelebrationPdf({
   colIndex += 1;
   columnStyles[colIndex] = { minCellWidth: includeDate ? 100 : 180 };
   colIndex += 1;
-  columnStyles[colIndex] = { cellWidth: 38, halign: 'center' };
+  columnStyles[colIndex] = { halign: 'center' };
 
   autoTable(doc, {
     startY: 70,
