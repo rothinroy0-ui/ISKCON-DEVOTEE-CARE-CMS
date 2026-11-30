@@ -51,7 +51,7 @@ const CONFIG = {
   },
   parcels: {
     from: 'parcels p',
-    columns: 'p.id, p.parcel_code, p.full_name, p.devotee_code, p.workflow_status, p.delivery_method, p.parcel_category, p.awb_number, p.delivery_date, p.updated_at',
+    columns: 'p.id, p.parcel_code, p.full_name, p.devotee_code, p.contact_no, p.full_address, p.town_city, p.workflow_status, p.delivery_method, p.parcel_category, p.awb_number, p.delivery_date, p.updated_at',
     order: 'p.id DESC',
     base: 'p.is_archived = FALSE',
     search: ['p.parcel_code', 'p.full_name', 'p.devotee_code', 'p.awb_number', 'p.town_city'],

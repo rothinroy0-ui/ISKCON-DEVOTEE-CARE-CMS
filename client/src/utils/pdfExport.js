@@ -240,13 +240,11 @@ export async function exportParcelsPdf(
     startY: tableStartY,
     head: [[
       'NO',
-      'DEVOTEE',
-      'PHONE',
+      'DEVOTEE NAME',
+      'MOBILE NUMBER',
       'CITY',
       'ADDRESS',
       'CATEGORY',
-      'METHOD',
-      'STATUS',
     ]],
     body: rows.map((p, idx) => [
       String(idx + 1),
@@ -255,14 +253,6 @@ export async function exportParcelsPdf(
       cell(p.town_city),
       cell([p.full_address, p.town_city].filter(Boolean).join(', ')),
       cell(p.parcel_category),
-      cell(
-        p.delivery_method === 'delhivery'
-          ? 'Delhivery'
-          : p.delivery_method === 'self_delivery'
-          ? 'Self Delivery'
-          : p.delivery_method
-      ),
-      parcelStatusGroup(p.workflow_status),
     ]),
     theme: 'grid',
     styles: {
@@ -290,11 +280,10 @@ export async function exportParcelsPdf(
     tableWidth: 'auto',
     columnStyles: {
       0: { halign: 'center' },
-      1: { minCellWidth: 80 },
-      2: { halign: 'center' },
-      4: { minCellWidth: 110 },
-      5: { minCellWidth: 80 },
-      7: { minCellWidth: 85 },
+      1: { minCellWidth: 95 },
+      2: { halign: 'center', minCellWidth: 85 },
+      4: { minCellWidth: 120 },
+      5: { minCellWidth: 85 },
     },
     margin: { left: margin, right: margin, bottom: 36 },
     didDrawPage: () => {

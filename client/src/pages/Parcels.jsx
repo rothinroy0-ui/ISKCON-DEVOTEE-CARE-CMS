@@ -980,14 +980,11 @@ export default function Parcels({ user }) {
                     address: [p.full_address, p.town_city].filter(Boolean).join(', '),
                   }))}
                   headers={[
-                    { key: 'parcel_code', label: 'Parcel Code' },
+                    { key: 'devotee_code', label: 'Devotee ID' },
                     { key: 'full_name', label: 'Name' },
+                    { key: 'contact_no', label: 'Mobile Number' },
                     { key: 'address', label: 'Address' },
-                    { key: 'workflow_status', label: 'Status' },
-                    { key: 'delivery_method', label: 'Method' },
                     { key: 'parcel_category', label: 'Category' },
-                    { key: 'awb_number', label: 'AWB' },
-                    { key: 'delivery_date', label: 'Delivery Date' },
                   ]}
                   title="Parcel Report"
                   filename="ISKCON_parcels"

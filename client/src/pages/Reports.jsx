@@ -88,7 +88,14 @@ export default function Reports({ user }) {
   const exportData = async (format) => {
     try {
       const r = await apiRequest(`/api/reports/${type}?${buildParams(true)}&limit=500`, { cache: false });
-      const columns = COLUMNS[type] || [];
+      const columns = type === 'parcels' && format === 'pdf'
+        ? [
+            { key: 'full_name', label: 'Devotee Name' },
+            { key: 'contact_no', label: 'Mobile Number' },
+            { key: 'full_address', label: 'Address' },
+            { key: 'parcel_category', label: 'Category' },
+          ]
+        : (COLUMNS[type] || []);
       await exportReport({
         format,
         title: REPORT_TYPES.find((x) => x.id === type)?.label || 'Report',
