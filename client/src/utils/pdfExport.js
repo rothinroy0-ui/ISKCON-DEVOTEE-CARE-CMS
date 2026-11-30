@@ -177,7 +177,11 @@ export async function exportCelebrationPdf({
     typeof r.verified === 'boolean' ? r.verified : null
   );
   const body = rows.map((r, idx) => {
-    const nameRaw = String(r.name || '');
+    let nameRaw = String(r.name || '');
+    const dupMatch = nameRaw.match(/^(.*?)\s*\(([^)]+)\)\s*\(([^)]+)\)\s*$/);
+    if (dupMatch && dupMatch[2].trim() === dupMatch[3].trim()) {
+      nameRaw = `${dupMatch[1]} (${dupMatch[2]})`;
+    }
     const nameMatch = nameRaw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
     const nameText = nameMatch
       ? `${nameMatch[1]}\n(${nameMatch[2]})`
