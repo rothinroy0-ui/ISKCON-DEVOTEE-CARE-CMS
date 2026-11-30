@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { History, Search, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
-import QuickExport from '../components/QuickExport';
 
 function formatDateTime(value) {
   if (!value) return '—';
@@ -118,20 +117,6 @@ export default function RecentActivity() {
               </p>
             </div>
           </div>
-          <QuickExport
-            rows={filtered}
-            headers={[
-              { key: 'created_at', label: 'Date' },
-              { key: 'user_name', label: 'Staff' },
-              { key: 'action', label: 'Action' },
-              { key: 'entity_type', label: 'Entity' },
-              { key: 'details', label: 'Details' },
-            ]}
-            title="Staff Activity Report"
-            filename="ISKCON_activity"
-            filters={{ search, action: actionFilter }}
-            compact={false}
-          />
         </div>
 
         {loading ? (

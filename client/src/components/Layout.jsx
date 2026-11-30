@@ -30,7 +30,6 @@ import {
   ChevronRight,
   Home,
   Clock,
-  Wallet,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission } from '../utils/permissions';
@@ -212,8 +211,6 @@ export default function Layout({
 
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
-    { id: 'fund-management', label: t.navFundManagement || 'Fund Management', icon: Wallet, perm: 'finance' },
-    { id: 'reports', label: t.navReports || 'Reports & Analytics', icon: BarChart3, perm: 'reports' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
   ].filter((item) => hasPermission(user, item.perm));
 
@@ -542,8 +539,6 @@ export default function Layout({
             groupRef={dataRef}
           />
 
-          {standalone('fund-management') && renderNavItem(standalone('fund-management'))}
-          {standalone('reports') && renderNavItem(standalone('reports'))}
           {standalone('users') && renderNavItem(standalone('users'))}
         </nav>
 

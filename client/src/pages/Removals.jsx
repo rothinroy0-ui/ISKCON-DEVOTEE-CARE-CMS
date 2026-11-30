@@ -12,7 +12,6 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { hasPermission } from '../utils/permissions';
-import QuickExport from '../components/QuickExport';
 import VerifiedBadge from '../components/VerifiedBadge';
 
 const CATEGORY_META = {
@@ -227,20 +226,6 @@ export default function Removals({ user }) {
               className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
-          <QuickExport
-            rows={filtered}
-            headers={[
-              { key: 'full_name', label: 'Name' },
-              { key: 'devotee_id', label: 'Devotee ID' },
-              { key: 'category', label: 'Category' },
-              { key: 'reason', label: 'Reason' },
-              { key: 'removed_at', label: 'Removed At' },
-              { key: 'removed_by_name', label: 'Removed By' },
-            ]}
-            title="Removal Record Report"
-            filename="ISKCON_removals"
-            filters={{ search }}
-          />
         </div>
 
         {loading ? (

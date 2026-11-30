@@ -40,7 +40,6 @@ import ParcelDetailModal, {
   SELF_DELIVERY_STATUSES,
 } from '../components/ParcelDetailModal';
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
-import QuickExport from '../components/QuickExport';
 import VerifiedBadge from '../components/VerifiedBadge';
 import {
   TEMPLE,
@@ -974,22 +973,6 @@ export default function Parcels({ user }) {
                   <FileText className="h-3.5 w-3.5" />
                   Export PDF
                 </button>
-                <QuickExport
-                  rows={filteredParcels.map((p) => ({
-                    ...p,
-                    address: [p.full_address, p.town_city].filter(Boolean).join(', '),
-                  }))}
-                  headers={[
-                    { key: 'devotee_code', label: 'Devotee ID' },
-                    { key: 'full_name', label: 'Name' },
-                    { key: 'contact_no', label: 'Mobile Number' },
-                    { key: 'address', label: 'Address' },
-                    { key: 'parcel_category', label: 'Category' },
-                  ]}
-                  title="Parcel Report"
-                  filename="ISKCON_parcels"
-                  filters={{ search, month: monthFilter, status: statusFilter, method: methodFilter, verified: verifiedFilter }}
-                />
                 {canEdit && (
                   <button
                     type="button"

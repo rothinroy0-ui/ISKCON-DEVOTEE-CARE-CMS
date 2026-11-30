@@ -23,14 +23,6 @@ export const PERMISSION_OPTIONS = [
   { key: 'recent_activity', group: 'Data Management', label: 'Recent Activity Log', desc: 'View portal audit & activity history' },
   { key: 'marquee', group: 'Data Management', label: 'Marquee Settings', desc: 'Configure scrolling announcement banner' },
 
-  // Finance & Inventory
-  { key: 'finance', group: 'Finance', label: 'Fund Management', desc: 'View finance dashboard, funds, expenses & accounts' },
-  { key: 'finance_approve', group: 'Finance', label: 'Finance Approvals', desc: 'Approve or reject fund receipts and expenses' },
-  { key: 'finance_close', group: 'Finance', label: 'Monthly Closing', desc: 'Close/reopen months and authorize adjustments' },
-  { key: 'finance_reports', group: 'Finance', label: 'Financial Reports', desc: 'View and export monthly financial reports' },
-  { key: 'finance_inventory', group: 'Finance', label: 'Inventory Management', desc: 'Record stock purchases, usage and adjustments' },
-  { key: 'reports', group: 'Finance', label: 'Reports & Analytics', desc: 'View and export central reports' },
-
   // Administration
   { key: 'users', group: 'Administration', label: 'User Management', desc: 'Create, edit & manage portal users' },
 ];
@@ -51,14 +43,12 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'duplicate_finder',
     'recent_activity',
     'marquee',
-    'reports',
   ],
   staff: [
     'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels',
-    'finance', 'finance_inventory', 'finance_reports', 'reports',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels', 'finance_inventory',
+    'dashboard', 'devotees', 'parcels',
   ],
   viewer: [
     'dashboard',

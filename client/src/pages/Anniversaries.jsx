@@ -23,7 +23,6 @@ import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
 import VerifiedBadge from '../components/VerifiedBadge';
-import QuickExport from '../components/QuickExport';
 
 const MONTHS = [
   { month: 1, name: 'January', shortName: 'Jan' },
@@ -752,20 +751,6 @@ export default function Anniversaries({ user, t }) {
               <FileText className="h-3.5 w-3.5" />
               Export PDF
             </button>
-            <QuickExport
-              rows={filteredDevotees}
-              headers={[
-                { key: 'devotee_id', label: 'Devotee ID' },
-                { key: 'full_name', label: 'Name' },
-                { key: 'spouses_name', label: 'Spouse' },
-                { key: 'anniversary_date', label: 'Anniversary' },
-                { key: 'days_until_anniversary', label: 'Days Until' },
-                { key: 'contact_no', label: 'Phone' },
-              ]}
-              title="Anniversary Report"
-              filename="ISKCON_anniversaries"
-              filters={{ month: selectedMonth, date: exactDate, city: selectedCities.join(','), search, verified: verifiedFilter }}
-            />
           </div>
         </div>
 

@@ -49,12 +49,6 @@ const ALL_PERMISSIONS = [
   'recent_activity',
   'marquee',
   'users',
-  'finance',
-  'finance_approve',
-  'finance_close',
-  'finance_reports',
-  'finance_inventory',
-  'reports',
 ];
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
@@ -79,15 +73,12 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'duplicate_finder',
     'recent_activity',
     'marquee',
-    'reports',
   ],
   staff: [
     'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels',
-    'finance', 'finance_inventory', 'finance_reports', 'reports',
   ],
   data_operator: [
     'dashboard', 'devotees', 'parcels',
-    'finance_inventory',
   ],
   viewer: [
     'dashboard',

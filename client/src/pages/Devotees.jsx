@@ -13,7 +13,6 @@ import {
 import { apiRequest } from '../api';
 import DevoteeModal from '../components/DevoteeModal';
 import VerifiedBadge from '../components/VerifiedBadge';
-import QuickExport from '../components/QuickExport';
 import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
@@ -252,22 +251,6 @@ export default function Devotees({ user, t }) {
             <FileDown className="h-4 w-4" />
             {t.exportPdf}
           </button>
-          <QuickExport
-            rows={devotees}
-            headers={[
-              { key: 'devotee_id', label: 'Devotee ID' },
-              { key: 'full_name', label: 'Name' },
-              { key: 'contact_no', label: 'Phone' },
-              { key: 'town_city', label: 'City' },
-              { key: 'is_verified', label: 'Verified' },
-            ]}
-            title="Devotee Directory"
-            filename="ISKCON_devotees"
-            filters={{ search, month, status, verified: verifiedFilter }}
-            label="Quick Export"
-            compact={false}
-          />
-
           {canEdit && (
             <button
               type="button"
