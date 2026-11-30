@@ -55,7 +55,7 @@ function addPdfWatermark(doc, logoDataUrl) {
   const x = (pageWidth - size) / 2;
   const y = (pageHeight - size) / 2;
   try {
-    doc.setGState(new doc.GState({ opacity: 0.2 }));
+    doc.setGState(new doc.GState({ opacity: 0.1 }));
     doc.addImage(logoDataUrl, 'PNG', x, y, size, size);
     doc.setGState(new doc.GState({ opacity: 1 }));
   } catch {
@@ -177,7 +177,12 @@ export async function exportCelebrationPdf({
     typeof r.verified === 'boolean' ? r.verified : null
   );
   const body = rows.map((r, idx) => {
-    const cells = [String(idx + 1), r.name];
+    const nameRaw = String(r.name || '');
+    const nameMatch = nameRaw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+    const nameText = nameMatch
+      ? `${nameMatch[1]}\n(${nameMatch[2]})`
+      : nameRaw;
+    const cells = [String(idx + 1), nameText];
     if (includeDate) {
       cells.push(formatDate ? formatReadableDate(r.date) : (r.date || ''));
     }
@@ -187,7 +192,7 @@ export async function exportCelebrationPdf({
 
   const columnStyles = {
     0: { cellWidth: 32, halign: 'center' },
-    1: { cellWidth: includeDate ? 130 : 150 },
+    1: { cellWidth: includeDate ? 155 : 180 },
   };
   let colIndex = 2;
   if (includeDate) {
@@ -196,7 +201,7 @@ export async function exportCelebrationPdf({
   }
   columnStyles[colIndex] = { cellWidth: 68, halign: 'center' };
   colIndex += 1;
-  columnStyles[colIndex] = { minCellWidth: includeDate ? 100 : 180 };
+  columnStyles[colIndex] = { minCellWidth: includeDate ? 90 : 150 };
   colIndex += 1;
   columnStyles[colIndex] = { halign: 'center' };
 
@@ -226,6 +231,12 @@ export async function exportCelebrationPdf({
     },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles,
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 1) {
+        data.cell.styles.fontSize = 9.5;
+        data.cell.styles.fontStyle = 'bold';
+      }
+    },
     didDrawCell: (data) => {
       if (data.section !== 'body' || data.column.index !== checkIndex) return;
       const size = 11;
