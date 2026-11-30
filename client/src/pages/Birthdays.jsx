@@ -370,6 +370,7 @@ export default function Birthdays({ user, t }) {
     await exportCelebrationPdf({
       subtitle: `${viewTitle} — Name, Birthday, Phone & Address`,
       dateColumnLabel: 'BIRTHDAY',
+      reportTitle: 'Birthday List',
       filename: `ISKCON_Durgapur_${label}_Birthdays.pdf`,
       rows: filteredDevotees.map((d) => {
         const initName = (d.initiated_name || d.spiritual_name || '').trim();

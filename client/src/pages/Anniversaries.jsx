@@ -432,6 +432,7 @@ export default function Anniversaries({ user, t }) {
     await exportCelebrationPdf({
       subtitle: `${viewTitle} — Name, Anniversary, Phone & Address`,
       dateColumnLabel: 'ANNIVERSARY',
+      reportTitle: 'Anniversary List',
       filename: `ISKCON_Durgapur_${label}_Anniversaries.pdf`,
       rows: filteredDevotees.map((d) => {
         const initName = (d.initiated_name || d.spiritual_name || '').trim();

@@ -774,6 +774,7 @@ export default function Parcels({ user }) {
           search ? ` · Search: ${search}` : ''
         }`,
         monthLabel: `Birthday Month: ${monthName}`,
+        reportTitle: 'Parcel List',
         filename: `ISKCON_Parcels_${tabName}_${monthToken}.pdf`,
       });
       toast.success(`Exported ${filteredParcels.length} parcel(s) to PDF.`);

@@ -6,29 +6,54 @@ const SLATE_50 = [248, 250, 252];
 
 const PAGE_MARGIN = 40;
 
-let logoDataUrlCache = null;
+let watermarkLogoCache = null;
 
-async function getLogoDataUrl() {
-  if (logoDataUrlCache) return logoDataUrlCache;
+async function getWatermarkLogoDataUrl() {
+  if (watermarkLogoCache) return watermarkLogoCache;
   const res = await fetch('/logo.png');
   if (!res.ok) throw new Error('Logo not found');
   const blob = await res.blob();
-  logoDataUrlCache = await new Promise((resolve, reject) => {
+  const original = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(new Error('Could not read logo'));
     reader.readAsDataURL(blob);
   });
-  return logoDataUrlCache;
+
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not load logo image'));
+      image.src = original;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    // Replace the "DURGAPUR" line in the logo with "RADHAPUR".
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, canvas.height * 0.82, canvas.width, canvas.height * 0.18);
+    ctx.fillStyle = '#000000';
+    ctx.font = `bold ${Math.round(canvas.width * 0.12)}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('RADHAPUR', canvas.width / 2, canvas.height * 0.92);
+    watermarkLogoCache = canvas.toDataURL('image/png');
+  } catch {
+    watermarkLogoCache = original;
+  }
+  return watermarkLogoCache;
 }
 
 function addPdfWatermark(doc, logoDataUrl) {
   if (!logoDataUrl) return;
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const size = Math.min(pageWidth, pageHeight) * 0.68;
+  const size = Math.min(pageWidth, pageHeight) * 0.22;
   const x = (pageWidth - size) / 2;
-  const y = (pageHeight - size) / 2;
+  const y = pageHeight - 100 - size;
   try {
     doc.setGState(new doc.GState({ opacity: 0.3 }));
     doc.addImage(logoDataUrl, 'PNG', x, y, size, size);
@@ -54,6 +79,7 @@ export async function exportDevoteesPdf(devotees, { subtitle = '' } = {}) {
     subtitle: subtitle || 'Devotee Directory — Name, Phone & Address',
     dateColumnLabel: 'BIRTHDAY',
     includeDate: false,
+    reportTitle: 'Devotee List',
     filename: `ISKCON_Durgapur_Devotees_${date}.pdf`,
     rows: devotees.map((d) => {
       const initName = (d.initiated_name || d.spiritual_name || '').trim();
@@ -95,12 +121,13 @@ export async function exportCelebrationPdf({
   filename,
   formatDate = true,
   includeDate = true,
+  reportTitle = 'Report',
 }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
   ]);
-  const watermarkLogo = await getLogoDataUrl().catch(() => null);
+  const watermarkLogo = await getWatermarkLogoDataUrl().catch(() => null);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -108,17 +135,19 @@ export async function exportCelebrationPdf({
   const margin = 28;
   const maroon = [153, 27, 27];
 
-  const generatedStr = new Date().toLocaleDateString('en-GB', {
-    day: 'numeric',
+  const generatedStr = new Date().toLocaleString('en-GB', {
+    day: '2-digit',
     month: 'short',
     year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 
   // Title & Subtitle (Left)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(...maroon);
-  doc.text('ISKCON Durgapur — Seva Portal', margin, 36);
+  doc.text(`ISKCON Radhapur — ${reportTitle}`, margin, 36);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -220,13 +249,15 @@ export async function exportCelebrationPdf({
       }
       doc.setLineWidth(0.5);
     },
+    didDrawPage: () => {
+      addPdfWatermark(doc, watermarkLogo);
+    },
     margin: { left: margin, right: margin, bottom: 36 },
   });
 
   const pageCount = doc.internal.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
-    addPdfWatermark(doc, watermarkLogo);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...SLATE_500);
@@ -253,30 +284,32 @@ function parcelStatusGroup(status) {
 // Parcel report uses a portrait layout; AutoTable fits columns to the page.
 export async function exportParcelsPdf(
   parcels,
-  { subtitle = '', filename, monthLabel = '' } = {}
+  { subtitle = '', filename, monthLabel = '', reportTitle = 'Parcel List' } = {}
 ) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
   ]);
-  const watermarkLogo = await getLogoDataUrl().catch(() => null);
+  const watermarkLogo = await getWatermarkLogoDataUrl().catch(() => null);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 24;
   const maroon = [153, 27, 27];
-  const today = new Date().toLocaleDateString('en-GB', {
-    day: 'numeric',
+  const today = new Date().toLocaleString('en-GB', {
+    day: '2-digit',
     month: 'short',
     year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
   const rows = Array.isArray(parcels) ? parcels : [];
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(...maroon);
-  doc.text('ISKCON Durgapur — Parcel Management Report', margin, 36);
+  doc.text(`ISKCON Radhapur — ${reportTitle}`, margin, 36);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -353,6 +386,7 @@ export async function exportParcelsPdf(
     },
     margin: { left: margin, right: margin, bottom: 36 },
     didDrawPage: () => {
+      addPdfWatermark(doc, watermarkLogo);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(...SLATE_500);
@@ -367,7 +401,6 @@ export async function exportParcelsPdf(
   const pageCount = doc.internal.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
-    addPdfWatermark(doc, watermarkLogo);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...SLATE_500);
