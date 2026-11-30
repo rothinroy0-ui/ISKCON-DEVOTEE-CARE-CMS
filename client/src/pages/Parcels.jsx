@@ -721,6 +721,7 @@ export default function Parcels({ user }) {
       'Full Name',
       'Contact',
       'City',
+      'Address',
       'Distance (km)',
       'Category',
       'Delivery Method',
@@ -739,6 +740,7 @@ export default function Parcels({ user }) {
         p.full_name || '',
         p.contact_no || '',
         p.town_city || '',
+        [p.full_address, p.town_city].filter(Boolean).join(', '),
         dist ?? '',
         p.parcel_category || '',
         p.delivery_method === 'delhivery' ? 'Delhivery Courier' : 'Self Delivery',
@@ -973,10 +975,14 @@ export default function Parcels({ user }) {
                   Export PDF
                 </button>
                 <QuickExport
-                  rows={filteredParcels}
+                  rows={filteredParcels.map((p) => ({
+                    ...p,
+                    address: [p.full_address, p.town_city].filter(Boolean).join(', '),
+                  }))}
                   headers={[
                     { key: 'parcel_code', label: 'Parcel Code' },
                     { key: 'full_name', label: 'Name' },
+                    { key: 'address', label: 'Address' },
                     { key: 'workflow_status', label: 'Status' },
                     { key: 'delivery_method', label: 'Method' },
                     { key: 'parcel_category', label: 'Category' },

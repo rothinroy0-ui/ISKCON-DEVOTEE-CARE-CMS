@@ -228,6 +228,7 @@ export async function exportParcelsPdf(
       'DEVOTEE',
       'PHONE',
       'CITY',
+      'ADDRESS',
       'CATEGORY',
       'METHOD',
       'STATUS',
@@ -237,6 +238,7 @@ export async function exportParcelsPdf(
       cell(p.full_name),
       cell(p.contact_no || p.whatsapp_no),
       cell(p.town_city),
+      cell([p.full_address, p.town_city].filter(Boolean).join(', ')),
       cell(p.parcel_category),
       cell(
         p.delivery_method === 'delhivery'
@@ -273,10 +275,11 @@ export async function exportParcelsPdf(
     tableWidth: 'auto',
     columnStyles: {
       0: { halign: 'center' },
-      1: { minCellWidth: 90 },
+      1: { minCellWidth: 80 },
       2: { halign: 'center' },
-      4: { minCellWidth: 90 },
-      6: { minCellWidth: 95 },
+      4: { minCellWidth: 110 },
+      5: { minCellWidth: 80 },
+      7: { minCellWidth: 85 },
     },
     margin: { left: margin, right: margin, bottom: 36 },
     didDrawPage: () => {
