@@ -187,12 +187,46 @@ export default function FundManagement({ user }) {
   const exportPdf = async (title, columns, rows) => {
     try {
       const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
-      doc.setFontSize(14);
-      doc.text(title, 40, 40);
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 28;
+      const maroon = [153, 27, 27];
+      const slate = [100, 116, 139];
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15);
+      doc.setTextColor(...maroon);
+      doc.text('ISKCON Durgapur — Finance Report', margin, 36);
+      doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.text(`ISKCON Durgapur · ${monthValue.slice(0, 7)} · ${new Date().toLocaleString()}`, 40, 58);
-      autoTable(doc, { startY: 70, head: [columns], body: rows, theme: 'grid', styles: { fontSize: 8 } });
+      doc.setTextColor(...slate);
+      doc.text(title, margin, 52);
+      doc.text(`Period: ${monthValue.slice(0, 7)} · Generated: ${new Date().toLocaleString()}`, margin, 64);
+      doc.text(`Records: ${rows.length}`, pageWidth - margin, 52, { align: 'right' });
+      doc.setDrawColor(...maroon);
+      doc.setLineWidth(1.2);
+      doc.line(margin, 72, pageWidth - margin, 72);
+
+      autoTable(doc, {
+        startY: 82,
+        head: [columns],
+        body: rows,
+        theme: 'grid',
+        styles: { fontSize: 7.5, cellPadding: 4, overflow: 'linebreak' },
+        headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7.5 },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        tableWidth: 'auto',
+        margin: { left: margin, right: margin, bottom: 36 },
+      });
+      const pageCount = doc.internal.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        doc.setPage(page);
+        doc.setFontSize(8);
+        doc.setTextColor(...slate);
+        doc.text('ISKCON Radhapur Devotee Care · Finance Report', margin, pageHeight - 14);
+        doc.text(`${page}/${pageCount}`, pageWidth - margin, pageHeight - 14, { align: 'right' });
+      }
       doc.save(`${title.replace(/\s+/g, '_')}_${monthValue.slice(0, 7)}.pdf`);
     } catch (err) { toast.error(err.message); }
   };

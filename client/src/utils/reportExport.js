@@ -48,21 +48,54 @@ export async function exportPdfFile({ filename, title, headers, rows, filters = 
     import('jspdf'),
     import('jspdf-autotable'),
   ]);
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 28;
+  const maroon = [153, 27, 27];
+  const slate = [100, 116, 139];
+  const dark = [15, 23, 42];
   const lines = footer(title, filters, generatedAt);
-  doc.setFontSize(14);
-  doc.text(lines[0], 40, 36);
-  doc.setFontSize(8);
-  doc.text(lines[1], 40, 52);
-  doc.text(lines[2], 40, 64);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...maroon);
+  doc.text('ISKCON Durgapur — Report', margin, 36);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...dark);
+  doc.text(lines[0], margin, 52);
+  doc.setTextColor(...slate);
+  doc.text(lines[1], margin, 64);
+  doc.text(lines[2], margin, 76);
+  doc.text(`Records: ${rows.length}`, pageWidth - margin, 52, { align: 'right' });
+
+  doc.setDrawColor(...maroon);
+  doc.setLineWidth(1.2);
+  doc.line(margin, 84, pageWidth - margin, 84);
+
   autoTable(doc, {
-    startY: 76,
+    startY: 94,
     head: [headers],
     body: rows,
     theme: 'grid',
-    styles: { fontSize: 7, cellPadding: 3 },
-    headStyles: { fillColor: [79, 70, 229] },
+    styles: { fontSize: 7, cellPadding: 4, overflow: 'linebreak', valign: 'middle' },
+    headStyles: { fillColor: [241, 245, 249], textColor: dark, fontStyle: 'bold', fontSize: 7.5 },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    tableWidth: 'auto',
+    margin: { left: margin, right: margin, bottom: 36 },
   });
+
+  const pageCount = doc.internal.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...slate);
+    doc.text('ISKCON Radhapur Devotee Care · Report', margin, pageHeight - 14);
+    doc.text(`${page}/${pageCount}`, pageWidth - margin, pageHeight - 14, { align: 'right' });
+  }
   doc.save(filename);
 }
 

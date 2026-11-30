@@ -106,13 +106,14 @@ export async function exportCelebrationPdf({
 
   autoTable(doc, {
     startY: 70,
-    head: [['S.NO.', 'DEVOTEE NAME', dateColumnLabel, 'PHONE', 'ADDRESS']],
+    head: [['S.NO.', 'DEVOTEE NAME', dateColumnLabel, 'PHONE', 'ADDRESS', 'CHECK']],
     body: rows.map((r, idx) => [
       String(idx + 1),
       r.name,
       formatDate ? formatReadableDate(r.date) : (r.date || ''),
       r.phone || '',
       r.address || '',
+      '',
     ]),
     theme: 'grid',
     styles: {
@@ -136,10 +137,24 @@ export async function exportCelebrationPdf({
     },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: {
-      0: { cellWidth: 36, halign: 'center' },
-      1: { cellWidth: 150 },
-      2: { cellWidth: 92, halign: 'center' },
-      3: { cellWidth: 72, halign: 'center' },
+      0: { cellWidth: 32, halign: 'center' },
+      1: { cellWidth: 130 },
+      2: { cellWidth: 80, halign: 'center' },
+      3: { cellWidth: 68, halign: 'center' },
+      5: { cellWidth: 38, halign: 'center' },
+    },
+    didDrawCell: (data) => {
+      if (data.section === 'body' && data.column.index === 5) {
+        const size = 9;
+        doc.setDrawColor(...SLATE_500);
+        doc.setLineWidth(0.6);
+        doc.rect(
+          data.cell.x + data.cell.width / 2 - size / 2,
+          data.cell.y + data.cell.height / 2 - size / 2,
+          size,
+          size
+        );
+      }
     },
     margin: { left: margin, right: margin, bottom: 36 },
   });
