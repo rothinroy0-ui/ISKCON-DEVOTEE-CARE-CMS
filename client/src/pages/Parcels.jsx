@@ -41,7 +41,6 @@ import ParcelDetailModal, {
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { useImagePreview } from '../components/ImagePreviewModal';
-import { extractArea } from '../utils/area';
 import {
   TEMPLE,
   haversineKm,
@@ -1219,7 +1218,6 @@ export default function Parcels({ user }) {
                       <th className="px-3 py-3">DEVOTEE NAME</th>
                       <th className="whitespace-nowrap px-3 py-3">PHONE NO.</th>
                       <th className="px-3 py-3">CITY</th>
-                      <th className="px-3 py-3">AREA</th>
                       <th className="whitespace-nowrap px-3 py-3">
                         MODE OF DELIVERY
                       </th>
@@ -1249,7 +1247,6 @@ export default function Parcels({ user }) {
                         .map((word) => word[0])
                         .join('')
                         .toUpperCase();
-                      const area = extractArea(p.full_address, p.town_city);
                       const isAnniversary = /anniv/i.test(
                         `${p.occasion || ''} ${p.parcel_category || ''}`
                       );
@@ -1315,9 +1312,6 @@ export default function Parcels({ user }) {
                           </td>
                           <td className="px-3 py-3 text-slate-700">
                             {p.town_city || '—'}
-                          </td>
-                          <td className="px-3 py-3 text-slate-700">
-                            {area || '—'}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
                             {canEdit ? (
