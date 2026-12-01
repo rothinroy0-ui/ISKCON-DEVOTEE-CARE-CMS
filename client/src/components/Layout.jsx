@@ -446,6 +446,29 @@ export default function Layout({
             );
           })()}
 
+          {standalone('seva-requests') && (() => {
+            const item = standalone('seva-requests');
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
+                title={sidebarOpen ? undefined : item.label}
+                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'} ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+              >
+                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
+                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
+                {!sidebarOpen && (
+                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                    {item.label}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+
           {[
             { key: 'directory', label: 'Devotee Care', icon: FolderKanban, items: directoryItems, open: dirOpen, setOpen: setDirOpen, ref: dirRef },
             { key: 'parcel', label: 'Parcel Care', icon: Package, items: parcelItems, open: parcelOpen, setOpen: setParcelOpen, ref: parcelRef },
@@ -530,29 +553,6 @@ export default function Layout({
 
           {standalone('seva-management') && (() => {
             const item = standalone('seva-management');
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
-                title={sidebarOpen ? undefined : item.label}
-                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'} ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-              >
-                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
-                {!sidebarOpen && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                    {item.label}
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-
-          {standalone('seva-requests') && (() => {
-            const item = standalone('seva-requests');
             const Icon = item.icon;
             const active = activePage === item.id;
             return (
