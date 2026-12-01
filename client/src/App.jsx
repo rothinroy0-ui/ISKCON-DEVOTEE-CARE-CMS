@@ -8,6 +8,23 @@ import { ImagePreviewProvider } from './components/ImagePreviewModal';
 import { ConfirmProvider } from './components/ConfirmModal';
 import { hasPermission } from './utils/permissions';
 import Login from './pages/Login';
+import SectionHub from './pages/SectionHub';
+import {
+  Users as UsersIcon,
+  Cake,
+  Heart,
+  ArchiveX,
+  ClipboardCheck,
+  Phone,
+  PhoneCall,
+  Recycle,
+  Wand2,
+  CopyCheck,
+  BarChart3,
+  History,
+  Megaphone,
+  MessageSquareText,
+} from 'lucide-react';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Devotees = lazy(() => import('./pages/Devotees'));
@@ -29,6 +46,7 @@ const SevaManagement = lazy(() => import('./pages/SevaManagement'));
 const SevaMy = lazy(() => import('./pages/SevaMy'));
 const CallingDevotee = lazy(() => import('./pages/CallingDevotee'));
 const CallingParcel = lazy(() => import('./pages/CallingParcel'));
+const Reports = lazy(() => import('./pages/Reports'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -146,56 +164,73 @@ export default function App() {
               {activePage === 'dashboard' && hasPermission(user, 'dashboard') && (
                 <Dashboard user={user} t={t} onNavigate={setActivePage} />
               )}
-              {activePage === 'devotees' && hasPermission(user, 'devotees') && (
-                <Devotees user={user} t={t} />
+              {['devotee-care', 'devotees', 'birthdays', 'anniversaries', 'removals', 'applications'].includes(activePage) && (
+                <SectionHub
+                  user={user}
+                  initialTab={activePage === 'devotee-care' ? undefined : activePage}
+                  items={[
+                    { id: 'devotees', label: t.navDevotees || 'Devotees', icon: UsersIcon, perm: 'devotees' },
+                    { id: 'birthdays', label: t.navBirthdays || 'Birthdays', icon: Cake, perm: 'birthdays' },
+                    { id: 'anniversaries', label: t.navAnniversaries || 'Anniversaries', icon: Heart, perm: 'anniversaries' },
+                    { id: 'removals', label: t.navRemovals || 'Removal Record', icon: ArchiveX, perm: 'removals' },
+                    { id: 'applications', label: t.navApplications || 'Applications', icon: ClipboardCheck, perm: 'applications' },
+                  ]}
+                  renderTab={(tab) => {
+                    if (tab === 'devotees') return <Devotees user={user} t={t} />;
+                    if (tab === 'birthdays') return <Birthdays user={user} t={t} />;
+                    if (tab === 'anniversaries') return <Anniversaries user={user} t={t} />;
+                    if (tab === 'removals') return <Removals user={user} />;
+                    if (tab === 'applications') return <Applications user={user} t={t} />;
+                    return null;
+                  }}
+                />
               )}
-              {activePage === 'birthdays' && hasPermission(user, 'birthdays') && (
-                <Birthdays user={user} t={t} />
-              )}
-              {activePage === 'anniversaries' &&
-                hasPermission(user, 'anniversaries') && (
-                  <Anniversaries user={user} t={t} />
-                )}
               {activePage === 'parcels' && hasPermission(user, 'parcels') && (
                 <Parcels user={user} />
               )}
-              {activePage === 'devotee-greetings' &&
-                hasPermission(user, 'devotee_greetings') && (
-                  <DevoteeGreetings user={user} />
-                )}
+              {['calling-care', 'calling-devotee', 'calling-parcel'].includes(activePage) && (
+                <SectionHub
+                  user={user}
+                  initialTab={activePage === 'calling-care' ? undefined : activePage}
+                  items={[
+                    { id: 'calling-devotee', label: t.navDevoteeCalling || 'Devotee Calling', icon: Phone, perm: 'devotee_calling' },
+                    { id: 'calling-parcel', label: t.navParcelCalling || 'Parcel Calling', icon: PhoneCall, perm: 'parcel_calling' },
+                  ]}
+                  renderTab={(tab) => {
+                    if (tab === 'calling-devotee') return <CallingDevotee user={user} t={t} />;
+                    if (tab === 'calling-parcel') return <CallingParcel user={user} t={t} />;
+                    return null;
+                  }}
+                />
+              )}
+              {['data-care', 'recycle-bin', 'bulk-fix', 'duplicate-finder', 'insights', 'recent-activity', 'marquee', 'devotee-greetings'].includes(activePage) && (
+                <SectionHub
+                  user={user}
+                  initialTab={activePage === 'data-care' ? undefined : activePage}
+                  items={[
+                    { id: 'recycle-bin', label: t.navRecycleBin || 'Recycle Bin', icon: Recycle, perm: 'recycle_bin' },
+                    { id: 'bulk-fix', label: t.navBulkFix || 'Bulk Correction', icon: Wand2, perm: 'bulk_fix' },
+                    { id: 'duplicate-finder', label: t.navDuplicateFinder || 'Duplicate Finder', icon: CopyCheck, perm: 'duplicate_finder' },
+                    { id: 'insights', label: t.navInsights || 'Insights', icon: BarChart3, perm: 'insights' },
+                    { id: 'recent-activity', label: t.navRecentActivity || 'Recent Activity', icon: History, perm: 'recent_activity' },
+                    { id: 'marquee', label: t.navMarquee || 'Marquee Settings', icon: Megaphone, perm: 'marquee' },
+                    { id: 'devotee-greetings', label: t.navMessengerTool || 'Messenger Tool', icon: MessageSquareText, perm: 'devotee_greetings' },
+                  ]}
+                  renderTab={(tab) => {
+                    if (tab === 'recycle-bin') return <RecycleBin user={user} />;
+                    if (tab === 'bulk-fix') return <BulkCorrection />;
+                    if (tab === 'duplicate-finder') return <DuplicateFinder user={user} />;
+                    if (tab === 'insights') return <Insights user={user} t={t} />;
+                    if (tab === 'recent-activity') return <RecentActivity user={user} />;
+                    if (tab === 'marquee') return <MarqueeSettings marquee={marquee} onMarqueeUpdated={setMarquee} />;
+                    if (tab === 'devotee-greetings') return <DevoteeGreetings user={user} />;
+                    return null;
+                  }}
+                />
+              )}
               {activePage === 'devotee-calling' &&
                 hasPermission(user, 'devotee_calling') && (
                   <DevoteeCalling user={user} />
-                )}
-              {activePage === 'removals' && hasPermission(user, 'removals') && (
-                <Removals user={user} />
-              )}
-              {activePage === 'applications' &&
-                hasPermission(user, 'applications') && (
-                  <Applications user={user} t={t} />
-                )}
-              {activePage === 'marquee' &&
-                hasPermission(user, 'marquee') && (
-                  <MarqueeSettings
-                    marquee={marquee}
-                    onMarqueeUpdated={setMarquee}
-                  />
-                )}
-              {activePage === 'recycle-bin' &&
-                hasPermission(user, 'recycle_bin') && <RecycleBin user={user} />}
-              {activePage === 'bulk-fix' && hasPermission(user, 'bulk_fix') && (
-                <BulkCorrection />
-              )}
-              {activePage === 'duplicate-finder' &&
-                hasPermission(user, 'duplicate_finder') && (
-                  <DuplicateFinder user={user} />
-                )}
-              {activePage === 'insights' && hasPermission(user, 'insights') && (
-                <Insights user={user} t={t} />
-              )}
-              {activePage === 'recent-activity' &&
-                hasPermission(user, 'recent_activity') && (
-                  <RecentActivity user={user} />
                 )}
               {activePage === 'users' && hasPermission(user, 'users') && (
                 <Users currentUser={user} t={t} />
@@ -208,13 +243,9 @@ export default function App() {
                 hasPermission(user, 'seva_view') && (
                   <SevaMy user={user} t={t} />
                 )}
-              {activePage === 'calling-devotee' &&
-                hasPermission(user, 'devotee_calling') && (
-                  <CallingDevotee user={user} t={t} />
-                )}
-              {activePage === 'calling-parcel' &&
-                hasPermission(user, 'parcel_calling') && (
-                  <CallingParcel user={user} t={t} />
+              {activePage === 'reports' &&
+                hasPermission(user, 'reports') && (
+                  <Reports user={user} t={t} />
                 )}
             </Suspense>
           </PageErrorBoundary>

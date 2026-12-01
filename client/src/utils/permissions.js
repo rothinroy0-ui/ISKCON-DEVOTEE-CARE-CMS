@@ -1,6 +1,7 @@
 export const PERMISSION_OPTIONS = [
   // Main
   { key: 'dashboard', group: 'Main', label: 'Dashboard', desc: 'View main dashboard, applications & monthly parcels' },
+  { key: 'reports', group: 'Main', label: 'Reports Center', desc: 'Generate & export Birthday, Anniversary, Parcel, Calling & Devotee reports' },
   { key: 'seva_view', group: 'Main', label: 'My Assigned Seva', desc: 'View and update sevas assigned to this user' },
 
   // Devotee Care
@@ -41,6 +42,7 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: PERMISSION_OPTIONS.map((p) => p.key),
   editor: [
     'dashboard',
+    'reports',
     'seva_view',
     'devotees',
     'devotees_edit',

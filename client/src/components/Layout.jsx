@@ -205,6 +205,7 @@ export default function Layout({
 
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
+    { id: 'reports', label: t.navReports || 'Reports', icon: BarChart3, perm: 'reports' },
     { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
     { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
@@ -470,86 +471,93 @@ export default function Layout({
           })()}
 
           {[
-            { key: 'directory', label: 'Devotee Care', icon: FolderKanban, items: directoryItems, open: dirOpen, setOpen: setDirOpen, ref: dirRef },
-            { key: 'parcel', label: 'Parcel Care', icon: Package, items: parcelItems, open: parcelOpen, setOpen: setParcelOpen, ref: parcelRef },
-            { key: 'calling', label: t.navCallingManagement || 'Calling Care', icon: PhoneCall, items: callingItems, open: commOpen, setOpen: setCommOpen, ref: commRef },
+            {
+              key: 'directory',
+              targetId: 'devotee-care',
+              label: 'Devotee Care',
+              icon: FolderKanban,
+              items: directoryItems,
+              matchIds: ['devotee-care', ...directoryItems.map((i) => i.id)],
+            },
+            {
+              key: 'parcel',
+              targetId: 'parcels',
+              label: 'Parcel Care',
+              icon: Package,
+              items: parcelItems,
+              matchIds: ['parcels'],
+            },
+            {
+              key: 'calling',
+              targetId: 'calling-care',
+              label: t.navCallingManagement || 'Calling Care',
+              icon: PhoneCall,
+              items: callingItems,
+              matchIds: ['calling-care', ...callingItems.map((i) => i.id)],
+            },
           ]
             .filter((g) => g.items.length > 0)
             .map((group) => {
               const GroupIcon = group.icon;
-              const activeItem = group.items.find((i) => i.id === activePage);
-              const isSingle = group.items.length === 1;
-              const isFlyout = !isSingle && flyoutGroup === group.key && !sidebarOpen;
+              const isActive = group.matchIds.includes(activePage);
               return (
-                <div key={group.key} className="relative" ref={group.ref}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isSingle) {
-                        setFlyoutGroup(null);
-                        onNavigate(group.items[0].id);
-                        return;
-                      }
-                      if (sidebarOpen) group.setOpen((prev) => !prev);
-                      else setFlyoutGroup((prev) => (prev === group.key ? null : group.key));
-                    }}
-                    title={sidebarOpen ? undefined : group.label}
-                    className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                      activeItem ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+                <button
+                  key={group.key}
+                  type="button"
+                  onClick={() => {
+                    setFlyoutGroup(null);
+                    onNavigate(group.targetId);
+                  }}
+                  title={sidebarOpen ? undefined : group.label}
+                  className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                    isActive
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+                >
+                  <GroupIcon
+                    className={`h-5 w-5 shrink-0 ${
+                      isActive ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
+                    }`}
+                  />
+                  <span
+                    className={`flex-1 truncate text-left transition-all ${
+                      sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
+                    }`}
                   >
-                    <GroupIcon className={`h-5 w-5 shrink-0 ${activeItem ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                    <span className={`flex-1 truncate text-left transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>
-                      {sidebarOpen ? (activeItem ? activeItem.label : group.label) : ''}
+                    {group.label}
+                  </span>
+                  {!sidebarOpen && (
+                    <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                      {group.label}
                     </span>
-                    {sidebarOpen && !isSingle && <ChevronDown className={`h-3.5 w-3.5 transition-transform ${group.open ? 'rotate-180' : ''}`} />}
-                    {!sidebarOpen && (
-                      <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                        {group.label}
-                      </span>
-                    )}
-                  </button>
-                  {sidebarOpen && group.open && (
-                    <div className="ml-2 mt-1 space-y-1 border-l border-slate-200 pl-2">
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const active = activePage === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => { group.setOpen(false); onNavigate(item.id); }}
-                            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-                          >
-                            <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400'}`} />
-                            <span className="truncate">{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
                   )}
-                  {isFlyout && (
-                    <div className="absolute left-full top-0 z-50 ml-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const active = activePage === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
-                            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-100'}`}
-                          >
-                            <Icon className={`h-4 w-4 ${active ? 'text-indigo-600' : 'text-slate-400'}`} />
-                            <span>{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                </button>
               );
             })}
+
+          {standalone('reports') && (() => {
+            const item = standalone('reports');
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
+                title={sidebarOpen ? undefined : item.label}
+                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'} ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+              >
+                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
+                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
+                {!sidebarOpen && (
+                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                    {item.label}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
 
           {standalone('seva-management') && (() => {
             const item = standalone('seva-management');
@@ -574,79 +582,42 @@ export default function Layout({
             );
           })()}
 
-          {[
-            { key: 'data', label: 'Data Care', icon: Database, items: dataItems, open: dataOpen, setOpen: setDataOpen, ref: dataRef },
-          ]
-            .filter((g) => g.items.length > 0)
-            .map((group) => {
-              const GroupIcon = group.icon;
-              const activeItem = group.items.find((i) => i.id === activePage);
-              const isFlyout = flyoutGroup === group.key && !sidebarOpen;
-              return (
-                <div key={group.key} className="relative" ref={group.ref}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (sidebarOpen) group.setOpen((prev) => !prev);
-                      else setFlyoutGroup((prev) => (prev === group.key ? null : group.key));
-                    }}
-                    title={sidebarOpen ? undefined : group.label}
-                    className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                      activeItem ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-                  >
-                    <GroupIcon className={`h-5 w-5 shrink-0 ${activeItem ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                    <span className={`flex-1 truncate text-left transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>
-                      {sidebarOpen ? (activeItem ? activeItem.label : group.label) : ''}
-                    </span>
-                    {sidebarOpen && <ChevronDown className={`h-3.5 w-3.5 transition-transform ${group.open ? 'rotate-180' : ''}`} />}
-                    {!sidebarOpen && (
-                      <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                        {group.label}
-                      </span>
-                    )}
-                  </button>
-                  {sidebarOpen && group.open && (
-                    <div className="ml-2 mt-1 space-y-1 border-l border-slate-200 pl-2">
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const active = activePage === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => { group.setOpen(false); onNavigate(item.id); }}
-                            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-                          >
-                            <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400'}`} />
-                            <span className="truncate">{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {isFlyout && (
-                    <div className="absolute left-full top-0 z-50 ml-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const active = activePage === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
-                            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-100'}`}
-                          >
-                            <Icon className={`h-4 w-4 ${active ? 'text-indigo-600' : 'text-slate-400'}`} />
-                            <span>{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+          {dataItems.length > 0 && (() => {
+            const isActive = ['data-care', ...dataItems.map((i) => i.id)].includes(activePage);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setFlyoutGroup(null);
+                  onNavigate('data-care');
+                }}
+                title={sidebarOpen ? undefined : 'Data Care'}
+                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                  isActive
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+              >
+                <Database
+                  className={`h-5 w-5 shrink-0 ${
+                    isActive ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
+                  }`}
+                />
+                <span
+                  className={`flex-1 truncate text-left transition-all ${
+                    sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
+                  }`}
+                >
+                  Data Care
+                </span>
+                {!sidebarOpen && (
+                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                    Data Care
+                  </span>
+                )}
+              </button>
+            );
+          })()}
 
           {standalone('users') && (() => {
             const item = standalone('users');
