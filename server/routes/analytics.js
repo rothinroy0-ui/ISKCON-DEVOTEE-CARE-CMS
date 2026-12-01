@@ -58,6 +58,55 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
         .filter((d) => d.is_birthday_today)
         .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
 
+      // Today's Anniversaries
+      const todayAnniversaries = rows
+        .filter((r) => {
+          if (!r.anniversary_date) return false;
+          try {
+            const ann = computeBirthdayInfo(r.anniversary_date, refDate);
+            return ann.is_birthday_today; // reuse birthday logic for anniversary
+          } catch { return false; }
+        })
+        .map((r) => {
+          const ann = computeBirthdayInfo(r.anniversary_date, refDate);
+          return {
+            id: r.id,
+            full_name: r.full_name,
+            initiated_name: r.initiated_name || '',
+            spiritual_name: r.initiated_name || '',
+            phone: r.contact_no ? String(r.contact_no) : '',
+            city: r.town_city || '',
+            anniversary_date: r.anniversary_date,
+            turning_age: ann.turning_age,
+          };
+        })
+        .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
+
+      // Upcoming 30-day anniversaries
+      const upcomingAnniversaries = rows
+        .filter((r) => {
+          if (!r.anniversary_date) return false;
+          try {
+            const ann = computeBirthdayInfo(r.anniversary_date, refDate);
+            return ann.days_until_birthday !== null && ann.days_until_birthday >= 0 && ann.days_until_birthday <= 30;
+          } catch { return false; }
+        })
+        .map((r) => {
+          const ann = computeBirthdayInfo(r.anniversary_date, refDate);
+          return {
+            id: r.id,
+            full_name: r.full_name,
+            initiated_name: r.initiated_name || '',
+            spiritual_name: r.initiated_name || '',
+            phone: r.contact_no ? String(r.contact_no) : '',
+            city: r.town_city || '',
+            anniversary_date: r.anniversary_date,
+            days_until_anniversary: ann.days_until_birthday,
+            is_anniversary_today: ann.is_birthday_today,
+          };
+        })
+        .sort((a, b) => a.days_until_anniversary - b.days_until_anniversary);
+
       const upcoming7Days = enriched
         .filter((d) => d.days_until_birthday !== null && d.days_until_birthday > 0 && d.days_until_birthday <= 7)
         .sort((a, b) => a.days_until_birthday - b.days_until_birthday);
@@ -162,6 +211,8 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
         upcoming7Days,
         upcoming30Days,
         thisMonthBirthdays,
+        todayAnniversaries,
+        upcomingAnniversaries,
         monthlyCounts,
         ageGroups,
         genderBreakdown,

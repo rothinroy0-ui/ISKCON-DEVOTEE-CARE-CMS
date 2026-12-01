@@ -5,6 +5,7 @@ import {
   Pencil,
   Trash2,
   ChevronDown,
+  PhoneCall,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import DevoteeModal from '../components/DevoteeModal';
@@ -43,8 +44,50 @@ export default function Devotees({ user, t }) {
   const sort = 'devotee_id';
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [sendingToCall, setSendingToCall] = useState(false);
 
   const canEdit = hasPermission(user, 'devotees_edit');
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (devotees.length > 0 && devotees.every((d) => selectedIds.has(d.id))) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(devotees.map((d) => d.id)));
+    }
+  };
+
+  const handleSendToCalling = async () => {
+    if (selectedIds.size === 0) return;
+    setSendingToCall(true);
+    try {
+      const res = await apiRequest('/api/calling/devotee/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          devotee_ids: Array.from(selectedIds),
+          source_module: 'Devotee Master',
+          calling_type: 'devotee_calling',
+        }),
+      });
+      toast.success(
+        `${res.created || 0} devotee(s) sent to Devotee Calling${res.skipped ? ` (${res.skipped} duplicate skipped)` : ''}.`
+      );
+      setSelectedIds(new Set());
+    } catch (err) {
+      toast.error(err.message || 'Failed to send to calling');
+    } finally {
+      setSendingToCall(false);
+    }
+  };
 
   const buildQuery = (limit, offset) => {
     const params = new URLSearchParams({ search, month, status, verified: verifiedFilter, city: cityFilter, sort });
@@ -261,6 +304,17 @@ export default function Devotees({ user, t }) {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {canEdit && selectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={handleSendToCalling}
+              disabled={sendingToCall}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <PhoneCall className="h-4 w-4" />
+              {sendingToCall ? 'Sending...' : `SEND TO CALL (${selectedIds.size})`}
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportPdf}
@@ -279,6 +333,16 @@ export default function Devotees({ user, t }) {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <tr>
+                {canEdit && (
+                  <th className="w-10 px-3 py-3.5">
+                    <input
+                      type="checkbox"
+                      checked={devotees.length > 0 && devotees.every((d) => selectedIds.has(d.id))}
+                      onChange={toggleSelectAll}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3.5">SL NO</th>
                 <th className="px-5 py-3.5">{t.devoteeId}</th>
                 <th className="px-5 py-3.5">{t.fullName}</th>
@@ -307,13 +371,23 @@ export default function Devotees({ user, t }) {
                 ))
               ) : devotees.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-10 text-center text-slate-500">
+                  <td colSpan={canEdit ? 9 : 8} className="px-5 py-10 text-center text-slate-500">
                     {t.noData}
                   </td>
                 </tr>
               ) : (
                 devotees.map((d, idx) => (
                   <tr key={d.id} className="hover:bg-slate-50/70">
+                    {canEdit && (
+                      <td className="px-3 py-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(d.id)}
+                          onChange={() => toggleSelect(d.id)}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-4 font-mono text-xs font-semibold text-slate-500">
                       {idx + 1}
                     </td>

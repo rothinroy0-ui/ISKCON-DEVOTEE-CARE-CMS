@@ -11,6 +11,7 @@ import {
   ArchiveX,
   Package,
   Pencil,
+  PhoneCall,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -84,6 +85,7 @@ export default function Anniversaries({ user, t }) {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingDevotee, setEditingDevotee] = useState(null);
+  const [sendingToCall, setSendingToCall] = useState(false);
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) => {
@@ -102,6 +104,31 @@ export default function Anniversaries({ user, t }) {
   };
 
   const clearSelection = () => setSelectedIds(new Set());
+
+  const handleSendToCalling = async () => {
+    if (selectedIds.size === 0) return;
+    setSendingToCall(true);
+    try {
+      const month = selectedMonth === 'all' ? null : Number(selectedMonth);
+      const res = await apiRequest('/api/calling/devotee/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          devotee_ids: Array.from(selectedIds),
+          source_module: 'Anniversary Management',
+          calling_type: 'devotee_calling',
+          month,
+        }),
+      });
+      toast.success(
+        `${res.created || 0} devotee(s) sent to Devotee Calling${res.skipped ? ` (${res.skipped} duplicate skipped)` : ''}.`
+      );
+      setSelectedIds(new Set());
+    } catch (err) {
+      toast.error(err.message || 'Failed to send to calling');
+    } finally {
+      setSendingToCall(false);
+    }
+  };
 
   const loadAll = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -873,6 +900,15 @@ export default function Anniversaries({ user, t }) {
               >
                 <Package className="h-3.5 w-3.5" />
                 Create Parcels
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0 || sendingToCall}
+                onClick={handleSendToCalling}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-40"
+              >
+                <PhoneCall className="h-3.5 w-3.5" />
+                {sendingToCall ? 'Sending...' : 'SEND TO CALL'}
               </button>
               {selectedIds.size > 0 && (
                 <button

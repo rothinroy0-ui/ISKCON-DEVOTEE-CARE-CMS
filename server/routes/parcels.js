@@ -1301,20 +1301,13 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         if (nextStatus === 'Delivered') {
           try {
             await ensureCallingSchema(db);
-            const existingPost = await db.query(
-              `SELECT id FROM parcel_call_logs
-                WHERE parcel_id = $1 AND call_type = 'Post-Calling'
-                LIMIT 1`,
-              [parcelId]
+            await db.query(
+              `INSERT INTO parcel_calling_entries
+                 (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+               VALUES ($1, 'Parcels', $1, 'Post-Calling', $2, 'Not Called', FALSE, 'Auto')
+               ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+              [parcelId, req.user.id]
             );
-            if (!existingPost.rows.length) {
-              await db.query(
-                `INSERT INTO parcel_call_logs
-                   (parcel_id, call_type, caller_id, outcome, auto_created, source)
-                 VALUES ($1, 'Post-Calling', $2, 'Pending', TRUE, 'Auto')`,
-                [parcelId, req.user.id]
-              );
-            }
           } catch (err) {
             console.error('Auto post-calling warning:', err?.message);
           }

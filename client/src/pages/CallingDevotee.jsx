@@ -3,16 +3,13 @@ import {
   Phone,
   PhoneCall,
   Search,
-  Users,
-  ClipboardList,
   Download,
   Plus,
   History,
   CheckCircle2,
-  Clock,
   X,
-  Loader2,
   Pencil,
+  UserCheck,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -37,7 +34,19 @@ function formatDateTime(raw) {
 }
 
 function toCsv(rows) {
-  const headers = ['Devotee ID', 'Name', 'Phone', 'City', 'Address', 'Last Outcome', 'Calls', 'Follow-up'];
+  const headers = [
+    'Devotee ID',
+    'Name',
+    'Source',
+    'Phone',
+    'City',
+    'Address',
+    'Caller',
+    'Last Outcome',
+    'Completed',
+    'Calls',
+    'Last Called',
+  ];
   const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [headers.map(escape).join(',')];
   for (const r of rows) {
@@ -45,10 +54,13 @@ function toCsv(rows) {
       [
         r.devotee_id,
         r.full_name,
+        r.source_module || 'Manual',
         r.contact_no || r.whatsapp_no || '',
         r.town_city || '',
         r.full_address || '',
+        r.assigned_to_name || 'Unassigned',
         r.last_outcome || 'Not Called',
+        r.is_completed ? 'Yes' : 'No',
         r.call_count || 0,
         r.last_called_at ? new Date(r.last_called_at).toISOString().slice(0, 10) : '',
       ]
@@ -65,13 +77,14 @@ export default function CallingDevotee({ user, t }) {
   const isAdmin = user?.role === 'admin';
 
   const [devotees, setDevotees] = useState([]);
-  const [assignments, setAssignments] = useState([]);
   const [users, setUsers] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [completionFilter, setCompletionFilter] = useState('all');
   const [callerFilter, setCallerFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -82,7 +95,7 @@ export default function CallingDevotee({ user, t }) {
   const [logging, setLogging] = useState(false);
 
   const [assignModal, setAssignModal] = useState(false);
-  const [assignForm, setAssignForm] = useState({ devotee_ids: [], caller_ids: [], follow_up_date: '', notes: '' });
+  const [assignForm, setAssignForm] = useState({ assignment_ids: [], caller_id: '', follow_up_date: '', notes: '' });
   const [assigning, setAssigning] = useState(false);
 
   const [historyModal, setHistoryModal] = useState(null);
@@ -96,14 +109,12 @@ export default function CallingDevotee({ user, t }) {
     setLoading(true);
     setError('');
     try {
-      const [devRes, assignRes, summaryRes, usersRes] = await Promise.allSettled([
+      const [devRes, summaryRes, usersRes] = await Promise.allSettled([
         apiRequest('/api/calling/devotee/list', { cache: false }),
-        apiRequest('/api/calling/devotee/assignments', { cache: false }),
         apiRequest('/api/calling/devotee/summary', { cache: false }),
         isAdmin ? apiRequest('/api/users', { cache: true }) : Promise.resolve({ users: [] }),
       ]);
       setDevotees(devRes.status === 'fulfilled' ? devRes.value.devotees || [] : []);
-      setAssignments(assignRes.status === 'fulfilled' ? assignRes.value.assignments || [] : []);
       setSummary(summaryRes.status === 'fulfilled' ? summaryRes.value.summary : null);
       setUsers(usersRes.status === 'fulfilled' ? usersRes.value.users || [] : []);
     } catch (err) {
@@ -117,25 +128,47 @@ export default function CallingDevotee({ user, t }) {
     load();
   }, []);
 
+  const sources = useMemo(() => {
+    const s = new Set();
+    devotees.forEach((d) => {
+      if (d.source_module) s.add(d.source_module);
+    });
+    return Array.from(s).sort();
+  }, [devotees]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return devotees.filter((d) => {
       const outcome = d.last_outcome || 'Not Called';
       if (statusFilter !== 'all' && outcome !== statusFilter) return false;
+      if (sourceFilter !== 'all' && d.source_module !== sourceFilter) return false;
+      if (completionFilter === 'pending' && d.is_completed) return false;
+      if (completionFilter === 'completed' && !d.is_completed) return false;
       if (callerFilter !== 'all') {
-        const hasCaller = assignments.some(
-          (a) => String(a.devotee_id) === String(d.id) && String(a.assigned_to) === String(callerFilter)
-        );
-        if (!hasCaller) return false;
+        if (callerFilter === 'unassigned') {
+          if (d.assigned_to) return false;
+        } else if (String(d.assigned_to) !== String(callerFilter)) {
+          return false;
+        }
       }
       if (!q) return true;
-      const haystack = [d.devotee_id, d.full_name, d.initiated_name, d.contact_no, d.whatsapp_no, d.town_city, d.full_address]
+      const haystack = [
+        d.devotee_id,
+        d.full_name,
+        d.initiated_name,
+        d.contact_no,
+        d.whatsapp_no,
+        d.town_city,
+        d.full_address,
+        d.source_module,
+        d.assigned_to_name,
+      ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [devotees, search, statusFilter, callerFilter, assignments]);
+  }, [devotees, search, statusFilter, sourceFilter, completionFilter, callerFilter]);
 
   const openLog = (d) => {
     setLogModal(d);
@@ -147,12 +180,11 @@ export default function CallingDevotee({ user, t }) {
     if (!logModal) return;
     setLogging(true);
     try {
-      const assignment = assignments.find((a) => String(a.devotee_id) === String(logModal.id));
       await apiRequest('/api/calling/devotee/call-log', {
         method: 'POST',
         body: JSON.stringify({
           devotee_id: logModal.id,
-          assignment_id: assignment ? assignment.id : null,
+          assignment_id: logModal.assignment_id,
           outcome: logForm.outcome,
           remarks: logForm.remarks,
           follow_up_date: logForm.follow_up_date || null,
@@ -165,6 +197,18 @@ export default function CallingDevotee({ user, t }) {
       toast.error(err.message || 'Failed to log call');
     } finally {
       setLogging(false);
+    }
+  };
+
+  const handleMarkCompleted = async (d) => {
+    try {
+      await apiRequest(`/api/calling/devotee/complete/${d.assignment_id}`, {
+        method: 'POST',
+      });
+      toast.success(`Marked ${d.full_name} as Completed`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to mark as completed');
     }
   };
 
@@ -182,10 +226,16 @@ export default function CallingDevotee({ user, t }) {
     }
   };
 
+  const openAssignModal = () => {
+    const preselected = selectedIds.size > 0 ? Array.from(selectedIds) : [];
+    setAssignForm({ assignment_ids: preselected, caller_id: '', follow_up_date: '', notes: '' });
+    setAssignModal(true);
+  };
+
   const submitAssign = async (e) => {
     e.preventDefault();
-    if (assignForm.devotee_ids.length === 0 || assignForm.caller_ids.length === 0) {
-      toast.error('Select at least one devotee and one caller');
+    if (assignForm.assignment_ids.length === 0 || !assignForm.caller_id) {
+      toast.error('Select at least one calling record and a caller');
       return;
     }
     setAssigning(true);
@@ -193,18 +243,18 @@ export default function CallingDevotee({ user, t }) {
       await apiRequest('/api/calling/devotee/assignments', {
         method: 'POST',
         body: JSON.stringify({
-          devotee_ids: assignForm.devotee_ids,
-          caller_ids: assignForm.caller_ids,
+          assignment_ids: assignForm.assignment_ids,
+          assigned_to: Number(assignForm.caller_id),
           follow_up_date: assignForm.follow_up_date || null,
           notes: assignForm.notes || null,
         }),
       });
-      toast.success('Calling assignment created');
+      toast.success('Caller assigned');
       setAssignModal(false);
-      setAssignForm({ devotee_ids: [], caller_ids: [], follow_up_date: '', notes: '' });
+      setSelectedIds(new Set());
       await load();
     } catch (err) {
-      toast.error(err.message || 'Failed to create assignment');
+      toast.error(err.message || 'Failed to assign caller');
     } finally {
       setAssigning(false);
     }
@@ -220,43 +270,43 @@ export default function CallingDevotee({ user, t }) {
     URL.revokeObjectURL(url);
   };
 
-  const toggleSelectDevotee = (id) => {
+  const toggleSelectRow = (assignmentId) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(assignmentId)) next.delete(assignmentId);
+      else next.add(assignmentId);
       return next;
     });
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.size === filtered.length) {
+    if (selectedIds.size === filtered.length && filtered.length > 0) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(filtered.map((d) => d.id)));
+      setSelectedIds(new Set(filtered.map((d) => d.assignment_id)));
     }
   };
 
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
     const ok = await confirm({
-      title: 'Delete Call Logs?',
-      message: `Delete all call logs for ${selectedIds.size} selected devotee(s)?`,
-      confirmText: 'Delete',
+      title: 'Remove from Calling Queue?',
+      message: `Remove ${selectedIds.size} selected devotee(s) from the calling queue? Historical call logs will be preserved.`,
+      confirmText: 'Remove',
       variant: 'danger',
     });
     if (!ok) return;
     setDeleting(true);
     try {
-      const res = await apiRequest('/api/calling/devotee/call-logs/delete', {
+      const res = await apiRequest('/api/calling/devotee/assignments/delete', {
         method: 'POST',
-        body: JSON.stringify({ ids: Array.from(selectedIds) }),
+        body: JSON.stringify({ assignment_ids: Array.from(selectedIds) }),
       });
-      toast.success(`Deleted ${res.deleted || 0} call log(s).`);
+      toast.success(`Removed ${res.removed || 0} record(s) from queue.`);
       setSelectedIds(new Set());
       await load();
     } catch (err) {
-      toast.error(err.message || 'Failed to delete call logs');
+      toast.error(err.message || 'Failed to remove records');
     } finally {
       setDeleting(false);
     }
@@ -275,13 +325,16 @@ export default function CallingDevotee({ user, t }) {
       doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 58);
       autoTable(doc, {
         startY: 70,
-        head: [['Devotee ID', 'Name', 'Phone', 'City', 'Last Outcome', 'Calls']],
+        head: [['Devotee ID', 'Name', 'Source', 'Phone', 'City', 'Caller', 'Last Outcome', 'Completed', 'Calls']],
         body: filtered.map((d) => [
           d.devotee_id || '',
           d.full_name || '',
+          d.source_module || 'Manual',
           d.contact_no || d.whatsapp_no || '',
           d.town_city || '',
+          d.assigned_to_name || 'Unassigned',
           d.last_outcome || 'Not Called',
+          d.is_completed ? 'Completed' : 'Pending',
           d.call_count || 0,
         ]),
         styles: { fontSize: 8 },
@@ -292,15 +345,6 @@ export default function CallingDevotee({ user, t }) {
     } catch (err) {
       toast.error(err.message || 'Failed to export PDF');
     }
-  };
-
-  const toggleSelect = (id, field) => {
-    setAssignForm((prev) => {
-      const set = new Set(prev[field]);
-      if (set.has(id)) set.delete(id);
-      else set.add(id);
-      return { ...prev, [field]: Array.from(set) };
-    });
   };
 
   const handleEditSave = async (form, id) => {
@@ -330,25 +374,25 @@ export default function CallingDevotee({ user, t }) {
 
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-          <p className="text-xs font-semibold text-slate-500">Total Devotees</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">{summary?.total || devotees.length}</p>
+          <p className="text-xs font-semibold text-slate-500">Selected in Queue</p>
+          <p className="mt-1 text-2xl font-bold text-slate-900">{summary?.total ?? devotees.length}</p>
         </div>
         <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-          <p className="text-xs font-semibold text-slate-500">Called</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-700">{summary?.called || 0}</p>
+          <p className="text-xs font-semibold text-slate-500">Completed</p>
+          <p className="mt-1 text-2xl font-bold text-emerald-700">{summary?.called ?? 0}</p>
         </div>
         <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-          <p className="text-xs font-semibold text-slate-500">Not Called</p>
-          <p className="mt-1 text-2xl font-bold text-rose-700">{summary?.not_called || 0}</p>
+          <p className="text-xs font-semibold text-slate-500">Pending</p>
+          <p className="mt-1 text-2xl font-bold text-rose-700">{summary?.not_called ?? 0}</p>
         </div>
         <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
           <p className="text-xs font-semibold text-slate-500">Follow-ups Pending</p>
-          <p className="mt-1 text-2xl font-bold text-amber-700">{summary?.followups_pending || 0}</p>
+          <p className="mt-1 text-2xl font-bold text-amber-700">{summary?.followups_pending ?? 0}</p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-        <div className="relative min-w-[240px] flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+        <div className="relative min-w-[220px] flex-1">
           <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
@@ -356,45 +400,63 @@ export default function CallingDevotee({ user, t }) {
               setSearch(e.target.value);
               setVisibleCount(60);
             }}
-            placeholder="Search devotees by name, ID, phone, city or address..."
+            placeholder="Search by name, ID, phone, city, address or source..."
             className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </div>
+        <select
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="all">All Sources</option>
+          {sources.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+        <select
+          value={completionFilter}
+          onChange={(e) => setCompletionFilter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="all">All Progress</option>
+          <option value="pending">Pending</option>
+          <option value="completed">Completed</option>
+        </select>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
         >
-          <option value="all">All Statuses</option>
+          <option value="all">All Outcomes</option>
           {OUTCOMES.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
+            <option key={o} value={o}>{o}</option>
           ))}
         </select>
-        <select
-          value={callerFilter}
-          onChange={(e) => setCallerFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="all">All Callers</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-            </option>
-          ))}
-        </select>
+        {isAdmin && (
+          <select
+            value={callerFilter}
+            onChange={(e) => setCallerFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+          >
+            <option value="all">All Callers</option>
+            <option value="unassigned">Unassigned</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>{u.name}</option>
+            ))}
+          </select>
+        )}
         <button
           onClick={exportCsv}
           className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
         >
-          <Download className="h-3.5 w-3.5" /> Export CSV
+          <Download className="h-3.5 w-3.5" /> CSV
         </button>
         <button
           onClick={exportPdf}
           className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
         >
-          <Download className="h-3.5 w-3.5" /> Export PDF
+          <Download className="h-3.5 w-3.5" /> PDF
         </button>
         {isAdmin && selectedIds.size > 0 && (
           <button
@@ -402,12 +464,12 @@ export default function CallingDevotee({ user, t }) {
             disabled={deleting}
             className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
           >
-            {deleting ? 'Deleting...' : `Delete Selected (${selectedIds.size})`}
+            {deleting ? 'Removing...' : `Remove (${selectedIds.size})`}
           </button>
         )}
         {isAdmin && (
           <button
-            onClick={() => setAssignModal(true)}
+            onClick={openAssignModal}
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"
           >
             <Plus className="h-3.5 w-3.5" /> Assign Caller
@@ -417,10 +479,14 @@ export default function CallingDevotee({ user, t }) {
 
       <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
         {filtered.length === 0 ? (
-          <div className="py-12 text-center text-sm text-slate-500">No devotees found.</div>
+          <div className="py-14 text-center text-sm text-slate-500">
+            No devotees in the calling queue. Select records in <strong>Birthday Management</strong>,{' '}
+            <strong>Anniversary Management</strong>, or <strong>Devotees</strong> and click{' '}
+            <strong>SEND TO CALL</strong>.
+          </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-sm">
+            <table className="w-full min-w-[1040px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="w-10 px-3 py-3">
@@ -432,37 +498,55 @@ export default function CallingDevotee({ user, t }) {
                     />
                   </th>
                   <th className="px-3 py-3">Devotee ID</th>
-                  <th className="px-3 py-3">Name</th>
+                  <th className="px-3 py-3">Name &amp; Source</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
-                  <th className="px-3 py-3">Last Outcome</th>
+                  <th className="px-3 py-3">Caller</th>
+                  <th className="px-3 py-3">Outcome / Status</th>
                   <th className="px-3 py-3">Calls</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.slice(0, visibleCount).map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-50/80">
+                  <tr key={d.assignment_id} className="hover:bg-slate-50/80">
                     <td className="px-3 py-3">
                       <input
                         type="checkbox"
-                        checked={selectedIds.has(d.id)}
-                        onChange={() => toggleSelectDevotee(d.id)}
+                        checked={selectedIds.has(d.assignment_id)}
+                        onChange={() => toggleSelectRow(d.assignment_id)}
                         className="h-3.5 w-3.5 rounded border-slate-300"
                       />
                     </td>
                     <td className="px-3 py-3 font-mono text-xs text-slate-500">{d.devotee_id}</td>
-                    <td className="px-3 py-3 font-semibold text-slate-900">
-                      {d.full_name}
-                      {d.source_module === 'Birthday Management' && (
-                        <span className="ml-1.5 inline-flex rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
-                          Birthday{d.birthday_month ? ` · ${d.birthday_month}` : ''}
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-slate-900">{d.full_name}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditModal(d);
+                            setEditOpen(true);
+                          }}
+                          title="Edit devotee details"
+                          className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                        >
+                          <Pencil className="h-2.5 w-2.5" /> Edit
+                        </button>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
+                          {d.source_module || 'Manual'}
+                          {d.birthday_month ? ` · M${d.birthday_month}` : ''}
                         </span>
-                      )}
+                      </div>
                     </td>
                     <td className="px-3 py-3">
                       {d.contact_no || d.whatsapp_no ? (
-                        <a href={`tel:${d.contact_no || d.whatsapp_no}`} className="inline-flex items-center gap-1 text-indigo-700 hover:underline">
+                        <a
+                          href={`tel:${d.contact_no || d.whatsapp_no}`}
+                          className="inline-flex items-center gap-1 text-indigo-700 hover:underline"
+                        >
                           <Phone className="h-3.5 w-3.5" />
                           {d.contact_no || d.whatsapp_no}
                         </a>
@@ -470,33 +554,52 @@ export default function CallingDevotee({ user, t }) {
                         '—'
                       )}
                     </td>
-                    <td className="max-w-[260px] px-3 py-3 text-xs text-slate-600">
+                    <td className="max-w-[240px] px-3 py-3 text-xs text-slate-600">
                       <span className="block break-words">{d.town_city || '—'}</span>
                       <span className="block break-words text-slate-400">{d.full_address || ''}</span>
                     </td>
+                    <td className="px-3 py-3 text-xs">
+                      {d.assigned_to_name ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 ring-1 ring-indigo-200">
+                          <UserCheck className="h-3 w-3" /> {d.assigned_to_name}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">Unassigned</span>
+                      )}
+                    </td>
                     <td className="px-3 py-3">
-                      <span className="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 bg-slate-100 text-slate-700 ring-slate-200">
-                        {d.last_outcome || 'Not Called'}
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span className="inline-flex w-fit rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200">
+                          {d.last_outcome || 'Not Called'}
+                        </span>
+                        <span
+                          className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${
+                            d.is_completed
+                              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                              : 'bg-rose-50 text-rose-700 ring-rose-200'
+                          }`}
+                        >
+                          {d.is_completed ? 'Completed' : 'Pending'}
+                        </span>
+                      </div>
                     </td>
                     <td className="px-3 py-3 text-center">{d.call_count || 0}</td>
                     <td className="px-3 py-3">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => {
-                            setEditModal(d);
-                            setEditOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
-                        >
-                          <Pencil className="h-3 w-3" /> Edit
-                        </button>
                         <button
                           onClick={() => openLog(d)}
                           className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700"
                         >
                           <PhoneCall className="h-3 w-3" /> Log Call
                         </button>
+                        {!d.is_completed && (
+                          <button
+                            onClick={() => handleMarkCompleted(d)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Mark Completed
+                          </button>
+                        )}
                         <button
                           onClick={() => openHistory(d)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
@@ -543,9 +646,7 @@ export default function CallingDevotee({ user, t }) {
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 >
                   {OUTCOMES.map((o) => (
-                    <option key={o} value={o}>
-                      {o}
-                    </option>
+                    <option key={o} value={o}>{o}</option>
                   ))}
                 </select>
               </div>
@@ -617,48 +718,53 @@ export default function CallingDevotee({ user, t }) {
         </div>
       )}
 
-      {/* Assign Modal */}
+      {/* Assign Caller Modal */}
       {assignModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
+          <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900">Assign Caller to Devotees</h3>
+              <h3 className="text-lg font-bold text-slate-900">Assign Caller</h3>
               <button onClick={() => setAssignModal(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={submitAssign} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <p className="mb-1 text-xs font-semibold text-slate-700">Devotees</p>
-                  <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 p-2">
-                    {devotees.map((d) => (
-                      <label key={d.id} className="flex items-center gap-2 px-1 py-1 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={assignForm.devotee_ids.includes(d.id)}
-                          onChange={() => toggleSelect(d.id, 'devotee_ids')}
-                        />
-                        <span>{d.full_name}</span>
-                      </label>
-                    ))}
-                  </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold text-slate-700">
+                  Calling Queue Entries ({assignForm.assignment_ids.length} selected)
+                </p>
+                <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 p-2">
+                  {devotees.map((d) => (
+                    <label key={d.assignment_id} className="flex items-center gap-2 px-1 py-1 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={assignForm.assignment_ids.includes(d.assignment_id)}
+                        onChange={() => {
+                          setAssignForm((prev) => {
+                            const set = new Set(prev.assignment_ids);
+                            if (set.has(d.assignment_id)) set.delete(d.assignment_id);
+                            else set.add(d.assignment_id);
+                            return { ...prev, assignment_ids: Array.from(set) };
+                          });
+                        }}
+                      />
+                      <span>{d.full_name} ({d.source_module || 'Manual'})</span>
+                    </label>
+                  ))}
                 </div>
-                <div>
-                  <p className="mb-1 text-xs font-semibold text-slate-700">Callers</p>
-                  <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 p-2">
-                    {users.map((u) => (
-                      <label key={u.id} className="flex items-center gap-2 px-1 py-1 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={assignForm.caller_ids.includes(u.id)}
-                          onChange={() => toggleSelect(u.id, 'caller_ids')}
-                        />
-                        <span>{u.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Caller</label>
+                <select
+                  value={assignForm.caller_id}
+                  onChange={(e) => setAssignForm({ ...assignForm, caller_id: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="">Select caller...</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
+                  ))}
+                </select>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -695,6 +801,7 @@ export default function CallingDevotee({ user, t }) {
           </div>
         </div>
       )}
+
       <DevoteeModal
         isOpen={editOpen}
         onClose={() => setEditOpen(false)}

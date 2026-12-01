@@ -212,6 +212,7 @@ export default function Layout({
     { id: 'insights', label: t.navInsights, icon: BarChart3, perm: 'insights' },
     { id: 'recent-activity', label: t.navRecentActivity || 'Recent Activity Log', icon: History, perm: 'recent_activity' },
     { id: 'marquee', label: t.navMarquee, icon: Megaphone, perm: 'marquee' },
+    { id: 'devotee-greetings', label: t.navMessengerTool || 'Messenger Tool', icon: MessageSquareText, perm: 'devotee_greetings' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const callingItems = [
@@ -735,7 +736,10 @@ export default function Layout({
               { title: 'Devotee Care', items: directoryItems },
               { title: t.navParcels, items: parcelItems },
               { title: 'Data Management', items: dataItems },
-            { title: t.navCallingManagement || 'Calling Management', items: callingItems },
+              {
+                title: t.navCallingManagement || 'Calling Management',
+                items: callingItems,
+              },
             ]
               .filter((g) => g.items.length > 0)
               .map((group) => (

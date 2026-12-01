@@ -48,24 +48,60 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
-  const adminOnly = requirePermission ? requirePermission('calling_management') : (_req, _res, next) => next();
+  const adminOnly = requirePermission
+    ? requirePermission('calling_management')
+    : (_req, _res, next) => next();
 
-  // ---------- Devotee Calling ----------
+  // ---------- Devotee Calling (Strictly Selection-Based) ----------
   router.get('/devotee/list', async (req, res, next) => {
     try {
-      const result = await db.query(`
-        SELECT d.id, d.devotee_id, d.full_name, d.initiated_name, d.contact_no,
-               d.whatsapp_no, d.town_city, d.full_address,
-               (SELECT l.outcome FROM devotee_call_logs l
-                 WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_outcome,
-               (SELECT l.called_at FROM devotee_call_logs l
-                 WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_called_at,
-               (SELECT COUNT(*)::int FROM devotee_call_logs l WHERE l.devotee_id = d.id) AS call_count
-          FROM devotee_data d
-         WHERE d.deleted_at IS NULL
-           AND COALESCE(TRIM(d.full_address), '') <> ''
-         ORDER BY d.full_name ASC
-      `);
+      const isAdmin = req.user?.role === 'admin';
+      const params = [];
+      const conditions = ['d.deleted_at IS NULL'];
+      if (!isAdmin) {
+        params.push(req.user.id);
+        conditions.push(`(a.assigned_to = $${params.length} OR a.assigned_to IS NULL)`);
+      }
+
+      const result = await db.query(
+        `SELECT a.id AS assignment_id,
+                a.devotee_id AS devotee_pk,
+                a.source_module,
+                a.source_record_id,
+                a.calling_type,
+                a.assigned_to,
+                u.name AS assigned_to_name,
+                ab.name AS assigned_by_name,
+                a.status,
+                a.is_completed,
+                a.completed_at,
+                cb.name AS completed_by_name,
+                a.follow_up_date,
+                a.notes,
+                a.birthday_month,
+                a.created_at AS sent_at,
+                d.id,
+                d.devotee_id,
+                d.full_name,
+                d.initiated_name,
+                d.contact_no,
+                d.whatsapp_no,
+                d.town_city,
+                d.full_address,
+                (SELECT l.outcome FROM devotee_call_logs l
+                  WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_outcome,
+                (SELECT l.called_at FROM devotee_call_logs l
+                  WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_called_at,
+                (SELECT COUNT(*)::int FROM devotee_call_logs l WHERE l.devotee_id = d.id) AS call_count
+           FROM devotee_calling_assignments a
+           JOIN devotee_data d ON d.id = a.devotee_id
+           LEFT JOIN users u ON u.id = a.assigned_to
+           LEFT JOIN users ab ON ab.id = a.assigned_by
+           LEFT JOIN users cb ON cb.id = a.completed_by
+          WHERE ${conditions.join(' AND ')}
+          ORDER BY a.is_completed ASC, a.created_at DESC, a.id DESC`,
+        params
+      );
       res.json({ devotees: result.rows });
     } catch (err) {
       next(err);
@@ -79,10 +115,10 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       let where = '';
       if (!isAdmin) {
         params.push(req.user.id);
-        where = 'WHERE a.assigned_to = $1';
+        where = 'WHERE a.assigned_to = $1 OR a.assigned_to IS NULL';
       }
       const result = await db.query(
-        `SELECT a.*, d.full_name, d.devotee_id, d.contact_no, d.town_city,
+        `SELECT a.*, d.full_name, d.devotee_id, d.contact_no, d.town_city, d.full_address,
                 u.name AS assigned_to_name, ab.name AS assigned_by_name
            FROM devotee_calling_assignments a
            JOIN devotee_data d ON d.id = a.devotee_id
@@ -98,44 +134,143 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
+  // Bulk assign caller to existing selection-based devotee calling entries
   router.post('/devotee/assignments', adminOnly, async (req, res, next) => {
     try {
       const body = req.body || {};
-      const devoteeIds = Array.isArray(body.devotee_ids)
-        ? body.devotee_ids
-        : [body.devotee_id];
-      const callerIds = Array.isArray(body.caller_ids)
-        ? body.caller_ids
-        : [body.assigned_to];
-      const ids = [...new Set(devoteeIds.map(toId).filter(Boolean))];
-      const callers = [...new Set(callerIds.map(toId).filter(Boolean))];
-      if (!ids.length) return res.status(400).json({ error: 'At least one devotee is required' });
-      if (!callers.length) return res.status(400).json({ error: 'At least one caller is required' });
-
-      const created = [];
-      for (const devoteeId of ids) {
-        for (const callerId of callers) {
-          const exists = await db.query(
-            'SELECT id FROM devotee_calling_assignments WHERE devotee_id = $1 AND assigned_to = $2',
-            [devoteeId, callerId]
-          );
-          if (exists.rows.length) continue;
-          const inserted = await db.query(
-            `INSERT INTO devotee_calling_assignments
-               (devotee_id, assigned_to, assigned_by, follow_up_date, notes)
-             VALUES ($1, $2, $3, $4, $5)
-             RETURNING *`,
-            [devoteeId, callerId, req.user.id, cleanText(body.follow_up_date), cleanText(body.notes)]
-          );
-          created.push(inserted.rows[0]);
-          await logAudit(db, req.user, 'CREATE_DEVOTEE_CALL_ASSIGNMENT', 'devotee_calling_assignments', inserted.rows[0].id, `Assigned devotee #${devoteeId} to caller #${callerId}`);
-        }
+      const devoteeIds = Array.isArray(body.devotee_ids) ? body.devotee_ids : [body.devotee_id];
+      const assignmentIds = Array.isArray(body.assignment_ids) ? body.assignment_ids : [];
+      const callerId = toId(
+        Array.isArray(body.caller_ids) ? body.caller_ids[0] : body.assigned_to
+      );
+      if (!callerId) return res.status(400).json({ error: 'A valid caller is required' });
+      if (badDate(body.follow_up_date)) {
+        return res.status(400).json({ error: 'follow_up_date must be YYYY-MM-DD' });
       }
-      res.status(201).json({ created: created.length, assignments: created });
+
+      const aIds = [...new Set(assignmentIds.map(toId).filter(Boolean))];
+      const dIds = [...new Set(devoteeIds.map(toId).filter(Boolean))];
+      if (!aIds.length && !dIds.length) {
+        return res.status(400).json({ error: 'At least one calling record is required' });
+      }
+
+      let updated = 0;
+      if (aIds.length) {
+        const resUpd = await db.query(
+          `UPDATE devotee_calling_assignments
+              SET assigned_to = $1,
+                  assigned_by = $2,
+                  follow_up_date = COALESCE($3, follow_up_date),
+                  notes = COALESCE($4, notes),
+                  updated_at = NOW()
+            WHERE id = ANY($5::int[])`,
+          [callerId, req.user.id, cleanText(body.follow_up_date), cleanText(body.notes), aIds]
+        );
+        updated = resUpd.rowCount || 0;
+      } else {
+        const resUpd = await db.query(
+          `UPDATE devotee_calling_assignments
+              SET assigned_to = $1,
+                  assigned_by = $2,
+                  follow_up_date = COALESCE($3, follow_up_date),
+                  notes = COALESCE($4, notes),
+                  updated_at = NOW()
+            WHERE devotee_id = ANY($5::int[]) AND is_completed = FALSE`,
+          [callerId, req.user.id, cleanText(body.follow_up_date), cleanText(body.notes), dIds]
+        );
+        updated = resUpd.rowCount || 0;
+      }
+
+      await logAudit(
+        db,
+        req.user,
+        'ASSIGN_DEVOTEE_CALLING',
+        'devotee_calling_assignments',
+        null,
+        `Assigned ${updated} devotee calling entry(ies) to caller #${callerId}`
+      );
+      res.json({ updated });
     } catch (err) {
       next(err);
     }
   });
+
+  // Strict selection-based SEND TO CALL handler (Birthday, Anniversary, Devotee Master, etc.)
+  async function handleSendToDevoteeCalling(req, res, next) {
+    try {
+      const body = req.body || {};
+      const ids = Array.isArray(body.devotee_ids) ? body.devotee_ids : [body.devotee_id];
+      const devoteeIds = [...new Set(ids.map(toId).filter(Boolean))];
+      if (!devoteeIds.length) {
+        return res.status(400).json({ error: 'At least one devotee_id is required' });
+      }
+
+      const sourceModule =
+        cleanText(body.source_module) ||
+        (req.path.includes('from-birthday') ? 'Birthday Management' : 'Devotee Master');
+      const callingType = cleanText(body.calling_type) || 'devotee_calling';
+      const month =
+        body.month === undefined || body.month === null || body.month === ''
+          ? null
+          : Number(body.month);
+      if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) {
+        return res.status(400).json({ error: 'month must be 1-12 or null' });
+      }
+      const assignedTo = toId(body.assigned_to);
+      const notes = cleanText(body.notes);
+
+      let created = 0;
+      let skipped = 0;
+      const createdRows = [];
+
+      for (const devoteeId of devoteeIds) {
+        const existsDevotee = await db.query(
+          'SELECT id FROM devotee_data WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
+          [devoteeId]
+        );
+        if (!existsDevotee.rows.length) {
+          skipped += 1;
+          continue;
+        }
+
+        const inserted = await db.query(
+          `INSERT INTO devotee_calling_assignments
+             (devotee_id, assigned_to, assigned_by, status, source_module, source_ref, source_record_id, calling_type, birthday_month, created_by, notes, is_completed)
+           VALUES ($1, $2, $3, 'Not Called', $4, $4, $1, $5, $6, $3, $7, FALSE)
+           ON CONFLICT (source_module, source_record_id, calling_type) WHERE is_completed = FALSE
+           DO NOTHING
+           RETURNING *`,
+          [devoteeId, assignedTo, req.user.id, sourceModule, callingType, month, notes]
+        );
+        if (inserted.rows.length) {
+          created += 1;
+          createdRows.push(inserted.rows[0]);
+          await logAudit(
+            db,
+            req.user,
+            'SEND_TO_DEVOTEE_CALLING',
+            'devotee_data',
+            devoteeId,
+            `Sent devotee #${devoteeId} from ${sourceModule} to Devotee Calling`
+          );
+        } else {
+          skipped += 1;
+        }
+      }
+
+      res.status(201).json({
+        created,
+        skipped,
+        total: devoteeIds.length,
+        assignments: createdRows,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  router.post('/devotee/send', handleSendToDevoteeCalling);
+  router.post('/devotee/from-birthday', handleSendToDevoteeCalling);
 
   router.post('/devotee/call-log', async (req, res, next) => {
     try {
@@ -156,22 +291,66 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
            (assignment_id, devotee_id, caller_id, outcome, remarks, follow_up_date)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
-        [assignmentId, devoteeId, req.user.id, outcome, cleanText(body.remarks || body.notes), cleanText(body.follow_up_date)]
+        [
+          assignmentId,
+          devoteeId,
+          req.user.id,
+          outcome,
+          cleanText(body.remarks || body.notes),
+          cleanText(body.follow_up_date),
+        ]
       );
       const log = result.rows[0];
 
       if (assignmentId) {
+        const nextStatus =
+          outcome === 'Call Completed'
+            ? 'Called'
+            : outcome === 'Call Back Required'
+            ? 'Follow-up Pending'
+            : null;
         await db.query(
           `UPDATE devotee_calling_assignments
-              SET status = CASE WHEN $2 = 'Call Completed' THEN 'Called' ELSE status END,
+              SET status = COALESCE($2, status),
+                  follow_up_date = COALESCE($3, follow_up_date),
                   updated_at = NOW()
             WHERE id = $1`,
-          [assignmentId, outcome]
+          [assignmentId, nextStatus, cleanText(body.follow_up_date)]
         );
       }
 
       await logAudit(db, req.user, 'DEVOTEE_CALL_LOG', 'devotee_data', devoteeId, `Call outcome: ${outcome}`);
       res.status(201).json({ log });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/devotee/complete/:id', async (req, res, next) => {
+    try {
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid assignment id' });
+      const upd = await db.query(
+        `UPDATE devotee_calling_assignments
+            SET is_completed = TRUE,
+                status = 'Called',
+                completed_at = NOW(),
+                completed_by = $2,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, req.user.id]
+      );
+      if (!upd.rows.length) return res.status(404).json({ error: 'Calling entry not found' });
+      await logAudit(
+        db,
+        req.user,
+        'COMPLETE_DEVOTEE_CALLING',
+        'devotee_calling_assignments',
+        id,
+        `Marked devotee calling #${id} as completed`
+      );
+      res.json({ assignment: upd.rows[0] });
     } catch (err) {
       next(err);
     }
@@ -197,192 +376,69 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
 
   router.get('/devotee/summary', async (req, res, next) => {
     try {
-      const result = await db.query(`
-        SELECT
-          (SELECT COUNT(*)::int FROM devotee_data WHERE deleted_at IS NULL AND COALESCE(TRIM(full_address), '') <> '') AS total,
-          (SELECT COUNT(DISTINCT devotee_id)::int FROM devotee_call_logs WHERE outcome = 'Call Completed') AS called,
-          (SELECT COUNT(*)::int FROM devotee_data d WHERE d.deleted_at IS NULL AND COALESCE(TRIM(d.full_address), '') <> ''
-             AND NOT EXISTS (SELECT 1 FROM devotee_call_logs l WHERE l.devotee_id = d.id AND l.outcome = 'Call Completed')) AS not_called,
-          (SELECT COUNT(*)::int FROM devotee_call_logs WHERE follow_up_date IS NOT NULL AND follow_up_date >= CURRENT_DATE) AS followups_pending
-      `);
+      const isAdmin = req.user?.role === 'admin';
+      const params = isAdmin ? [] : [req.user.id];
+      const userScope = isAdmin ? '' : 'AND (a.assigned_to = $1 OR a.assigned_to IS NULL)';
+      const result = await db.query(
+        `SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE a.is_completed = TRUE)::int AS called,
+          COUNT(*) FILTER (WHERE a.is_completed = FALSE)::int AS not_called,
+          COUNT(*) FILTER (WHERE a.is_completed = FALSE AND a.follow_up_date IS NOT NULL AND a.follow_up_date >= CURRENT_DATE)::int AS followups_pending
+         FROM devotee_calling_assignments a
+         JOIN devotee_data d ON d.id = a.devotee_id
+        WHERE d.deleted_at IS NULL ${userScope}`,
+        params
+      );
       res.json({ summary: result.rows[0] });
     } catch (err) {
       next(err);
     }
   });
 
-  // ---------- Parcel Calling ----------
-  router.get('/parcel/list', async (req, res, next) => {
+  router.post('/devotee/assignments/delete', async (req, res, next) => {
     try {
-      const result = await db.query(`
-        SELECT p.id, p.parcel_code, p.full_name, p.contact_no, p.town_city,
-               p.parcel_category, p.workflow_status, p.delivery_method,
-               (SELECT COUNT(*)::int FROM parcel_call_logs l WHERE l.parcel_id = p.id AND l.call_type = 'Pre-Calling') AS pre_calls,
-               (SELECT COUNT(*)::int FROM parcel_call_logs l WHERE l.parcel_id = p.id AND l.call_type = 'Post-Calling') AS post_calls
-          FROM parcels p
-         WHERE COALESCE(p.is_archived, FALSE) = FALSE
-         ORDER BY p.updated_at DESC, p.id DESC
-      `);
-      res.json({ parcels: result.rows });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.post('/parcel/call-log', async (req, res, next) => {
-    try {
-      const body = req.body || {};
-      const parcelId = toId(body.parcel_id || body.parcelId);
-      if (!parcelId) return res.status(400).json({ error: 'A valid parcel_id is required' });
-      const callType = String(body.call_type || body.callType || '').trim();
-      if (!['Pre-Calling', 'Post-Calling'].includes(callType)) {
-        return res.status(400).json({ error: 'call_type must be Pre-Calling or Post-Calling' });
+      if (req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'Only admin can remove calling entries' });
       }
-      const outcome = String(body.outcome || '').trim();
-      if (!outcome) return res.status(400).json({ error: 'Call outcome is required' });
+      const assignmentIds = Array.isArray(req.body?.assignment_ids)
+        ? req.body.assignment_ids.map(toId).filter(Boolean)
+        : [];
+      const devoteeIds = Array.isArray(req.body?.ids)
+        ? req.body.ids.map(toId).filter(Boolean)
+        : [];
 
-      const result = await db.query(
-        `INSERT INTO parcel_call_logs
-           (parcel_id, call_type, caller_id, outcome, remarks,
-            address_confirmed, recipient_available, delivery_convenient,
-            parcel_received, mahaprasad_feedback, complaint)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING *`,
-        [
-          parcelId,
-          callType,
-          req.user.id,
-          outcome,
-          cleanText(body.remarks || body.notes),
-          body.address_confirmed === undefined ? null : Boolean(body.address_confirmed),
-          body.recipient_available === undefined ? null : Boolean(body.recipient_available),
-          body.delivery_convenient === undefined ? null : Boolean(body.delivery_convenient),
-          body.parcel_received === undefined ? null : Boolean(body.parcel_received),
-          cleanText(body.mahaprasad_feedback),
-          cleanText(body.complaint),
-        ]
-      );
-      const log = result.rows[0];
-      await logAudit(db, req.user, 'PARCEL_CALL_LOG', 'parcels', parcelId, `${callType}: ${outcome}`);
-      res.status(201).json({ log });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.get('/parcel/history/:parcelId', async (req, res, next) => {
-    try {
-      const parcelId = toId(req.params.parcelId);
-      if (!parcelId) return res.status(400).json({ error: 'Invalid parcel id' });
-      const result = await db.query(
-        `SELECT l.*, u.name AS caller_name
-           FROM parcel_call_logs l
-           LEFT JOIN users u ON u.id = l.caller_id
-          WHERE l.parcel_id = $1
-          ORDER BY l.called_at DESC, l.id DESC`,
-        [parcelId]
-      );
-      res.json({ history: result.rows });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.get('/parcel/summary', async (req, res, next) => {
-    try {
-      const result = await db.query(`
-        SELECT
-          (SELECT COUNT(*)::int FROM parcels WHERE COALESCE(is_archived, FALSE) = FALSE) AS total_parcels,
-          (SELECT COUNT(DISTINCT parcel_id)::int FROM parcel_call_logs WHERE call_type = 'Pre-Calling') AS pre_called,
-          (SELECT COUNT(*)::int FROM parcels p WHERE COALESCE(p.is_archived, FALSE) = FALSE
-             AND NOT EXISTS (SELECT 1 FROM parcel_call_logs l WHERE l.parcel_id = p.id AND l.call_type = 'Pre-Calling')) AS pre_pending,
-          (SELECT COUNT(DISTINCT parcel_id)::int FROM parcel_call_logs WHERE call_type = 'Post-Calling') AS post_called,
-          (SELECT COUNT(*)::int FROM parcels p WHERE COALESCE(p.is_archived, FALSE) = FALSE
-             AND NOT EXISTS (SELECT 1 FROM parcel_call_logs l WHERE l.parcel_id = p.id AND l.call_type = 'Post-Calling')) AS post_pending
-      `);
-      res.json({ summary: result.rows[0] });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  // ---------- Automation: Birthday -> Devotee Calling ----------
-  router.post('/devotee/from-birthday', async (req, res, next) => {
-    try {
-      const body = req.body || {};
-      const ids = Array.isArray(body.devotee_ids)
-        ? body.devotee_ids
-        : [body.devotee_id];
-      const devoteeIds = [...new Set(ids.map(toId).filter(Boolean))];
-      if (!devoteeIds.length) {
-        return res.status(400).json({ error: 'At least one devotee_id is required' });
-      }
-      const month = body.month === undefined || body.month === null || body.month === ''
-        ? null
-        : Number(body.month);
-      if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) {
-        return res.status(400).json({ error: 'month must be 1-12 or null' });
-      }
-
-      let created = 0;
-      for (const devoteeId of devoteeIds) {
-        const existing = await db.query(
-          `SELECT id FROM devotee_calling_assignments
-            WHERE devotee_id = $1
-              AND source_module = 'Birthday Management'
-              AND birthday_month IS NOT DISTINCT FROM $2
-            LIMIT 1`,
-          [devoteeId, month]
+      let deleted = 0;
+      if (assignmentIds.length) {
+        const r = await db.query(
+          'DELETE FROM devotee_calling_assignments WHERE id = ANY($1::int[])',
+          [assignmentIds]
         );
-        if (existing.rows.length) continue;
-        await db.query(
-          `INSERT INTO devotee_calling_assignments
-             (devotee_id, assigned_to, assigned_by, status, source_module, source_ref, birthday_month, created_by, notes)
-           VALUES ($1, NULL, $2, 'Not Called', 'Birthday Management', 'Birthday Management', $3, $2, $4)`,
-          [devoteeId, req.user.id, month, cleanText(body.notes)]
+        deleted = r.rowCount || 0;
+      } else if (devoteeIds.length) {
+        const r = await db.query(
+          'DELETE FROM devotee_calling_assignments WHERE devotee_id = ANY($1::int[])',
+          [devoteeIds]
         );
-        created += 1;
-        await logAudit(db, req.user, 'BIRTHDAY_TO_CALLING', 'devotee_data', devoteeId, `Transferred birthday devotee #${devoteeId} to Devotee Calling`);
+        deleted = r.rowCount || 0;
+      } else {
+        return res.status(400).json({ error: 'At least one entry id is required' });
       }
-      res.status(201).json({ created, total: devoteeIds.length });
+
+      await logAudit(
+        db,
+        req.user,
+        'REMOVE_DEVOTEE_CALLING_ENTRIES',
+        'devotee_calling_assignments',
+        null,
+        `Removed ${deleted} devotee calling entry(ies) (call logs preserved)`
+      );
+      res.json({ removed: deleted });
     } catch (err) {
       next(err);
     }
   });
 
-  // ---------- Automation: Parcel -> Pre-Calling ----------
-  router.post('/parcel/pre-call', async (req, res, next) => {
-    try {
-      const body = req.body || {};
-      const parcelId = toId(body.parcel_id || body.parcelId);
-      if (!parcelId) return res.status(400).json({ error: 'A valid parcel_id is required' });
-
-      const existing = await db.query(
-        `SELECT id FROM parcel_call_logs
-          WHERE parcel_id = $1 AND call_type = 'Pre-Calling'
-          LIMIT 1`,
-        [parcelId]
-      );
-      if (existing.rows.length) {
-        const log = await db.query('SELECT * FROM parcel_call_logs WHERE id = $1', [existing.rows[0].id]);
-        return res.json({ created: false, log: log.rows[0] });
-      }
-
-      const result = await db.query(
-        `INSERT INTO parcel_call_logs
-           (parcel_id, call_type, caller_id, outcome, source, auto_created, remarks)
-         VALUES ($1, 'Pre-Calling', $2, 'Not Called', 'Manual', FALSE, $3)
-         RETURNING *`,
-        [parcelId, req.user.id, cleanText(body.remarks || body.notes)]
-      );
-      await logAudit(db, req.user, 'PARCEL_PRE_CALL', 'parcels', parcelId, 'Created pre-calling entry');
-      res.status(201).json({ created: true, log: result.rows[0] });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  // ---------- Delete call logs ----------
   router.delete('/devotee/call-log/:id', async (req, res, next) => {
     try {
       const id = toId(req.params.id);
@@ -400,14 +456,304 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
-  router.post('/devotee/call-logs/delete', async (req, res, next) => {
+  // ---------- Parcel Calling (Pre-Calling = Selection-Based, Post-Calling = Auto on Delivered) ----------
+  router.get('/parcel/list', async (req, res, next) => {
     try {
-      if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can bulk delete call logs' });
-      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(toId).filter(Boolean) : [];
-      if (!ids.length) return res.status(400).json({ error: 'At least one devotee id is required' });
-      const result = await db.query('DELETE FROM devotee_call_logs WHERE devotee_id = ANY($1::int[])', [ids]);
-      await logAudit(db, req.user, 'BULK_DELETE_DEVOTEE_CALL_LOGS', 'devotee_call_logs', null, `Deleted ${result.rowCount} devotee call log(s)`);
-      res.json({ deleted: result.rowCount || 0 });
+      const isAdmin = req.user?.role === 'admin';
+      const params = [];
+      const conditions = ['COALESCE(p.is_archived, FALSE) = FALSE'];
+      // Post-Calling entries must only appear for Delivered parcels
+      conditions.push(`(
+        e.calling_type = 'Pre-Calling'
+        OR (e.calling_type = 'Post-Calling' AND (COALESCE(p.gift_status, '') = 'delivered' OR COALESCE(p.workflow_status, '') ILIKE '%Delivered%'))
+      )`);
+      if (!isAdmin) {
+        params.push(req.user.id);
+        conditions.push(`(e.assigned_to = $${params.length} OR e.assigned_to IS NULL)`);
+      }
+
+      const result = await db.query(
+        `SELECT e.id AS entry_id,
+                e.parcel_id,
+                e.calling_type,
+                e.source_module,
+                e.source_record_id,
+                e.assigned_to,
+                u.name AS assigned_to_name,
+                e.status,
+                e.is_completed,
+                e.completed_at,
+                cb.name AS completed_by_name,
+                e.source,
+                e.notes,
+                e.created_at AS entry_created_at,
+                p.id,
+                p.parcel_code,
+                p.full_name,
+                p.contact_no,
+                p.town_city,
+                p.full_address,
+                p.parcel_category,
+                p.workflow_status,
+                p.gift_status,
+                p.delivery_method,
+                (SELECT l.outcome FROM parcel_call_logs l
+                  WHERE l.parcel_id = p.id AND l.call_type = e.calling_type
+                  ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_outcome,
+                (SELECT l.called_at FROM parcel_call_logs l
+                  WHERE l.parcel_id = p.id AND l.call_type = e.calling_type
+                  ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_called_at,
+                (SELECT COUNT(*)::int FROM parcel_call_logs l
+                  WHERE l.parcel_id = p.id AND l.call_type = e.calling_type) AS call_count
+           FROM parcel_calling_entries e
+           JOIN parcels p ON p.id = e.parcel_id
+           LEFT JOIN users u ON u.id = e.assigned_to
+           LEFT JOIN users cb ON cb.id = e.completed_by
+          WHERE ${conditions.join(' AND ')}
+          ORDER BY e.is_completed ASC, e.updated_at DESC, e.id DESC`,
+        params
+      );
+      res.json({ parcels: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Strict selection-based SEND TO PRE-CALLING (single or bulk)
+  router.post('/parcel/pre-call', async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const rawIds = Array.isArray(body.parcel_ids) ? body.parcel_ids : [body.parcel_id || body.parcelId];
+      const parcelIds = [...new Set(rawIds.map(toId).filter(Boolean))];
+      if (!parcelIds.length) {
+        return res.status(400).json({ error: 'At least one valid parcel_id is required' });
+      }
+      const notes = cleanText(body.remarks || body.notes);
+      const assignedTo = toId(body.assigned_to);
+
+      let created = 0;
+      let skipped = 0;
+      const entries = [];
+
+      for (const parcelId of parcelIds) {
+        const existsParcel = await db.query(
+          'SELECT id FROM parcels WHERE id = $1 AND COALESCE(is_archived, FALSE) = FALSE LIMIT 1',
+          [parcelId]
+        );
+        if (!existsParcel.rows.length) {
+          skipped += 1;
+          continue;
+        }
+        const inserted = await db.query(
+          `INSERT INTO parcel_calling_entries
+             (parcel_id, source_module, source_record_id, calling_type, assigned_to, created_by, status, is_completed, source, notes)
+           VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, $3, 'Not Called', FALSE, 'Manual', $4)
+           ON CONFLICT (parcel_id, calling_type) DO NOTHING
+           RETURNING *`,
+          [parcelId, assignedTo, req.user.id, notes]
+        );
+        if (inserted.rows.length) {
+          created += 1;
+          entries.push(inserted.rows[0]);
+          await logAudit(db, req.user, 'PARCEL_PRE_CALL', 'parcels', parcelId, 'Sent parcel to Pre-Calling');
+        } else {
+          skipped += 1;
+        }
+      }
+
+      res.status(created > 0 ? 201 : 200).json({
+        created: parcelIds.length === 1 ? created > 0 : created,
+        created_count: created,
+        skipped,
+        total: parcelIds.length,
+        entries,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Assign caller to parcel calling entry
+  router.patch('/parcel/entry/:id', adminOnly, async (req, res, next) => {
+    try {
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid entry id' });
+      const body = req.body || {};
+      const assignedTo = body.assigned_to === null || body.assigned_to === '' ? null : toId(body.assigned_to);
+      const upd = await db.query(
+        `UPDATE parcel_calling_entries
+            SET assigned_to = $2,
+                notes = COALESCE($3, notes),
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, assignedTo, cleanText(body.notes)]
+      );
+      if (!upd.rows.length) return res.status(404).json({ error: 'Parcel calling entry not found' });
+      await logAudit(db, req.user, 'ASSIGN_PARCEL_CALLING', 'parcel_calling_entries', id, `Assigned parcel calling #${id} to caller #${assignedTo || 'unassigned'}`);
+      res.json({ entry: upd.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Log call outcome (never auto-completes; staff must click Mark as Completed)
+  router.post('/parcel/call-log', async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const parcelId = toId(body.parcel_id || body.parcelId);
+      if (!parcelId) return res.status(400).json({ error: 'A valid parcel_id is required' });
+      const callType = String(body.call_type || body.callType || '').trim();
+      if (!['Pre-Calling', 'Post-Calling'].includes(callType)) {
+        return res.status(400).json({ error: 'call_type must be Pre-Calling or Post-Calling' });
+      }
+      const outcome = String(body.outcome || '').trim();
+      if (!outcome) return res.status(400).json({ error: 'Call outcome is required' });
+
+      const entryRes = await db.query(
+        'SELECT id FROM parcel_calling_entries WHERE parcel_id = $1 AND calling_type = $2 LIMIT 1',
+        [parcelId, callType]
+      );
+      const entryId = entryRes.rows[0]?.id || toId(body.entry_id) || null;
+      if (!entryId) {
+        return res.status(400).json({ error: `No active ${callType} entry exists for this parcel` });
+      }
+
+      const result = await db.query(
+        `INSERT INTO parcel_call_logs
+           (entry_id, parcel_id, call_type, caller_id, outcome, remarks,
+            address_confirmed, recipient_available, delivery_convenient,
+            parcel_received, mahaprasad_feedback, complaint, source, auto_created)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'Manual', FALSE)
+         RETURNING *`,
+        [
+          entryId,
+          parcelId,
+          callType,
+          req.user.id,
+          outcome,
+          cleanText(body.remarks || body.notes),
+          body.address_confirmed === undefined ? null : Boolean(body.address_confirmed),
+          body.recipient_available === undefined ? null : Boolean(body.recipient_available),
+          body.delivery_convenient === undefined ? null : Boolean(body.delivery_convenient),
+          body.parcel_received === undefined ? null : Boolean(body.parcel_received),
+          cleanText(body.mahaprasad_feedback),
+          cleanText(body.complaint),
+        ]
+      );
+
+      await db.query(
+        `UPDATE parcel_calling_entries
+            SET status = $2,
+                updated_at = NOW()
+          WHERE id = $1`,
+        [entryId, outcome]
+      );
+
+      const log = result.rows[0];
+      await logAudit(db, req.user, 'PARCEL_CALL_LOG', 'parcels', parcelId, `${callType}: ${outcome}`);
+      res.status(201).json({ log });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Manual completion for parcel calling (Pre-Calling or Post-Calling)
+  router.post('/parcel/complete/:id', async (req, res, next) => {
+    try {
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid entry id' });
+      const upd = await db.query(
+        `UPDATE parcel_calling_entries
+            SET is_completed = TRUE,
+                status = 'Completed',
+                completed_at = NOW(),
+                completed_by = $2,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, req.user.id]
+      );
+      if (!upd.rows.length) return res.status(404).json({ error: 'Parcel calling entry not found' });
+      await logAudit(
+        db,
+        req.user,
+        'COMPLETE_PARCEL_CALLING',
+        'parcel_calling_entries',
+        id,
+        `Marked ${upd.rows[0].calling_type} #${id} as completed`
+      );
+      res.json({ entry: upd.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/parcel/history/:parcelId', async (req, res, next) => {
+    try {
+      const parcelId = toId(req.params.parcelId);
+      if (!parcelId) return res.status(400).json({ error: 'Invalid parcel id' });
+      const params = [parcelId];
+      let typeFilter = '';
+      if (req.query.call_type && ['Pre-Calling', 'Post-Calling'].includes(String(req.query.call_type))) {
+        params.push(String(req.query.call_type));
+        typeFilter = `AND l.call_type = $2`;
+      }
+      const result = await db.query(
+        `SELECT l.*, u.name AS caller_name
+           FROM parcel_call_logs l
+           LEFT JOIN users u ON u.id = l.caller_id
+          WHERE l.parcel_id = $1 ${typeFilter}
+          ORDER BY l.called_at DESC, l.id DESC`,
+        params
+      );
+      res.json({ history: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/parcel/summary', async (req, res, next) => {
+    try {
+      const result = await db.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE e.calling_type = 'Pre-Calling')::int AS pre_total,
+          COUNT(*) FILTER (WHERE e.calling_type = 'Pre-Calling' AND e.is_completed = TRUE)::int AS pre_called,
+          COUNT(*) FILTER (WHERE e.calling_type = 'Pre-Calling' AND e.is_completed = FALSE)::int AS pre_pending,
+          COUNT(*) FILTER (WHERE e.calling_type = 'Post-Calling')::int AS post_total,
+          COUNT(*) FILTER (WHERE e.calling_type = 'Post-Calling' AND e.is_completed = TRUE)::int AS post_called,
+          COUNT(*) FILTER (WHERE e.calling_type = 'Post-Calling' AND e.is_completed = FALSE)::int AS post_pending
+        FROM parcel_calling_entries e
+        JOIN parcels p ON p.id = e.parcel_id
+        WHERE COALESCE(p.is_archived, FALSE) = FALSE
+      `);
+      res.json({ summary: result.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/parcel/entries/delete', async (req, res, next) => {
+    try {
+      if (req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'Only admin can remove parcel calling entries' });
+      }
+      const entryIds = Array.isArray(req.body?.entry_ids)
+        ? req.body.entry_ids.map(toId).filter(Boolean)
+        : [];
+      if (!entryIds.length) {
+        return res.status(400).json({ error: 'At least one entry_id is required' });
+      }
+      const r = await db.query('DELETE FROM parcel_calling_entries WHERE id = ANY($1::int[])', [entryIds]);
+      await logAudit(
+        db,
+        req.user,
+        'REMOVE_PARCEL_CALLING_ENTRIES',
+        'parcel_calling_entries',
+        null,
+        `Removed ${r.rowCount || 0} parcel calling entry(ies) (call logs preserved)`
+      );
+      res.json({ removed: r.rowCount || 0 });
     } catch (err) {
       next(err);
     }
@@ -425,19 +771,6 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       await db.query('DELETE FROM parcel_call_logs WHERE id = $1', [id]);
       await logAudit(db, req.user, 'DELETE_PARCEL_CALL_LOG', 'parcel_call_logs', id, 'Deleted parcel call log');
       res.json({ ok: true });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.post('/parcel/call-logs/delete', async (req, res, next) => {
-    try {
-      if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can bulk delete call logs' });
-      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(toId).filter(Boolean) : [];
-      if (!ids.length) return res.status(400).json({ error: 'At least one parcel id is required' });
-      const result = await db.query('DELETE FROM parcel_call_logs WHERE parcel_id = ANY($1::int[])', [ids]);
-      await logAudit(db, req.user, 'BULK_DELETE_PARCEL_CALL_LOGS', 'parcel_call_logs', null, `Deleted ${result.rowCount} parcel call log(s)`);
-      res.json({ deleted: result.rowCount || 0 });
     } catch (err) {
       next(err);
     }

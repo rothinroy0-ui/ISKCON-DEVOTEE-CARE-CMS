@@ -1102,6 +1102,29 @@ export default function Parcels({ user }) {
                 </button>
                 <button
                   type="button"
+                  disabled={bulkBusy}
+                  onClick={async () => {
+                    if (selectedIds.size === 0) return;
+                    try {
+                      const res = await apiRequest('/api/calling/parcel/pre-call', {
+                        method: 'POST',
+                        body: JSON.stringify({ parcel_ids: Array.from(selectedIds) }),
+                      });
+                      toast.success(
+                        `${res.created_count || 0} parcel(s) sent to Pre-Calling${res.skipped ? ` (${res.skipped} duplicate skipped)` : ''}.`
+                      );
+                      setSelectedIds(new Set());
+                    } catch (err) {
+                      toast.error(err.message || 'Failed to send to pre-calling');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <PhoneCall className="h-3.5 w-3.5" />
+                  SEND TO PRE-CALLING
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSelectedIds(new Set())}
                   className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
@@ -1372,7 +1395,7 @@ export default function Parcels({ user }) {
                                 className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                               >
                                 <PhoneCall className="h-3.5 w-3.5" />
-                                Pre-Call
+                                SEND TO PRE-CALLING
                               </button>
                               <button
                                 type="button"

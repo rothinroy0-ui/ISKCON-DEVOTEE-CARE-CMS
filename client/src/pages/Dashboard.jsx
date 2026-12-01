@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Users,
   Cake,
@@ -16,10 +16,97 @@ import {
   XCircle,
   Truck,
   Bike,
+  Heart,
+  MessageCircle,
+  Sun,
+  Star,
+  ChevronRight,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import StatCard from '../components/StatCard';
 import PageSkeleton from '../components/PageSkeleton';
+
+// ─── Greeting Dropdown ────────────────────────────────────────────────────────
+function GreetingDropdown({ devotee, type, onNavigate }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const phone = devotee.phone || devotee.contact_no || devotee.whatsapp_no || '';
+  const name = devotee.full_name || devotee.full_name || '';
+
+  const buildWAUrl = (msgTemplate) => {
+    const msg = msgTemplate.replace(/\{Name\}/g, name);
+    const num = phone.replace(/\D/g, '');
+    return `https://wa.me/${num.startsWith('91') ? num : '91' + num}?text=${encodeURIComponent(msg)}`;
+  };
+
+  const BIRTHDAY_MSG = `Hare Krishna ${name}! 🎂 Wishing you a very Happy Krishna Conscious Birthday! May Sri Sri Radha Madhav shower Their choicest blessings upon you and your family. — ISKCON Durgapur`;
+  const ANNIVERSARY_MSG = `Hare Krishna ${name}! 💐 Wishing you a blessed and blissful Marriage Anniversary! May Sri Sri Radha Madhav bless your family with devotion, harmony, and peace. — ISKCON Durgapur`;
+  const FESTIVAL_MSG = `Hare Krishna ${name}! 🙏 Wishing you and your family a blessed and joyful festival! May Sri Sri Radha Madhav's divine grace be always with you. — ISKCON Durgapur`;
+  const SPECIAL_MSG = `Hare Krishna ${name}! 🌸 Sending you special devotional blessings from ISKCON Durgapur (RADHAPUR Devotee Care). May Lord Sri Krishna guide and protect you always. 🙏`;
+
+  const options = [
+    ...(type === 'birthday' ? [{ label: '🎂 Birthday Wishes', msg: BIRTHDAY_MSG, color: 'text-pink-700' }] : []),
+    ...(type === 'anniversary' ? [{ label: '💐 Anniversary Wishes', msg: ANNIVERSARY_MSG, color: 'text-rose-700' }] : []),
+    { label: '🎉 Festival Greetings', msg: FESTIVAL_MSG, color: 'text-amber-700' },
+    { label: '🌸 Special Devotional Greeting', msg: SPECIAL_MSG, color: 'text-indigo-700' },
+    { divider: true },
+    { label: '✉️ Open Messenger Tool', action: () => { onNavigate('devotee-greetings'); }, color: 'text-slate-700' },
+  ];
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 transition"
+      >
+        <MessageCircle className="h-3.5 w-3.5" />
+        Send Greeting
+        <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+          {options.map((opt, i) =>
+            opt.divider ? (
+              <div key={i} className="my-1 border-t border-slate-100" />
+            ) : opt.action ? (
+              <button
+                key={i}
+                type="button"
+                onClick={() => { setOpen(false); opt.action(); }}
+                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium hover:bg-slate-50 transition ${opt.color}`}
+              >
+                <ChevronRight className="h-3.5 w-3.5 opacity-60" />
+                {opt.label}
+              </button>
+            ) : (
+              <a
+                key={i}
+                href={buildWAUrl(opt.msg)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setOpen(false)}
+                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium hover:bg-slate-50 transition ${opt.color}`}
+              >
+                <ChevronRight className="h-3.5 w-3.5 opacity-60" />
+                {opt.label}
+              </a>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Dashboard({ user, t, onNavigate }) {
   const [data, setData] = useState(null);
@@ -85,6 +172,8 @@ export default function Dashboard({ user, t, onNavigate }) {
   const todayList = data?.todayBirthdays || [];
   const upcomingList = data?.upcoming30Days?.filter((d) => !d.is_birthday_today) || [];
   const logs = data?.recentLogs || [];
+  const todayAnniversaries = data?.todayAnniversaries || [];
+  const upcomingAnniversaries = data?.upcomingAnniversaries?.filter((d) => !d.is_anniversary_today) || [];
 
   // Parcel chart helpers
   const parcelMonths = parcelData?.months || [];
@@ -184,25 +273,28 @@ export default function Dashboard({ user, t, onNavigate }) {
                   </div>
 
                   {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => toggleWish(d)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                        d.wished_this_year
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      {d.wished_this_year ? t.wished : t.markWished}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <GreetingDropdown devotee={d} type="birthday" onNavigate={onNavigate} />
+                      <button
+                        type="button"
+                        onClick={() => toggleWish(d)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                          d.wished_this_year
+                            ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            : 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {d.wished_this_year ? t.wished : t.markWished}
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
             </div>
           )}
 
-          {/* Upcoming 30 Days */}
+          {/* Upcoming 30 Days - Birthdays */}
           <h4 className="mt-7 mb-3 text-sm font-bold text-slate-800">{t.upcoming30Days}</h4>
           {upcomingList.length === 0 ? (
             <div className="rounded-xl bg-slate-50 py-6 text-center text-sm text-slate-500">
@@ -211,7 +303,7 @@ export default function Dashboard({ user, t, onNavigate }) {
           ) : (
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
               {upcomingList.slice(0, 6).map((d) => (
-                <div key={d.id} className="flex items-center justify-between px-4 py-3 text-sm">
+                <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                   <div>
                     <p className="font-semibold text-slate-900">
                       {d.full_name}{' '}
@@ -225,7 +317,8 @@ export default function Dashboard({ user, t, onNavigate }) {
                       {d.dob} • {d.city || d.phone}
                     </p>
                   </div>
-                  <div className="text-right">
+                  <div className="flex items-center gap-2">
+                    <GreetingDropdown devotee={d} type="birthday" onNavigate={onNavigate} />
                     <span className="inline-block rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-200/70">
                       {t.inDays.replace('{n}', d.days_until_birthday)}
                     </span>
@@ -233,6 +326,75 @@ export default function Dashboard({ user, t, onNavigate }) {
                 </div>
               ))}
             </div>
+          )}
+
+          {/* Today's Anniversaries */}
+          {(todayAnniversaries.length > 0 || upcomingAnniversaries.length > 0) && (
+            <>
+              <div className="mt-7 mb-3 flex items-center gap-2">
+                <Heart className="h-4 w-4 text-rose-500" />
+                <h4 className="text-sm font-bold text-slate-800">Today's Anniversaries</h4>
+                {todayAnniversaries.length > 0 && (
+                  <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                    {todayAnniversaries.length} today
+                  </span>
+                )}
+              </div>
+              {todayAnniversaries.length > 0 && (
+                <div className="space-y-3 mb-4">
+                  {todayAnniversaries.map((d) => (
+                    <div
+                      key={`ann-${d.id}`}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-100 bg-rose-50/40 p-4"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900">{d.full_name}</span>
+                          {d.spiritual_name && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                              {d.spiritual_name}
+                            </span>
+                          )}
+                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                            💍 Anniversary
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                          <span className="inline-flex items-center gap-1">
+                            <Phone className="h-3.5 w-3.5" /> {d.phone}
+                          </span>
+                          {d.city && <span>• {d.city}</span>}
+                        </div>
+                      </div>
+                      <GreetingDropdown devotee={d} type="anniversary" onNavigate={onNavigate} />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Upcoming Anniversaries */}
+              {upcomingAnniversaries.length > 0 && (
+                <>
+                  <h5 className="mb-2 text-xs font-semibold text-slate-600">Upcoming Anniversaries (30 days)</h5>
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                    {upcomingAnniversaries.slice(0, 5).map((d) => (
+                      <div key={`uann-${d.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <div>
+                          <p className="font-semibold text-slate-900">{d.full_name}</p>
+                          <p className="text-xs text-slate-500">{d.city || d.phone}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <GreetingDropdown devotee={d} type="anniversary" onNavigate={onNavigate} />
+                          <span className="inline-block rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-200/70">
+                            {t.inDays.replace('{n}', d.days_until_anniversary)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
           )}
         </div>
       </div>
