@@ -13,7 +13,6 @@ export const PERMISSION_OPTIONS = [
   // Parcels
   { key: 'parcels', group: 'Parcels', label: 'Parcels & Gifts', desc: 'View Parcels tab, WhatsApp updates, map & status' },
   { key: 'devotee_greetings', group: 'Parcels', label: 'Devotee Greetings', desc: 'Send birthday & anniversary WhatsApp greetings' },
-  { key: 'devotee_calling', group: 'Parcels', label: 'Devotee Calling', desc: 'Call parcel devotees & log Completed/Pending outcomes' },
 
   // Data Management
   { key: 'recycle_bin', group: 'Data Management', label: 'Recycle Bin', desc: 'Restore or permanently delete deleted devotees' },
@@ -23,14 +22,14 @@ export const PERMISSION_OPTIONS = [
   { key: 'recent_activity', group: 'Data Management', label: 'Recent Activity Log', desc: 'View portal audit & activity history' },
   { key: 'marquee', group: 'Data Management', label: 'Marquee Settings', desc: 'Configure scrolling announcement banner' },
 
-  // Administration
+  // Calling Management
+  { key: 'devotee_calling', group: 'Calling Management', label: 'Devotee Calling', desc: 'View and log devotee calling records' },
+  { key: 'parcel_calling', group: 'Calling Management', label: 'Parcel Calling', desc: 'View and log parcel pre/post calling records' },
+  { key: 'calling_management', group: 'Administration', label: 'Calling Management (Admin)', desc: 'Assign callers and manage calling records' },
   { key: 'users', group: 'Administration', label: 'User Management', desc: 'Create, edit & manage portal users' },
   { key: 'seva_manage', group: 'Administration', label: 'Seva Management (Admin)', desc: 'Assign, reassign, cancel & report on sevas' },
   { key: 'seva_view', group: 'Main', label: 'My Assigned Seva', desc: 'View and update sevas assigned to this user' },
-  { key: 'calling_management', group: 'Administration', label: 'Calling Management (Admin)', desc: 'Assign callers and manage calling records' },
-  { key: 'calling_access', group: 'Main', label: 'Calling Management', desc: 'View and log devotee and parcel calling' },
 ];
-
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: PERMISSION_OPTIONS.map((p) => p.key),
   editor: [
@@ -43,16 +42,17 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcels',
     'devotee_greetings',
     'devotee_calling',
+    'parcel_calling',
     'recycle_bin',
     'duplicate_finder',
     'recent_activity',
     'marquee',
   ],
   staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view',
+    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels', 'seva_view',
+    'dashboard', 'devotees', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling',
   ],
   viewer: [
     'dashboard',
@@ -63,6 +63,7 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcels',
     'devotee_greetings',
     'devotee_calling',
+    'parcel_calling',
     'seva_view',
   ],
 };

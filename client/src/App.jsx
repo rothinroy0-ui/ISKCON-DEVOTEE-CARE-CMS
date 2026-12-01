@@ -209,11 +209,11 @@ export default function App() {
                   <SevaMy user={user} t={t} />
                 )}
               {activePage === 'calling-devotee' &&
-                hasPermission(user, 'calling_access') && (
+                hasPermission(user, 'devotee_calling') && (
                   <CallingDevotee user={user} t={t} />
                 )}
               {activePage === 'calling-parcel' &&
-                hasPermission(user, 'calling_access') && (
+                hasPermission(user, 'parcel_calling') && (
                   <CallingParcel user={user} t={t} />
                 )}
             </Suspense>

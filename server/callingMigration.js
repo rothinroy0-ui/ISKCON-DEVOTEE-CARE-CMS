@@ -171,6 +171,29 @@ async function ensureCallingSchema(db) {
     END $$;
   `).catch(() => {});
 
+  // Upgrade existing users so the two new calling permissions are visible
+  // without manually editing every account. Additive only.
+  const usersRes = await db.query('SELECT id, permissions FROM users');
+  for (const u of usersRes.rows) {
+    if (!u.permissions) continue;
+    let parsed;
+    try { parsed = JSON.parse(u.permissions); } catch { parsed = null; }
+    if (!Array.isArray(parsed)) continue;
+    const set = new Set(parsed);
+    const shouldGrant =
+      set.has('calling_access') ||
+      set.has('devotee_calling') ||
+      set.has('parcels') ||
+      set.has('devotee_greetings');
+    if (!shouldGrant) continue;
+    let changed = false;
+    if (!set.has('devotee_calling')) { set.add('devotee_calling'); changed = true; }
+    if (!set.has('parcel_calling')) { set.add('parcel_calling'); changed = true; }
+    if (changed) {
+      await db.query('UPDATE users SET permissions = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(Array.from(set)), u.id]);
+    }
+  }
+
   return { ok: true };
 }
 

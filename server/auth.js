@@ -42,6 +42,7 @@ const ALL_PERMISSIONS = [
   'parcel_communication',
   'devotee_greetings',
   'devotee_calling',
+  'parcel_calling',
   'recycle_bin',
   'bulk_fix',
   'duplicate_finder',
@@ -73,6 +74,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcel_communication',
     'devotee_greetings',
     'devotee_calling',
+    'parcel_calling',
     'recycle_bin',
     'duplicate_finder',
     'recent_activity',
@@ -81,10 +83,10 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'calling_access',
   ],
   staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'calling_access',
+    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels', 'seva_view', 'calling_access',
+    'dashboard', 'devotees', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling',
   ],
   viewer: [
     'dashboard',
@@ -96,6 +98,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcel_communication',
     'devotee_greetings',
     'devotee_calling',
+    'parcel_calling',
     'seva_view',
     'calling_access',
   ],
