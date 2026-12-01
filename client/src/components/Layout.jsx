@@ -224,7 +224,7 @@ export default function Layout({
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
     { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
-    { id: 'seva-requests', label: t.navSevaRequests || 'সেবা রিকোয়েস্ট (My Assigned Seva)', icon: ListChecks, perm: 'seva_view' },
+    { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const standalone = (id) => standaloneItems.find((item) => item.id === id);
@@ -478,7 +478,7 @@ export default function Layout({
           })()}
 
           {[
-            { key: 'data', label: 'Data Management', icon: Database, items: dataItems, open: dataOpen, setOpen: setDataOpen, ref: dataRef },
+            { key: 'data', label: 'Data Care', icon: Database, items: dataItems, open: dataOpen, setOpen: setDataOpen, ref: dataRef },
           ]
             .filter((g) => g.items.length > 0)
             .map((group) => {
@@ -823,7 +823,7 @@ export default function Layout({
               { title: 'Main', items: standaloneItems },
               { title: 'Devotee Care', items: directoryItems },
               { title: t.navParcels, items: parcelItems },
-              { title: 'Data Management', items: dataItems },
+              { title: 'Data Care', items: dataItems },
               {
                 title: t.navCallingManagement || 'Calling Care',
                 items: callingItems,
