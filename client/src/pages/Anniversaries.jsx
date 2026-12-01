@@ -448,6 +448,8 @@ export default function Anniversaries({ user, t }) {
       subtitle: `${viewTitle} — Name, Anniversary, Phone & Address`,
       dateColumnLabel: 'ANNIVERSARY',
       reportTitle: 'Anniversary List',
+      monthLabel: 'ANNIVERSARY MONTH',
+      reportMonth: (activeMonthObj?.name || 'All Months').toUpperCase(),
       filename: `ISKCON_Durgapur_${label}_Anniversaries.pdf`,
       rows: filteredDevotees.map((d) => {
         const initName = (d.initiated_name || d.spiritual_name || '').trim();
@@ -469,6 +471,9 @@ export default function Anniversaries({ user, t }) {
           date: d.anniversary_iso || d.anniversary_date || '',
           phone: d.contact_no || d.phone || '',
           address: fullAddr,
+          // No anniversary wish-delivery records exist yet, so the PDF shows
+          // "NOT RECORDED" instead of the generation date.
+          deliveryDate: '',
         };
       }),
     });

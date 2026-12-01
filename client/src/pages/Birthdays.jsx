@@ -384,6 +384,8 @@ export default function Birthdays({ user, t }) {
       subtitle: `${viewTitle} — Name, Birthday, Phone & Address`,
       dateColumnLabel: 'BIRTHDAY',
       reportTitle: 'Birthday List',
+      monthLabel: 'BIRTHDAY MONTH',
+      reportMonth: (activeMonthObj?.name || 'All Months').toUpperCase(),
       filename: `ISKCON_Durgapur_${label}_Birthdays.pdf`,
       rows: filteredDevotees.map((d) => {
         const initName = (d.initiated_name || d.spiritual_name || '').trim();
@@ -402,6 +404,7 @@ export default function Birthdays({ user, t }) {
           date: d.dob_iso || d.dob || '',
           phone: d.contact_no || d.phone || '',
           address: fullAddr,
+          deliveryDate: d.wished_at || '',
         };
       }),
     });

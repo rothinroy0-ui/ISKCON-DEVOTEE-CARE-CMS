@@ -123,6 +123,9 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     status: 'active',
     ...bday,
     wished_this_year: Boolean(wishRow && wishRow.channel !== 'GiftOnly'),
+    // Actual date the wish was recorded, used by the celebration PDFs to show
+    // the real delivery month instead of the report generation month.
+    wished_at: wish_wished_at || null,
     gift_status: parcelMap.get(row.id) || wishRow?.gift_status || 'none',
     removed_categories: removedMap.get(row.id) || [],
   };

@@ -114,6 +114,24 @@ function formatReadableDate(raw) {
   return String(raw);
 }
 
+function monthNameFromDate(raw) {
+  if (!raw) return '';
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleString('en-US', { month: 'long' }).toUpperCase();
+}
+
+// The delivery month must come from the actual recorded wish date. When a
+// report covers several delivery months, say so instead of inventing one.
+function getDeliveryMonthLabel(rows) {
+  const months = [
+    ...new Set(rows.map((r) => monthNameFromDate(r.deliveryDate)).filter(Boolean)),
+  ];
+  if (months.length === 0) return 'NOT RECORDED';
+  if (months.length === 1) return months[0];
+  return 'MULTIPLE MONTHS';
+}
+
 export async function exportCelebrationPdf({
   subtitle,
   dateColumnLabel,
@@ -122,6 +140,8 @@ export async function exportCelebrationPdf({
   formatDate = true,
   includeDate = true,
   reportTitle = 'Report',
+  monthLabel = 'MONTH',
+  reportMonth = '',
 }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
@@ -164,10 +184,24 @@ export async function exportCelebrationPdf({
     align: 'right',
   });
 
+  // Month labels: the report month on the left, the real recorded delivery
+  // month on the right (never the PDF generation month).
+  const deliveryMonthLabel = getDeliveryMonthLabel(rows);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...maroon);
+  doc.text(`${monthLabel}: ${reportMonth || 'ALL MONTHS'}`, margin, 65);
+  doc.text(
+    `DELIVERY MONTH: ${deliveryMonthLabel}`,
+    pageWidth - margin,
+    65,
+    { align: 'right' }
+  );
+
   // Maroon divider line
   doc.setDrawColor(...maroon);
   doc.setLineWidth(1.2);
-  doc.line(margin, 60, pageWidth - margin, 60);
+  doc.line(margin, 74, pageWidth - margin, 74);
 
   const head = ['S.NO.', 'DEVOTEE NAME'];
   if (includeDate) head.push(dateColumnLabel);
@@ -210,7 +244,7 @@ export async function exportCelebrationPdf({
   columnStyles[colIndex] = { halign: 'center' };
 
   autoTable(doc, {
-    startY: 70,
+    startY: 84,
     head: [head],
     body,
     theme: 'grid',
