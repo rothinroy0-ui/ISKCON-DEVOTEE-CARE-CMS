@@ -12,6 +12,8 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { extractArea } from '../utils/area';
+import { extractPinCode } from '../utils/pinCode';
 
 const FIELDS = [
   {
@@ -48,7 +50,35 @@ const FIELDS = [
     label: 'Gender',
     presets: ['Male', 'Female'],
   },
+  {
+    // Area and PIN are derived from the address text; the server rewrites only
+    // the matching part of full_address when these tabs are used.
+    key: '__area__',
+    label: 'Area',
+    presets: [],
+    virtual: true,
+  },
+  {
+    key: '__pin_code__',
+    label: 'PIN Code',
+    presets: [],
+    virtual: true,
+  },
 ];
+
+function getFieldValue(devotee, field) {
+  if (!devotee) return '';
+  if (field === '__area__') {
+    return extractArea(
+      devotee.full_address || devotee.address,
+      devotee.town_city || devotee.city
+    );
+  }
+  if (field === '__pin_code__') {
+    return extractPinCode(devotee.full_address || devotee.address);
+  }
+  return devotee[field] ? String(devotee[field]).trim() : '';
+}
 
 export default function BulkCorrection() {
   const toast = useToast();
@@ -109,21 +139,43 @@ export default function BulkCorrection() {
     setVisibleCount(60);
   }, [activeField, mode]);
 
-  const fields = useMemo(
-    () =>
-      FIELDS.map((f) =>
-        f.key === 'teacher_name'
-          ? { ...f, presets: mentorNames.slice(0, 12) }
-          : f
-      ),
-    [mentorNames]
-  );
+  const fields = useMemo(() => {
+    const pinCounts = new Map();
+    const areaCounts = new Map();
+    for (const d of allDevotees) {
+      const pin = extractPinCode(d.full_address || d.address);
+      if (pin) pinCounts.set(pin, (pinCounts.get(pin) || 0) + 1);
+      const area = extractArea(
+        d.full_address || d.address,
+        d.town_city || d.city
+      );
+      if (area) areaCounts.set(area, (areaCounts.get(area) || 0) + 1);
+    }
+    const topValues = (map) =>
+      Array.from(map.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([value]) => value);
+
+    return FIELDS.map((f) => {
+      if (f.key === 'teacher_name') {
+        return { ...f, presets: mentorNames.slice(0, 12) };
+      }
+      if (f.key === '__area__') {
+        return { ...f, presets: topValues(areaCounts) };
+      }
+      if (f.key === '__pin_code__') {
+        return { ...f, presets: topValues(pinCounts) };
+      }
+      return f;
+    });
+  }, [mentorNames, allDevotees]);
   const fieldMeta = fields.find((f) => f.key === activeField) || fields[0];
 
   const groupedValues = useMemo(() => {
     const map = new Map();
     for (const d of allDevotees) {
-      const raw = d[activeField] ? String(d[activeField]).trim() : '';
+      const raw = getFieldValue(d, activeField);
       const key = raw || '(Empty)';
       if (!map.has(key)) {
         map.set(key, { value: raw, display: key, devotees: [] });
@@ -166,6 +218,10 @@ export default function BulkCorrection() {
     }
     if (!targetValue.trim()) {
       toast.error('Enter or choose the corrected value.');
+      return;
+    }
+    if (activeField === '__pin_code__' && !/^\d{6}$/.test(targetValue.trim())) {
+      toast.error('PIN code must be exactly 6 digits.');
       return;
     }
 
@@ -218,7 +274,11 @@ export default function BulkCorrection() {
     const newVal =
       inlineEdits[d.id] !== undefined
         ? inlineEdits[d.id]
-        : d[activeField] || '';
+        : getFieldValue(d, activeField);
+    if (activeField === '__pin_code__' && !/^\d{6}$/.test(String(newVal).trim())) {
+      toast.error('PIN code must be exactly 6 digits.');
+      return;
+    }
     try {
       await apiRequest('/api/devotees/bulk-update', {
         method: 'POST',
@@ -233,6 +293,7 @@ export default function BulkCorrection() {
           item.id === d.id ? { ...item, [activeField]: newVal.trim() } : item
         )
       );
+      if (fieldMeta.virtual) await loadDevotees();
       toast.success(`Saved ${fieldMeta.label} for ${d.full_name}!`);
     } catch (err) {
       toast.error(err.message || 'Failed to save');
@@ -262,7 +323,7 @@ export default function BulkCorrection() {
               </h3>
               <p className="text-xs text-slate-500">
                 Fix spelling mistakes in Spiritual Master, Initiated Name,
-                Teacher, City, or Blood Group in one click
+                Teacher, City, Blood Group, Area, or PIN Code in one click
               </p>
             </div>
           </div>
@@ -507,7 +568,7 @@ export default function BulkCorrection() {
 
           <div className="max-h-[580px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/80">
             {filteredIndividuals.slice(0, visibleCount).map((d, idx) => {
-              const currentVal = d[activeField] || '';
+              const currentVal = getFieldValue(d, activeField);
               const editedVal =
                 inlineEdits[d.id] !== undefined ? inlineEdits[d.id] : currentVal;
               const isDirty = editedVal !== currentVal;

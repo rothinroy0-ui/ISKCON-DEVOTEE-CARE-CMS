@@ -23,6 +23,7 @@ const EMPTY_FORM = {
   spouses_name: '',
   dob: '',
   gender: 'Male',
+  marital_status: 'Not Specified',
   contact_no: '',
   whatsapp_no: '',
   blood_group: '',
@@ -88,6 +89,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
         spouses_name: devotee.spouses_name || '',
         dob: devotee.dob_iso || devotee.dob || '',
         gender: devotee.gender || 'Male',
+        marital_status: devotee.marital_status || 'Not Specified',
         contact_no: devotee.contact_no || devotee.phone || '',
         whatsapp_no: devotee.whatsapp_no || '',
         blood_group: devotee.blood_group || '',
@@ -386,6 +388,24 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Marital Status
+              </label>
+              <select
+                value={form.marital_status}
+                onChange={(e) =>
+                  setForm({ ...form, marital_status: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="Married">Married</option>
+                <option value="Unmarried">Unmarried</option>
+                <option value="Widow">Widow</option>
+                <option value="Not Specified">Not Specified</option>
+              </select>
             </div>
 
             <div>

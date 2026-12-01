@@ -41,6 +41,8 @@ import ParcelDetailModal, {
 } from '../components/ParcelDetailModal';
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { useImagePreview } from '../components/ImagePreviewModal';
+import { extractArea } from '../utils/area';
 import {
   TEMPLE,
   haversineKm,
@@ -196,6 +198,7 @@ function parcelStatusGroup(status) {
 export default function Parcels({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const { openImage } = useImagePreview();
 
   const [parcels, setParcels] = useState([]);
   const [dashboard, setDashboard] = useState(null);
@@ -775,6 +778,7 @@ export default function Parcels({ user }) {
         }`,
         monthLabel: `Birthday Month: ${monthName}`,
         reportTitle: 'Parcel List',
+        accent: 'green',
         filename: `ISKCON_Parcels_${tabName}_${monthToken}.pdf`,
       });
       toast.success(`Exported ${filteredParcels.length} parcel(s) to PDF.`);
@@ -1075,48 +1079,116 @@ export default function Parcels({ user }) {
                 No parcels match your filters. Click <strong>Parcel</strong> on a devotee in Birthdays or Anniversaries to add them here.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
-                {filteredParcels.map((p, idx) => {
-                  const isDelhivery = p.delivery_method === 'delhivery';
-                  const geo = locationMap.get(p.devotee_id);
-                  const distKm = geo?.distance_km ?? getDevoteeDistanceKm(p);
-                  const navUrl = buildGoogleMapsDirectionsUrl(
-                    geo ? { ...p, latitude: geo.latitude, longitude: geo.longitude } : p
-                  );
-                  const hasPhone = Boolean(getParcelDigits(p));
-                  const statusList = isDelhivery
-                    ? DELHIVERY_STATUSES
-                    : SELF_DELIVERY_STATUSES;
+              <div className="overflow-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
+                <table className="w-full min-w-[1500px] text-left text-sm">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      {canEdit && (
+                        <th className="w-10 px-3 py-3">
+                          <span className="sr-only">Select</span>
+                        </th>
+                      )}
+                      <th className="w-16 px-3 py-3">SL NO.</th>
+                      <th className="w-16 px-3 py-3">PHOTO</th>
+                      <th className="px-3 py-3">DEVOTEE NAME</th>
+                      <th className="whitespace-nowrap px-3 py-3">PHONE NO.</th>
+                      <th className="px-3 py-3">CITY</th>
+                      <th className="px-3 py-3">AREA</th>
+                      <th className="whitespace-nowrap px-3 py-3">
+                        MODE OF DELIVERY
+                      </th>
+                      <th className="px-3 py-3">CATEGORY</th>
+                      <th className="whitespace-nowrap px-3 py-3">
+                        MONTH OF DELIVERY
+                      </th>
+                      <th className="px-3 py-3">MAPS</th>
+                      <th className="px-3 py-3 text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredParcels.map((p, idx) => {
+                      const isDelhivery = p.delivery_method === 'delhivery';
+                      const geo = locationMap.get(p.devotee_id);
+                      const navUrl = buildGoogleMapsDirectionsUrl(
+                        geo ? { ...p, latitude: geo.latitude, longitude: geo.longitude } : p
+                      );
+                      const hasPhone = Boolean(getParcelDigits(p));
+                      const statusList = isDelhivery
+                        ? DELHIVERY_STATUSES
+                        : SELF_DELIVERY_STATUSES;
+                      const photo = p.photo_url || p.photo_raw || '';
+                      const initials = (p.full_name || '?')
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((word) => word[0])
+                        .join('')
+                        .toUpperCase();
+                      const area = extractArea(p.full_address, p.town_city);
+                      const rawMonthDate =
+                        p.delivery_date ||
+                        p.dispatch_date ||
+                        p.updated_at ||
+                        p.created_at;
+                      const monthDate = rawMonthDate ? new Date(rawMonthDate) : null;
+                      const monthLabel =
+                        monthDate && !Number.isNaN(monthDate.getTime())
+                          ? monthDate.toLocaleDateString('en-GB', {
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : '—';
 
-                  return (
-                    <div
-                      key={p.id}
-                      className={`flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between ${
-                        selectedIds.has(p.id) ? 'bg-indigo-50/40' : ''
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-start gap-3">
-                        {canEdit && (
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(p.id)}
-                            onChange={() => toggleSelectOne(p.id)}
-                            className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600"
-                          />
-                        )}
-                        <span className="mt-1 w-6 shrink-0 text-center font-mono text-xs font-semibold text-slate-400">
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-slate-900">
+                      return (
+                        <tr
+                          key={p.id}
+                          className={
+                            selectedIds.has(p.id)
+                              ? 'bg-indigo-50/40'
+                              : 'hover:bg-slate-50/80'
+                          }
+                        >
+                          {canEdit && (
+                            <td className="px-3 py-3">
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(p.id)}
+                                onChange={() => toggleSelectOne(p.id)}
+                                aria-label={`Select ${p.full_name}`}
+                                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                              />
+                            </td>
+                          )}
+                          <td className="px-3 py-3 font-mono text-xs text-slate-500">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3 py-3">
+                            {photo ? (
+                              <img
+                                src={photo}
+                                alt={p.full_name}
+                                loading="lazy"
+                                onClick={() =>
+                                  openImage(photo, p.full_name, p.devotee_code)
+                                }
+                                title="Click to enlarge photo"
+                                className="h-9 w-9 shrink-0 cursor-zoom-in rounded-full object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
+                              />
+                            ) : (
+                              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                {initials}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
                               {p.full_name}
-                            </span>
-                            <VerifiedBadge
-                              verified={p.is_verified}
-                              verifiedBy={p.verified_by_name}
-                              verifiedAt={p.verified_at}
-                            />
+                              <VerifiedBadge
+                                verified={p.is_verified}
+                                verifiedBy={p.verified_by_name}
+                                verifiedAt={p.verified_at}
+                              />
+                            </div>
                             {p.workflow_status === 'Delivered' && (() => {
                               const rawD = p.delivery_date || p.updated_at;
                               const dt = rawD ? new Date(rawD) : null;
@@ -1129,156 +1201,171 @@ export default function Parcels({ user }) {
                                     })}`
                                   : '';
                               return (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-300">
+                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-300">
                                   <CheckCircle2 className="h-3 w-3" />
                                   {isDelhivery
-                                    ? 'Delivered by Courier (Delhivery)'
-                                    : 'Delivered by Self Delivery'}
+                                    ? 'Delivered by Courier'
+                                    : 'Delivered by Self'}
                                   {dateLabel}
                                 </span>
                               );
                             })()}
-                          </div>
-
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                            <span className="inline-flex items-center gap-1 font-medium">
-                              <Phone className="h-3 w-3 text-slate-400" />
-                              {p.contact_no || '—'}
-                            </span>
-                          </div>
-
-                          {(p.full_address || p.town_city) && (
-                            <p
-                              title={[p.full_address, p.town_city].filter(Boolean).join(', ')}
-                              className="mt-0.5 truncate text-xs text-slate-500"
-                            >
-                              {[p.full_address, p.town_city].filter(Boolean).join(', ')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Fixed-sequence Action Row */}
-                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:flex-nowrap">
-                        {canEdit && (
-                          <select
-                            value={p.delivery_method || 'self_delivery'}
-                            onChange={(e) => handleQuickMethodChange(p, e.target.value)}
-                            title="Choose Delivery Method (Courier or Self Delivery)"
-                            className={`w-[132px] shrink-0 rounded-xl border px-2 py-1.5 text-xs font-semibold focus:outline-none ${
-                              isDelhivery
-                                ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                            }`}
-                          >
-                            <option value="self_delivery">Self Delivery</option>
-                            <option value="delhivery">Delhivery Courier</option>
-                          </select>
-                        )}
-                        {canEdit && !isDelhivery && (
-                          <input
-                            type="date"
-                            value={
-                              p.delivery_date
-                                ? String(p.delivery_date).slice(0, 10)
-                                : ''
-                            }
-                            onChange={(e) => handleQuickDateChange(p, e.target.value)}
-                            title="Select Self Delivery Date"
-                            className="w-[126px] shrink-0 rounded-xl border border-emerald-200 bg-emerald-50/50 px-2 py-1 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
-                          />
-                        )}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleDelivered(p)}
-                            title={
-                              p.workflow_status === 'Delivered'
-                                ? 'Delivered (click to mark Not Delivered)'
-                                : 'Not Delivered (click to mark Delivered)'
-                            }
-                            className={`inline-flex w-[112px] shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
-                              p.workflow_status === 'Delivered'
-                                ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-                                : 'border-slate-300 bg-white text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
-                            }`}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {p.workflow_status === 'Delivered' ? 'Delivered ✓' : 'Not Delivered'}
-                          </button>
-                        )}
-                        {hasPhone && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openWaModal(p)}
-                              title="Auto-generated WhatsApp message for current status"
-                              className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openCallModal(p)}
-                              title="Call devotee & log outcome"
-                              className="inline-flex items-center justify-center rounded-xl border border-sky-200 bg-sky-50 p-2 text-sky-700 hover:bg-sky-100"
-                            >
-                              <PhoneCall className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                        {navUrl ? (
-                          <a
-                            href={navUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex w-[86px] shrink-0 items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                          >
-                            <Navigation className="h-3.5 w-3.5" />
-                            Navigate
-                          </a>
-                        ) : (
-                          <span className="inline-flex w-[86px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-400">
-                            No Map
-                          </span>
-                        )}
-                        {canEdit && (
-                          <select
-                            value={p.workflow_status}
-                            onChange={(e) => handleQuickStatusChange(p, e.target.value)}
-                            className="w-[138px] shrink-0 rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-                          >
-                            {statusList.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setDetailParcel(p)}
-                          title="Edit name, phone, address & delivery method"
-                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit
-                        </button>
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteParcel(p)}
-                            title="Delete parcel"
-                            className="inline-flex w-[74px] shrink-0 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 text-slate-700">
+                            {p.contact_no || '—'}
+                          </td>
+                          <td className="px-3 py-3 text-slate-700">
+                            {p.town_city || '—'}
+                          </td>
+                          <td className="px-3 py-3 text-slate-700">
+                            {area || '—'}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3">
+                            {canEdit ? (
+                              <select
+                                value={p.delivery_method || 'self_delivery'}
+                                onChange={(e) =>
+                                  handleQuickMethodChange(p, e.target.value)
+                                }
+                                title="Choose Delivery Method (Courier or Self Delivery)"
+                                className={`w-[132px] rounded-xl border px-2 py-1.5 text-xs font-semibold focus:outline-none ${
+                                  isDelhivery
+                                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                    : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                }`}
+                              >
+                                <option value="self_delivery">Self Delivery</option>
+                                <option value="delhivery">Delhivery Courier</option>
+                              </select>
+                            ) : (
+                              <span className="text-slate-700">
+                                {isDelhivery ? 'Delhivery Courier' : 'Self Delivery'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-slate-700">
+                            {p.parcel_category || '—'}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 text-slate-700">
+                            {monthLabel}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3">
+                            {navUrl ? (
+                              <a
+                                href={navUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                              >
+                                <Navigation className="h-3.5 w-3.5" />
+                                Navigate
+                              </a>
+                            ) : (
+                              <span className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-400">
+                                No Map
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {canEdit && (
+                                <select
+                                  value={p.workflow_status}
+                                  onChange={(e) =>
+                                    handleQuickStatusChange(p, e.target.value)
+                                  }
+                                  className="w-[132px] rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                                >
+                                  {statusList.map((s) => (
+                                    <option key={s} value={s}>
+                                      {s}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              {canEdit && !isDelhivery && (
+                                <input
+                                  type="date"
+                                  value={
+                                    p.delivery_date
+                                      ? String(p.delivery_date).slice(0, 10)
+                                      : ''
+                                  }
+                                  onChange={(e) =>
+                                    handleQuickDateChange(p, e.target.value)
+                                  }
+                                  title="Select Self Delivery Date"
+                                  className="w-[126px] rounded-xl border border-emerald-200 bg-emerald-50/50 px-2 py-1 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
+                                />
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleDelivered(p)}
+                                  title={
+                                    p.workflow_status === 'Delivered'
+                                      ? 'Delivered (click to mark Not Delivered)'
+                                      : 'Not Delivered (click to mark Delivered)'
+                                  }
+                                  className={`inline-flex w-[112px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                    p.workflow_status === 'Delivered'
+                                      ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                                      : 'border-slate-300 bg-white text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {p.workflow_status === 'Delivered'
+                                    ? 'Delivered ✓'
+                                    : 'Not Delivered'}
+                                </button>
+                              )}
+                              {hasPhone && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openWaModal(p)}
+                                    title="Auto-generated WhatsApp message for current status"
+                                    className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openCallModal(p)}
+                                    title="Call devotee & log outcome"
+                                    className="inline-flex items-center justify-center rounded-xl border border-sky-200 bg-sky-50 p-2 text-sky-700 hover:bg-sky-100"
+                                  >
+                                    <PhoneCall className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setDetailParcel(p)}
+                                title="Edit name, phone, address & delivery method"
+                                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Edit
+                              </button>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteParcel(p)}
+                                  title="Delete parcel"
+                                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

@@ -82,6 +82,18 @@ const SELF_DELIVERY_STATUSES = [
   'Rescheduled',
 ];
 
+function normalizePhotoUrl(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const driveMatch =
+    s.match(/drive\.google\.com\/open\?id=([^&\s]+)/i) ||
+    s.match(/drive\.google\.com\/file\/d\/([^/\s]+)/i);
+  if (driveMatch) {
+    return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w200`;
+  }
+  return s;
+}
+
 function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -583,6 +595,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               r.suggested_method ||
               suggestDeliveryMethod(computedDist, r.town_city, r.full_address),
             whatsapp_no: r.whatsapp_no ? String(r.whatsapp_no) : '',
+            photo_url: normalizePhotoUrl(r.photo_raw),
           };
         });
 

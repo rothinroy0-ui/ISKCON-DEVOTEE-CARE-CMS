@@ -39,6 +39,24 @@ const MONTHS = [
   { month: 12, name: 'December', shortName: 'Dec' },
 ];
 
+// Marital status is shown as a one-letter code in the Anniversary table:
+// M = Married, U = Unmarried, W = Widow, N = Not Specified.
+function maritalCode(value) {
+  const key = String(value || '').trim().toLowerCase();
+  if (key === 'married' || key === 'm') return 'M';
+  if (key === 'unmarried' || key === 'single' || key === 'u') return 'U';
+  if (key === 'widow' || key === 'widowed' || key === 'w') return 'W';
+  return 'N';
+}
+
+function maritalLabel(value) {
+  const key = String(value || '').trim().toLowerCase();
+  if (key === 'married' || key === 'm') return 'Married';
+  if (key === 'unmarried' || key === 'single' || key === 'u') return 'Unmarried';
+  if (key === 'widow' || key === 'widowed' || key === 'w') return 'Widow';
+  return 'Not Specified';
+}
+
 export default function Anniversaries({ user, t }) {
   const toast = useToast();
   const { openImage } = useImagePreview();
@@ -483,6 +501,7 @@ export default function Anniversaries({ user, t }) {
       dateColumnLabel: 'ANNIVERSARY',
       reportTitle: 'Anniversary List',
       monthLabel: 'ANNIVERSARY MONTH',
+      accent: 'red',
       reportMonth: (activeMonthObj?.name || 'All Months').toUpperCase(),
       filename: `ISKCON_Durgapur_${label}_Anniversaries.pdf`,
       rows: filteredDevotees.map((d) => {
@@ -875,7 +894,7 @@ export default function Anniversaries({ user, t }) {
           </div>
         ) : (
           <div className="max-h-[650px] overflow-auto rounded-xl border border-slate-200/80">
-            <table className="w-full min-w-[1080px] text-left text-sm">
+            <table className="w-full min-w-[1180px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   {canBulkParcel && (
@@ -887,6 +906,9 @@ export default function Anniversaries({ user, t }) {
                   <th className="px-3 py-3">DEVOTEE NAME</th>
                   <th className="whitespace-nowrap px-3 py-3">
                     DATE OF ANNIVERSARY
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-3" title="M = Married, U = Unmarried, W = Widow, N = Not Specified">
+                    MARITAL STATUS (M/U/W/N)
                   </th>
                   <th className="px-3 py-3">ADDRESS</th>
                   <th className="px-3 py-3">CITY</th>
@@ -977,6 +999,20 @@ export default function Anniversaries({ user, t }) {
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-slate-700">
                         {d.anniversary_date || '—'}
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          title={maritalLabel(d.marital_status)}
+                          className={`inline-flex h-6 min-w-[26px] items-center justify-center rounded-md px-1.5 text-[11px] font-bold ${
+                            maritalCode(d.marital_status) === 'W'
+                              ? 'bg-rose-100 text-rose-700 ring-1 ring-rose-200'
+                              : maritalCode(d.marital_status) === 'N'
+                              ? 'bg-slate-100 text-slate-500 ring-1 ring-slate-200'
+                              : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                          }`}
+                        >
+                          {maritalCode(d.marital_status)}
+                        </span>
                       </td>
                       <td className="px-3 py-3 text-slate-600">
                         {d.full_address || d.address || '—'}

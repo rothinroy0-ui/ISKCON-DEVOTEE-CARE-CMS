@@ -4,6 +4,19 @@ const SLATE_500 = [100, 116, 139];
 const SLATE_200 = [226, 232, 240];
 const SLATE_50 = [248, 250, 252];
 
+// Each PDF category gets its own colour so a printed page is identifiable at a
+// glance: Birthday = blue, Anniversary = red, Parcel = green, Report = brown.
+const PDF_ACCENTS = {
+  blue: { main: [37, 99, 235], soft: [239, 246, 255], dark: [30, 64, 175] },
+  red: { main: [220, 38, 38], soft: [254, 242, 242], dark: [153, 27, 27] },
+  green: { main: [22, 163, 74], soft: [240, 253, 244], dark: [21, 128, 61] },
+  brown: { main: [146, 64, 14], soft: [255, 247, 237], dark: [120, 53, 15] },
+};
+
+function pdfAccent(name) {
+  return PDF_ACCENTS[name] || PDF_ACCENTS.brown;
+}
+
 const PAGE_MARGIN = 40;
 
 let watermarkLogoCache = null;
@@ -80,6 +93,7 @@ export async function exportDevoteesPdf(devotees, { subtitle = '' } = {}) {
     dateColumnLabel: 'BIRTHDAY',
     includeDate: false,
     reportTitle: 'Devotee List',
+    accent: 'brown',
     filename: `ISKCON_Durgapur_Devotees_${date}.pdf`,
     rows: devotees.map((d) => {
       const initName = (d.initiated_name || d.spiritual_name || '').trim();
@@ -142,6 +156,7 @@ export async function exportCelebrationPdf({
   reportTitle = 'Report',
   monthLabel = 'MONTH',
   reportMonth = '',
+  accent = 'brown',
 }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
@@ -153,7 +168,8 @@ export async function exportCelebrationPdf({
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 28;
-  const maroon = [153, 27, 27];
+  const accentTheme = pdfAccent(accent);
+  const maroon = accentTheme.main;
 
   const generatedStr = new Date().toLocaleString('en-GB', {
     day: '2-digit',
@@ -259,8 +275,8 @@ export async function exportCelebrationPdf({
       overflow: 'linebreak',
     },
     headStyles: {
-      fillColor: [241, 245, 249],
-      textColor: SLATE_900,
+      fillColor: accentTheme.soft,
+      textColor: accentTheme.dark,
       fontStyle: 'normal',
       fontSize: 8,
       halign: 'center',
@@ -327,7 +343,13 @@ function parcelStatusGroup(status) {
 // Parcel report uses a portrait layout; AutoTable fits columns to the page.
 export async function exportParcelsPdf(
   parcels,
-  { subtitle = '', filename, monthLabel = '', reportTitle = 'Parcel List' } = {}
+  {
+    subtitle = '',
+    filename,
+    monthLabel = '',
+    reportTitle = 'Parcel List',
+    accent = 'green',
+  } = {}
 ) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
@@ -339,7 +361,8 @@ export async function exportParcelsPdf(
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 24;
-  const maroon = [153, 27, 27];
+  const accentTheme = pdfAccent(accent);
+  const maroon = accentTheme.main;
   const today = new Date().toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
@@ -408,8 +431,8 @@ export async function exportParcelsPdf(
       overflow: 'linebreak',
     },
     headStyles: {
-      fillColor: [241, 245, 249],
-      textColor: SLATE_900,
+      fillColor: accentTheme.soft,
+      textColor: accentTheme.dark,
       fontStyle: 'normal',
       fontSize: 7.5,
       halign: 'center',

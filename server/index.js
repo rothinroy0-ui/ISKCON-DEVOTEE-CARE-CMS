@@ -9,6 +9,7 @@ const { ensureVisitPlannerSchema } = require('./visitPlannerMigration');
 const { ensureParcelManagementSchema } = require('./parcelManagementMigration');
 const { ensureDevoteeVerificationSchema } = require('./devoteeVerificationMigration');
 const { ensureMentorsSchema } = require('./mentorsMigration');
+const { ensureMaritalStatusSchema } = require('./maritalStatusMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -39,6 +40,9 @@ async function createApp() {
       ),
       ensureMentorsSchema(db).catch((err) =>
         console.error('Mentors migration warning:', err?.message)
+      ),
+      ensureMaritalStatusSchema(db).catch((err) =>
+        console.error('MaritalStatus migration warning:', err?.message)
       ),
     ]);
   }

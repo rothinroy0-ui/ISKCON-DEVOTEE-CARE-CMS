@@ -20,6 +20,7 @@ import { apiRequest } from '../api';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
 import { extractPinCode } from '../utils/pinCode';
+import { extractArea } from '../utils/area';
 import VerifiedBadge from '../components/VerifiedBadge';
 
 function isFilled(v) {
@@ -35,6 +36,15 @@ function getAgeBucket(age) {
   if (age <= 40) return '26 – 40';
   if (age <= 60) return '41 – 60';
   return '60+';
+}
+
+// Marital status is displayed as a one-letter code: M, U, W, N.
+function maritalCode(value) {
+  const key = String(value || '').trim().toLowerCase();
+  if (key === 'married' || key === 'm') return 'M';
+  if (key === 'unmarried' || key === 'single' || key === 'u') return 'U';
+  if (key === 'widow' || key === 'widowed' || key === 'w') return 'W';
+  return 'N';
 }
 
 function BreakdownCard({
@@ -187,6 +197,12 @@ export default function Insights() {
       const filled =
         col.key === '__pin_code__'
           ? Boolean(extractPinCode(d.full_address || d.address))
+          : col.key === '__area__'
+          ? Boolean(
+              extractArea(d.full_address || d.address, d.town_city || d.city)
+            )
+          : col.key === '__marital__'
+          ? maritalCode(d.marital_status) !== 'N'
           : isFilled(d[fieldKey]);
       return mode === 'missing' ? !filled : filled;
     });
@@ -219,30 +235,69 @@ export default function Insights() {
         (d.initiated_name && d.initiated_name.toLowerCase().includes(q)) ||
         (d.contact_no && d.contact_no.toLowerCase().includes(q)) ||
         (d.town_city && d.town_city.toLowerCase().includes(q)) ||
-        (extractPinCode(d.full_address || d.address) || '').includes(q)
+        (extractPinCode(d.full_address || d.address) || '').includes(q) ||
+        (extractArea(d.full_address || d.address, d.town_city || d.city) || '')
+          .toLowerCase()
+          .includes(q)
     );
   }, [drilldown, modalSearch]);
 
-  // PIN codes live inside the address text, so add them to the completeness
-  // grid as a client-side column with the same Filled / Missing drilldowns.
+  // PIN codes and areas live inside the address text, so add them to the
+  // completeness grid as client-side columns with the same Filled / Missing
+  // drilldowns.
   const completenessWithPin = useMemo(() => {
     const base = data?.completeness || [];
     if (allDevotees.length === 0) return base;
-    const filled = allDevotees.filter((d) =>
+    const total = allDevotees.length;
+    const pinFilled = allDevotees.filter((d) =>
       Boolean(extractPinCode(d.full_address || d.address))
     ).length;
-    const missing = allDevotees.length - filled;
-    return [
-      ...base,
+    const areaFilled = allDevotees.filter((d) =>
+      Boolean(extractArea(d.full_address || d.address, d.town_city || d.city))
+    ).length;
+    const maritalFilled = allDevotees.filter(
+      (d) => maritalCode(d.marital_status) !== 'N'
+    ).length;
+    const extra = [
+      {
+        key: '__marital__',
+        label: 'Marital Status',
+        filled: maritalFilled,
+        missing: total - maritalFilled,
+        pct: Math.round((maritalFilled / total) * 100),
+      },
+      {
+        key: '__area__',
+        label: 'Area',
+        filled: areaFilled,
+        missing: total - areaFilled,
+        pct: Math.round((areaFilled / total) * 100),
+      },
       {
         key: '__pin_code__',
         label: 'PIN Code',
-        filled,
-        missing,
-        pct: Math.round((filled / allDevotees.length) * 100),
+        filled: pinFilled,
+        missing: total - pinFilled,
+        pct: Math.round((pinFilled / total) * 100),
       },
     ];
+    return [...base, ...extra];
   }, [data, allDevotees]);
+
+  const maritalItems = useMemo(() => {
+    const total = allDevotees.length || 1;
+    const counts = { M: 0, U: 0, W: 0, N: 0 };
+    for (const d of allDevotees) counts[maritalCode(d.marital_status)] += 1;
+    return [
+      { label: 'M', fullLabel: 'Married', count: counts.M },
+      { label: 'U', fullLabel: 'Unmarried', count: counts.U },
+      { label: 'W', fullLabel: 'Widow', count: counts.W },
+      { label: 'N', fullLabel: 'Not Specified', count: counts.N },
+    ].map((item) => ({
+      ...item,
+      pct: Math.round((item.count / total) * 100),
+    }));
+  }, [allDevotees]);
 
   const handleExportDrilldownPdf = async () => {
     if (!drilldown || filteredModalList.length === 0) return;
@@ -252,6 +307,8 @@ export default function Insights() {
     await exportCelebrationPdf({
       subtitle: `${drilldown.title} — Name, Birthday, Phone & Address`,
       dateColumnLabel: 'BIRTHDAY',
+      reportTitle: 'Insights Report',
+      accent: 'brown',
       filename: `ISKCON_Durgapur_${safeSlug || 'Insights'}.pdf`,
       rows: filteredModalList.map((d) => {
         const initName = (d.initiated_name || d.spiritual_name || '').trim();
@@ -445,6 +502,21 @@ export default function Insights() {
               item.label === 'Not Specified'
                 ? !isFilled(d.gender)
                 : String(d.gender || '').trim() === item.label
+            )
+          }
+        />
+
+        <BreakdownCard
+          title="Marital Status (M/U/W/N)"
+          icon={Heart}
+          iconBg="bg-rose-50 text-rose-600"
+          barColor="bg-rose-400"
+          items={maritalItems}
+          total={total}
+          onSelectItem={(item) =>
+            openCategoryDrilldown(
+              `Marital Status: ${item.fullLabel}`,
+              (d) => maritalCode(d.marital_status) === item.label
             )
           }
         />

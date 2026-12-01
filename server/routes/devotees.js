@@ -3,6 +3,11 @@ const { logAudit } = require('../db');
 const { getDevoteeRows, invalidateDevoteeCache } = require('../devoteeCache');
 const { computeBirthdayInfo, getLocalToday, parseDob } = require('../utils/birthday');
 const { ensureDevoteeLocations } = require('../geo');
+const {
+  setPinCodeInAddress,
+  setAreaInAddress,
+} = require('../utils/addressDerive');
+const { ensureMaritalStatusSchema } = require('../maritalStatusMigration');
 
 function normalizePhotoUrl(raw) {
   if (!raw) return '';
@@ -134,6 +139,20 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
 function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
   const router = express.Router();
   router.use(requireAuth);
+
+  // Vercel does not run server/index.js migrations, so make sure the additive
+  // marital_status column exists before any read or write.
+  let maritalSchemaPromise = null;
+  router.use(async (_req, _res, next) => {
+    try {
+      if (!maritalSchemaPromise) maritalSchemaPromise = ensureMaritalStatusSchema(db);
+      await maritalSchemaPromise;
+      next();
+    } catch (err) {
+      maritalSchemaPromise = null;
+      next(err);
+    }
+  });
 
   // Any write invalidates the cached devotee dataset so reads stay fresh.
   router.use((req, res, next) => {
@@ -687,6 +706,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         anniversary_date,
         upload_your_passport_size_photo,
         photo_url,
+        marital_status,
       } = req.body || {};
 
       const contactBigint = parsePhoneBigint(contact_no || phone);
@@ -772,13 +792,13 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           contact_no, whatsapp_no, blood_group, town_city, full_address,
           teacher_name, spiritual_master, initiated_name,
           first_initiation_date, second_initiation_date, anniversary_date,
-          upload_your_passport_size_photo
+          upload_your_passport_size_photo, marital_status
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
           $8, $9, $10, $11, $12,
           $13, $14, $15,
           $16, $17, $18,
-          $19
+          $19, $20
         )
         RETURNING *`,
         [
@@ -801,6 +821,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           second_initiation_date ? String(second_initiation_date).trim() : null,
           anniversary_date ? String(anniversary_date).trim() : null,
           upload_your_passport_size_photo || photo_url || null,
+          marital_status ? String(marital_status).trim() : null,
         ]
       );
 
@@ -852,6 +873,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         upload_your_passport_size_photo,
         photo_url,
         is_verified,
+        marital_status,
       } = req.body || {};
 
       if (dob !== undefined && !parseDob(dob)) {
@@ -914,7 +936,8 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           is_verified = $20::boolean,
           verified_at = CASE WHEN $20::boolean THEN NOW() ELSE NULL END,
           verified_by = CASE WHEN $20::boolean THEN $21::integer ELSE NULL END,
-          verified_by_name = CASE WHEN $20::boolean THEN $22::text ELSE NULL END
+          verified_by_name = CASE WHEN $20::boolean THEN $22::text ELSE NULL END,
+          marital_status = $23
         WHERE id = $19
         RETURNING *`,
         [
@@ -940,6 +963,11 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           nextVerified,
           req.user.id,
           req.user.name || req.user.username,
+          marital_status !== undefined
+            ? marital_status
+              ? String(marital_status).trim()
+              : null
+            : existing.marital_status,
         ]
       );
 
@@ -1699,9 +1727,10 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         'blood_group',
         'gender',
       ]);
+      const ADDRESS_FIELDS = new Set(['__area__', '__pin_code__']);
 
       const { field, toValue, devoteeIds } = req.body || {};
-      if (!ALLOWED_FIELDS.has(field)) {
+      if (!ALLOWED_FIELDS.has(field) && !ADDRESS_FIELDS.has(field)) {
         return res.status(400).json({ error: 'Invalid field for bulk update' });
       }
 
@@ -1713,6 +1742,58 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
       const ids = devoteeIds.map(Number).filter((n) => Number.isInteger(n) && n > 0);
       if (ids.length === 0) {
         return res.status(400).json({ error: 'No valid devotee IDs provided' });
+      }
+
+      // Area and PIN live inside full_address, so rewrite only that part of the
+      // address instead of overwriting the whole field.
+      if (ADDRESS_FIELDS.has(field)) {
+        if (field === '__pin_code__' && !/^\d{6}$/.test(cleanTo)) {
+          return res.status(400).json({ error: 'PIN code must be exactly 6 digits' });
+        }
+        if (field === '__area__' && !cleanTo) {
+          return res.status(400).json({ error: 'Area cannot be empty' });
+        }
+
+        const rows = await db.query(
+          `SELECT id, full_address, town_city
+             FROM devotee_data
+            WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
+          [ids]
+        );
+
+        let updated = 0;
+        for (const row of rows.rows) {
+          const nextAddress =
+            field === '__pin_code__'
+              ? setPinCodeInAddress(row.full_address, cleanTo)
+              : setAreaInAddress(row.full_address, row.town_city, cleanTo);
+
+          if (!nextAddress || nextAddress === row.full_address) continue;
+
+          await db.query(
+            `UPDATE devotee_data
+                SET full_address = $1,
+                    is_verified = TRUE,
+                    verified_at = NOW(),
+                    verified_by = $2,
+                    verified_by_name = $3
+              WHERE id = $4 AND deleted_at IS NULL`,
+            [nextAddress, req.user.id, req.user.name || req.user.username, row.id]
+          );
+          updated += 1;
+        }
+
+        invalidateDevoteeCache();
+        await logAudit(
+          db,
+          req.user,
+          'BULK_UPDATE',
+          'devotee_data',
+          null,
+          `Bulk updated ${field === '__pin_code__' ? 'PIN code' : 'Area'} to "${cleanTo}" for ${updated} devotees`
+        );
+
+        return res.json({ ok: true, updatedCount: updated });
       }
 
       const upd = await db.query(

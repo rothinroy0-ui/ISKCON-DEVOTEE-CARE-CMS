@@ -423,6 +423,7 @@ export default function Birthdays({ user, t }) {
       dateColumnLabel: 'BIRTHDAY',
       reportTitle: 'Birthday List',
       monthLabel: 'BIRTHDAY MONTH',
+      accent: 'blue',
       reportMonth: (activeMonthObj?.name || 'All Months').toUpperCase(),
       filename: `ISKCON_Durgapur_${label}_Birthdays.pdf`,
       rows: filteredDevotees.map((d) => {
