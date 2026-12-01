@@ -20,18 +20,6 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-function maritalInfo(value) {
-  const key = String(value || '').trim().toLowerCase();
-  if (key === 'married' || key === 'm') return { code: 'M', label: 'Married' };
-  if (key === 'unmarried' || key === 'single' || key === 'u') {
-    return { code: 'U', label: 'Unmarried' };
-  }
-  if (key === 'widow' || key === 'widowed' || key === 'w') {
-    return { code: 'W', label: 'Widow' };
-  }
-  return { code: 'N', label: 'Not Specified' };
-}
-
 export default function Devotees({ user, t }) {
   const toast = useToast();
   const { openImage } = useImagePreview();
@@ -297,9 +285,6 @@ export default function Devotees({ user, t }) {
                 <th className="px-5 py-3.5">Phone Number</th>
                 <th className="px-5 py-3.5">Address</th>
                 <th className="px-5 py-3.5">City</th>
-                <th className="px-5 py-3.5" title="M = Married, U = Unmarried, W = Widow, N = Not Specified">
-                  Marital Status
-                </th>
                 <th className="px-5 py-3.5">{t.status}</th>
                 {canEdit && <th className="px-5 py-3.5 text-right">Actions</th>}
               </tr>
@@ -314,7 +299,6 @@ export default function Devotees({ user, t }) {
                     <td className="px-5 py-4"><div className="h-4 w-28 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-32 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-20 rounded bg-slate-100" /></td>
-                    <td className="px-5 py-4"><div className="h-4 w-10 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-16 rounded bg-slate-100" /></td>
                     {canEdit && (
                       <td className="px-5 py-4"><div className="ml-auto h-4 w-16 rounded bg-slate-100" /></td>
@@ -323,7 +307,7 @@ export default function Devotees({ user, t }) {
                 ))
               ) : devotees.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-5 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-5 py-10 text-center text-slate-500">
                     {t.noData}
                   </td>
                 </tr>
@@ -388,26 +372,6 @@ export default function Devotees({ user, t }) {
                       <span className="text-xs font-medium">
                         {d.town_city || d.city || '—'}
                       </span>
-                    </td>
-
-                    <td className="px-5 py-4">
-                      {(() => {
-                        const m = maritalInfo(d.marital_status);
-                        return (
-                          <span
-                            title={m.label}
-                            className={`inline-flex h-6 min-w-[26px] items-center justify-center rounded-md px-1.5 text-[11px] font-bold ${
-                              m.code === 'W'
-                                ? 'bg-rose-100 text-rose-700 ring-1 ring-rose-200'
-                                : m.code === 'N'
-                                ? 'bg-slate-100 text-slate-500 ring-1 ring-slate-200'
-                                : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                            }`}
-                          >
-                            {m.code}
-                          </span>
-                        );
-                      })()}
                     </td>
 
                     <td className="px-5 py-4">

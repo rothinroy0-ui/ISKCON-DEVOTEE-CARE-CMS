@@ -97,6 +97,21 @@ function FitParcelBounds({ stops }) {
   return null;
 }
 
+function formatOccasionDate(raw) {
+  if (!raw) return '—';
+  const s = String(raw).trim();
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const dt = iso
+    ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
+    : new Date(s);
+  if (Number.isNaN(dt.getTime())) return s;
+  return dt.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 function statusBadgeClass(status) {
   if (status === 'Delivered') {
     return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
@@ -1127,8 +1142,9 @@ export default function Parcels({ user }) {
                         MODE OF DELIVERY
                       </th>
                       <th className="px-3 py-3">CATEGORY</th>
-                      <th className="whitespace-nowrap px-3 py-3">
-                        MONTH OF DELIVERY
+                      <th className="whitespace-nowrap px-3 py-3 leading-tight">
+                        <span className="block">DATE OF BIRTH /</span>
+                        <span className="block">ANNIVERSARY</span>
                       </th>
                       <th className="whitespace-nowrap px-3 py-3">STATUS</th>
                       <th className="px-3 py-3">MAPS</th>
@@ -1152,19 +1168,14 @@ export default function Parcels({ user }) {
                         .join('')
                         .toUpperCase();
                       const area = extractArea(p.full_address, p.town_city);
-                      const rawMonthDate =
-                        p.delivery_date ||
-                        p.dispatch_date ||
-                        p.updated_at ||
-                        p.created_at;
-                      const monthDate = rawMonthDate ? new Date(rawMonthDate) : null;
-                      const monthLabel =
-                        monthDate && !Number.isNaN(monthDate.getTime())
-                          ? monthDate.toLocaleDateString('en-GB', {
-                              month: 'short',
-                              year: 'numeric',
-                            })
-                          : '—';
+                      const isAnniversary = /anniv/i.test(
+                        `${p.occasion || ''} ${p.parcel_category || ''}`
+                      );
+                      const occasionDate = formatOccasionDate(
+                        isAnniversary
+                          ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date
+                          : p.dob_iso || p.dob_raw || p.dob
+                      );
 
                       return (
                         <tr
@@ -1253,7 +1264,7 @@ export default function Parcels({ user }) {
                             {p.parcel_category || '—'}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-slate-700">
-                            {monthLabel}
+                            {occasionDate}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
                             {canEdit ? (

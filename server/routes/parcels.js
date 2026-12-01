@@ -2,7 +2,7 @@ const express = require('express');
 const zlib = require('node:zlib');
 const { logAudit } = require('../db');
 const { invalidateDevoteeCache } = require('../devoteeCache');
-const { getLocalToday } = require('../utils/birthday');
+const { getLocalToday, parseDob } = require('../utils/birthday');
 const { ensureParcelManagementSchema } = require('../parcelManagementMigration');
 
 function extractTextFromPdfBuffer(buffer) {
@@ -108,6 +108,14 @@ function haversineKm(lat1, lng1, lat2, lng2) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(aLat) * Math.cos(bLat) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function parcelDateIso(raw) {
+  const parsed = parseDob(raw);
+  if (!parsed) return '';
+  return `${parsed.year}-${String(parsed.month).padStart(2, '0')}-${String(
+    parsed.day
+  ).padStart(2, '0')}`;
 }
 
 function syncLegacyGiftStatus(workflowStatus) {
@@ -568,6 +576,8 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                  d.verified_at AS verified_at,
                  d.whatsapp_no,
                  d.upload_your_passport_size_photo AS photo_raw,
+                 d.dob AS dob_raw,
+                 d.anniversary_date AS anniversary_raw,
                  dl.latitude,
                  dl.longitude,
                  pt.trip_code,
@@ -601,6 +611,8 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               suggestDeliveryMethod(computedDist, r.town_city, r.full_address),
             whatsapp_no: r.whatsapp_no ? String(r.whatsapp_no) : '',
             photo_url: normalizePhotoUrl(r.photo_raw),
+            dob_iso: parcelDateIso(r.dob_raw),
+            anniversary_iso: parcelDateIso(r.anniversary_raw),
           };
         });
 
