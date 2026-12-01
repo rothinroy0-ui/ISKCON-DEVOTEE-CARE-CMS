@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Phone,
   PhoneCall,
@@ -11,6 +11,7 @@ import {
   Pencil,
   RotateCcw,
   Trash2,
+  MoreVertical,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -105,6 +106,18 @@ export default function CallingDevotee({ user, t }) {
 
   const [editModal, setEditModal] = useState(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setOpenMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -506,7 +519,7 @@ export default function CallingDevotee({ user, t }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1040px] text-left text-sm">
+            <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="w-10 px-3 py-3">
@@ -561,7 +574,7 @@ export default function CallingDevotee({ user, t }) {
                       <span className="block break-words text-slate-400">{d.full_address || ''}</span>
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <select
                           value={d.last_outcome || 'Not Called'}
                           onChange={(e) => handleQuickOutcome(d, e.target.value)}
@@ -583,56 +596,95 @@ export default function CallingDevotee({ user, t }) {
                       </div>
                     </td>
                     <td className="px-3 py-3 text-center">{d.call_count || 0}</td>
-                    <td className="px-3 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => openLog(d)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700"
-                        >
-                          <PhoneCall className="h-3 w-3" /> Log Call
-                        </button>
-                        {!d.is_completed ? (
-                          <button
-                            onClick={() => handleMarkCompleted(d)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
-                          >
-                            <CheckCircle2 className="h-3 w-3" /> Mark Completed
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleReopen(d)}
-                            title="Reopen back to Pending"
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
-                          >
-                            <RotateCcw className="h-3 w-3" /> Reopen
-                          </button>
-                        )}
-                        <button
-                          onClick={() => openHistory(d)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
-                        >
-                          <History className="h-3 w-3" /> History
-                        </button>
+                    <td className="px-3 py-3 text-right">
+                      <div
+                        className="relative inline-block text-left"
+                        ref={openMenuId === d.assignment_id ? menuRef : null}
+                      >
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditModal(d);
-                            setEditOpen(true);
-                          }}
-                          title="Edit devotee details"
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          onClick={() =>
+                            setOpenMenuId((prev) =>
+                              prev === d.assignment_id ? null : d.assignment_id
+                            )
+                          }
+                          title="Actions"
+                          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                         >
-                          <Pencil className="h-3 w-3" /> Edit
+                          <MoreVertical className="h-4 w-4" />
                         </button>
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRow(d)}
-                            title="Delete from calling queue"
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
-                          >
-                            <Trash2 className="h-3 w-3" /> Delete
-                          </button>
+                        {openMenuId === d.assignment_id && (
+                          <div className="absolute right-0 z-50 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                openLog(d);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                            >
+                              <PhoneCall className="h-3.5 w-3.5" /> Log Call
+                            </button>
+                            {!d.is_completed ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  handleMarkCompleted(d);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Mark Completed
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  handleReopen(d);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" /> Reopen
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                openHistory(d);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <History className="h-3.5 w-3.5" /> History
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setEditModal(d);
+                                setEditOpen(true);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> Edit
+                            </button>
+                            {isAdmin && (
+                              <>
+                                <div className="my-1 border-t border-slate-100" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    handleDeleteRow(d);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                                </button>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
                     </td>
