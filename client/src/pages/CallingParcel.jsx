@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Phone,
   PhoneCall,
@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   Pencil,
   RotateCcw,
+  Trash2,
+  MoreVertical,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -16,6 +18,16 @@ import { useConfirm } from '../components/ConfirmModal';
 import { exportStandardReportPdf } from '../utils/pdfExport';
 
 const TABS = ['Pre-Calling', 'Post-Calling'];
+const PARCEL_OUTCOMES = [
+  'Not Called',
+  'Reached',
+  'Call Completed',
+  'Not Reachable',
+  'Switched Off',
+  'Busy',
+  'Call Back Required',
+  'Wrong Number',
+];
 
 export default function CallingParcel({ user }) {
   const toast = useToast();
@@ -56,6 +68,18 @@ export default function CallingParcel({ user }) {
   const [editModal, setEditModal] = useState(null);
   const [editForm, setEditForm] = useState({ is_completed: false, status: 'Not Called', notes: '' });
   const [editing, setEditing] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setOpenMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -162,6 +186,44 @@ export default function CallingParcel({ user }) {
       await load();
     } catch (err) {
       toast.error(err.message || 'Failed to reopen entry');
+    }
+  };
+
+  const handleQuickOutcome = async (p, outcome) => {
+    try {
+      await apiRequest('/api/calling/parcel/call-log', {
+        method: 'POST',
+        body: JSON.stringify({
+          entry_id: p.entry_id,
+          parcel_id: p.id,
+          call_type: tab,
+          outcome,
+        }),
+      });
+      toast.success(`${p.full_name}: ${outcome}`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to update outcome');
+    }
+  };
+
+  const handleDeleteRow = async (p) => {
+    const ok = await confirm({
+      title: 'Delete from Calling Queue?',
+      message: `Remove "${p.full_name}" (${p.parcel_code}) from ${tab}? Historical call logs will be preserved.`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await apiRequest('/api/calling/parcel/entries/delete', {
+        method: 'POST',
+        body: JSON.stringify({ entry_ids: [p.entry_id] }),
+      });
+      toast.success(`Removed ${p.parcel_code || p.full_name} from ${tab}.`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to remove entry');
     }
   };
 
@@ -463,7 +525,7 @@ export default function CallingParcel({ user }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1040px] text-left text-sm">
+            <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="w-10 px-3 py-3">
@@ -477,10 +539,8 @@ export default function CallingParcel({ user }) {
                   <th className="px-3 py-3">Parcel Code</th>
                   <th className="px-3 py-3">Name</th>
                   <th className="px-3 py-3">Phone</th>
-                  <th className="px-3 py-3">City</th>
-                  <th className="px-3 py-3">Parcel Status</th>
-                  <th className="px-3 py-3">Caller</th>
-                  <th className="px-3 py-3">Calling Status</th>
+                  <th className="px-3 py-3">City / Address</th>
+                  <th className="px-3 py-3">Outcome / Status</th>
                   <th className="px-3 py-3">Calls</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
@@ -496,7 +556,14 @@ export default function CallingParcel({ user }) {
                         className="h-3.5 w-3.5 rounded border-slate-300"
                       />
                     </td>
-                    <td className="px-3 py-3 font-mono text-xs text-slate-500">{p.parcel_code}</td>
+                    <td className="px-3 py-3">
+                      <span className="block font-mono text-xs text-slate-500">{p.parcel_code}</span>
+                      {p.workflow_status && (
+                        <span className="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          {p.workflow_status}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">{p.full_name}</td>
                     <td className="px-3 py-3">
                       {p.contact_no ? (
@@ -508,29 +575,25 @@ export default function CallingParcel({ user }) {
                         '—'
                       )}
                     </td>
-                    <td className="px-3 py-3">{p.town_city || '—'}</td>
-                    <td className="px-3 py-3 text-xs">{p.workflow_status || '—'}</td>
-                    <td className="px-3 py-3 text-xs">
-                      {isAdmin ? (
-                        <select
-                          value={p.assigned_to || ''}
-                          onChange={(e) => handleAssignCaller(p.entry_id, e.target.value)}
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
-                        >
-                          <option value="">Unassigned</option>
-                          {users.map((u) => (
-                            <option key={u.id} value={u.id}>{u.name}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        p.assigned_to_name || 'Unassigned'
-                      )}
+                    <td className="max-w-[240px] px-3 py-3 text-xs text-slate-600">
+                      <span className="block break-words">{p.town_city || '—'}</span>
+                      <span className="block break-words text-slate-400">{p.full_address || ''}</span>
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex flex-col gap-1">
-                        <span className="inline-flex w-fit rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200">
-                          {p.last_outcome || p.status || 'Not Called'}
-                        </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={
+                            PARCEL_OUTCOMES.includes(p.last_outcome || p.status)
+                              ? p.last_outcome || p.status
+                              : 'Not Called'
+                          }
+                          onChange={(e) => handleQuickOutcome(p, e.target.value)}
+                          className="w-fit rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                        >
+                          {PARCEL_OUTCOMES.map((o) => (
+                            <option key={o} value={o}>{o}</option>
+                          ))}
+                        </select>
                         <span
                           className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${
                             p.is_completed
@@ -543,55 +606,105 @@ export default function CallingParcel({ user }) {
                       </div>
                     </td>
                     <td className="px-3 py-3 text-center">{p.call_count || 0}</td>
-                    <td className="px-3 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td className="px-3 py-3 text-right">
+                      <div
+                        className="relative inline-block text-left"
+                        ref={openMenuId === p.entry_id ? menuRef : null}
+                      >
                         <button
-                          onClick={() => {
-                            setLogModal(p);
-                            setLogForm({
-                              outcome: 'Reached',
-                              remarks: '',
-                              address_confirmed: false,
-                              recipient_available: false,
-                              delivery_convenient: false,
-                              parcel_received: false,
-                              mahaprasad_feedback: '',
-                              complaint: '',
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700"
+                          type="button"
+                          onClick={() =>
+                            setOpenMenuId((prev) =>
+                              prev === p.entry_id ? null : p.entry_id
+                            )
+                          }
+                          title="Actions"
+                          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                         >
-                          <PhoneCall className="h-3 w-3" /> Log Call
+                          <MoreVertical className="h-4 w-4" />
                         </button>
-                        {!p.is_completed ? (
-                          <button
-                            onClick={() => handleMarkCompleted(p)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
-                          >
-                            <CheckCircle2 className="h-3 w-3" /> Mark Completed
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleReopen(p)}
-                            title="Reopen back to Pending"
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
-                          >
-                            <RotateCcw className="h-3 w-3" /> Reopen
-                          </button>
+                        {openMenuId === p.entry_id && (
+                          <div className="absolute right-0 z-50 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setLogModal(p);
+                                setLogForm({
+                                  outcome: 'Reached',
+                                  remarks: '',
+                                  address_confirmed: false,
+                                  recipient_available: false,
+                                  delivery_convenient: false,
+                                  parcel_received: false,
+                                  mahaprasad_feedback: '',
+                                  complaint: '',
+                                });
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                            >
+                              <PhoneCall className="h-3.5 w-3.5" /> Log Call
+                            </button>
+                            {!p.is_completed ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  handleMarkCompleted(p);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Mark Completed
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  handleReopen(p);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" /> Reopen
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                openHistory(p);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <History className="h-3.5 w-3.5" /> History
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                openEditModal(p);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> Edit
+                            </button>
+                            {isAdmin && (
+                              <>
+                                <div className="my-1 border-t border-slate-100" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    handleDeleteRow(p);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                                </button>
+                              </>
+                            )}
+                          </div>
                         )}
-                        <button
-                          onClick={() => openEditModal(p)}
-                          title="Edit calling status"
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <Pencil className="h-3 w-3" /> Edit
-                        </button>
-                        <button
-                          onClick={() => openHistory(p)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
-                        >
-                          <History className="h-3 w-3" /> History
-                        </button>
                       </div>
                     </td>
                   </tr>
