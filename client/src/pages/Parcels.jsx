@@ -437,8 +437,10 @@ export default function Parcels({ user }) {
     } else if (statusFilter !== 'all') {
       list = list.filter((p) => parcelStatusGroup(p.workflow_status) === statusFilter);
     }
-    if (methodFilter !== 'all') {
-      list = list.filter((p) => p.delivery_method === methodFilter);
+    if (methodFilter === 'delhivery') {
+      list = list.filter((p) => p.delivery_method === 'delhivery');
+    } else if (methodFilter === 'self_delivery') {
+      list = list.filter((p) => p.delivery_method !== 'delhivery');
     }
     if (verifiedFilter === 'verified') {
       list = list.filter((p) => Boolean(p.is_verified));
@@ -888,10 +890,67 @@ export default function Parcels({ user }) {
   };
 
   const dashSummary = dashboard?.summary || {};
+  const durgapurCareCount = useMemo(
+    () => parcels.filter((p) => p.delivery_method !== 'delhivery').length,
+    [parcels]
+  );
+  const courierCareCount = useMemo(
+    () => parcels.filter((p) => p.delivery_method === 'delhivery').length,
+    [parcels]
+  );
 
   return (
     <div className="space-y-6">
-      {/* 2. ALL PARCELS / DELIVERED / DELHIVERY / SELF DELIVERY LIST */}
+      {/* Sub-Tabs: All Parcels | Durgapur Care (Home Delivery) | Courier Care (Parcel Care) */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
+        <button
+          type="button"
+          onClick={() => {
+            setMethodFilter('all');
+            setSelectedIds(new Set());
+          }}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            methodFilter === 'all'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <Package className="h-3.5 w-3.5" />
+          All Parcels ({parcels.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMethodFilter('self_delivery');
+            setSelectedIds(new Set());
+          }}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            methodFilter === 'self_delivery'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'bg-emerald-50/70 text-emerald-800 ring-1 ring-emerald-200/70 hover:bg-emerald-100'
+          }`}
+        >
+          <Bike className="h-3.5 w-3.5" />
+          Durgapur Care (Home Delivery) ({durgapurCareCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMethodFilter('delhivery');
+            setSelectedIds(new Set());
+          }}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            methodFilter === 'delhivery'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : 'bg-sky-50/70 text-sky-800 ring-1 ring-sky-200/70 hover:bg-sky-100'
+          }`}
+        >
+          <Truck className="h-3.5 w-3.5" />
+          Courier Care (Parcel Care) ({courierCareCount})
+        </button>
+      </div>
+
+      {/* 2. ALL PARCELS / DURGAPUR CARE / COURIER CARE LIST */}
       <div className="space-y-4">
           {/* Filters & Reports */}
           <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
@@ -937,8 +996,8 @@ export default function Parcels({ user }) {
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="all">All Modes of Delivery</option>
-                <option value="delhivery">Delhivery Courier</option>
-                <option value="self_delivery">Self Delivery (Temple)</option>
+                <option value="self_delivery">Durgapur Care (Home Delivery)</option>
+                <option value="delhivery">Courier Care (Courier)</option>
               </select>
               <select
                 value={verifiedFilter}
@@ -1055,8 +1114,8 @@ export default function Parcels({ user }) {
                   className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
                 >
                   <option value="">Method (Keep)</option>
-                  <option value="self_delivery">Self Delivery</option>
-                  <option value="delhivery">Delhivery Courier</option>
+                  <option value="self_delivery">Durgapur Care (Home Delivery)</option>
+                  <option value="delhivery">Courier Care (Courier)</option>
                 </select>
                 <button
                   type="button"
@@ -1274,12 +1333,12 @@ export default function Parcels({ user }) {
                                     : 'border-emerald-300 bg-emerald-50 text-emerald-900'
                                 }`}
                               >
-                                <option value="self_delivery">Self Delivery</option>
-                                <option value="delhivery">Delhivery Courier</option>
+                                <option value="self_delivery">Durgapur Care</option>
+                                <option value="delhivery">Courier Care</option>
                               </select>
                             ) : (
                               <span className="text-slate-700">
-                                {isDelhivery ? 'Delhivery Courier' : 'Self Delivery'}
+                                {isDelhivery ? 'Courier Care' : 'Durgapur Care'}
                               </span>
                             )}
                           </td>

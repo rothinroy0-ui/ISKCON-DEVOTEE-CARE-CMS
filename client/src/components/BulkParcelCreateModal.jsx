@@ -18,22 +18,22 @@ const CATEGORIES = [
 
 const METHODS = [
   {
-    value: 'auto',
-    label: 'Auto — 8 km temple rule',
-    hint: 'Within 8 km suggests Self Delivery, otherwise Delhivery.',
-    icon: Info,
+    value: 'self_delivery',
+    label: 'Durgapur Care (Home Delivery)',
+    hint: 'Send directly to Durgapur Care (Home Delivery) tab.',
+    icon: Bike,
   },
   {
     value: 'delhivery',
-    label: 'Delhivery Courier',
-    hint: 'All selected parcels go by courier.',
+    label: 'Courier Care (Courier)',
+    hint: 'Send directly to Courier Care (Parcel Care) tab.',
     icon: Truck,
   },
   {
-    value: 'self_delivery',
-    label: 'Self Delivery (Temple Team)',
-    hint: 'All selected parcels go with the temple delivery team.',
-    icon: Bike,
+    value: 'auto',
+    label: 'Auto — 8 km rule',
+    hint: 'Within 8 km → Durgapur Care, otherwise Courier Care.',
+    icon: Info,
   },
 ];
 
@@ -46,7 +46,7 @@ export default function BulkParcelCreateModal({
   onCompleted,
 }) {
   const [category, setCategory] = useState(CATEGORIES[0].value);
-  const [method, setMethod] = useState('auto');
+  const [method, setMethod] = useState('self_delivery');
   const [occasion, setOccasion] = useState(defaultOccasion);
   const [deliveryDate, setDeliveryDate] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -57,7 +57,7 @@ export default function BulkParcelCreateModal({
   useEffect(() => {
     if (!open) return;
     setCategory(CATEGORIES[0].value);
-    setMethod('auto');
+    setMethod('self_delivery');
     setOccasion(defaultOccasion);
     setDeliveryDate('');
     setRemarks('');
