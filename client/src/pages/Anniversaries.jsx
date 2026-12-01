@@ -19,6 +19,7 @@ import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
+import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
@@ -46,7 +47,7 @@ export default function Anniversaries({ user, t }) {
   const canEdit = hasPermission(user, 'devotees_edit');
   const [allDevotees, setAllDevotees] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('all');
-  const [exactDate, setExactDate] = useState('');
+  const [selectedPin, setSelectedPin] = useState('all');
   const [selectedCities, setSelectedCities] = useState([]);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
@@ -219,6 +220,25 @@ export default function Anniversaries({ user, t }) {
     return cityOptions.filter((c) => c.name.toLowerCase().includes(q));
   }, [cityOptions, citySearch]);
 
+  const pinOptions = useMemo(() => {
+    const counts = new Map();
+    for (const d of allDevotees) {
+      const pin = extractPinCode(d.full_address || d.address);
+      if (pin) counts.set(pin, (counts.get(pin) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([pin, count]) => ({ pin, count }))
+      .sort((a, b) => a.pin.localeCompare(b.pin));
+  }, [allDevotees]);
+
+  const noPinCount = useMemo(
+    () =>
+      allDevotees.filter(
+        (d) => !extractPinCode(d.full_address || d.address)
+      ).length,
+    [allDevotees]
+  );
+
   const toggleCity = (cityName) => {
     setSelectedCities((prev) =>
       prev.includes(cityName)
@@ -235,14 +255,11 @@ export default function Anniversaries({ user, t }) {
       list = list.filter((d) => d.anniversary_month === m);
     }
 
-    if (exactDate) {
-      const parts = exactDate.split('-').map(Number);
-      if (parts.length === 3) {
-        const [, m, day] = parts;
-        list = list.filter(
-          (d) => d.anniversary_month === m && d.anniversary_day === day
-        );
-      }
+    if (selectedPin !== 'all') {
+      list = list.filter((d) => {
+        const pin = extractPinCode(d.full_address || d.address);
+        return selectedPin === 'none' ? !pin : pin === selectedPin;
+      });
     }
 
     if (selectedCities.length > 0) {
@@ -274,7 +291,7 @@ export default function Anniversaries({ user, t }) {
     }
 
     return list;
-  }, [allDevotees, selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
+  }, [allDevotees, selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
 
   const selectedDevotees = useMemo(
     () => allDevotees.filter((d) => selectedIds.has(d.id)),
@@ -291,11 +308,11 @@ export default function Anniversaries({ user, t }) {
 
   useEffect(() => {
     setVisibleCount(60);
-  }, [selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
+  }, [selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
 
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
+  }, [selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
 
   const todayAndTomorrowCount = useMemo(
     () =>
@@ -398,9 +415,7 @@ export default function Anniversaries({ user, t }) {
       ? null
       : monthlyCounts.find((m) => m.month === Number(selectedMonth));
 
-  const viewTitle = exactDate
-    ? `Anniversaries on ${exactDate}`
-    : activeMonthObj
+  const viewTitle = activeMonthObj
     ? `${activeMonthObj.name} Anniversaries`
     : 'All Anniversaries';
 
@@ -510,26 +525,24 @@ export default function Anniversaries({ user, t }) {
           </div>
 
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700">
-                📅 Date View (Exact Date):
-              </label>
-              {exactDate && (
-                <button
-                  type="button"
-                  onClick={() => setExactDate('')}
-                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-600 hover:text-rose-700"
-                >
-                  <X className="h-3 w-3" /> Clear
-                </button>
-              )}
-            </div>
-            <input
-              type="date"
-              value={exactDate}
-              onChange={(e) => setExactDate(e.target.value)}
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              📮 PIN Code Filter:
+            </label>
+            <select
+              value={selectedPin}
+              onChange={(e) => setSelectedPin(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            />
+            >
+              <option value="all">All PIN Codes</option>
+              {pinOptions.map((p) => (
+                <option key={p.pin} value={p.pin}>
+                  {p.pin} ({p.count})
+                </option>
+              ))}
+              {noPinCount > 0 && (
+                <option value="none">PIN not available ({noPinCount})</option>
+              )}
+            </select>
           </div>
 
           <div className="relative" ref={cityDropdownRef}>

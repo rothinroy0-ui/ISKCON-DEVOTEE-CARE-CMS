@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cake,
-  Phone,
   BarChart3,
   FileSpreadsheet,
   FileText,
@@ -16,13 +15,12 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
-import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
+import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
-import VerifiedBadge from '../components/VerifiedBadge';
 
 const MONTH_NAMES = [
   'January',
@@ -41,11 +39,10 @@ const MONTH_NAMES = [
 
 export default function Birthdays({ user, t }) {
   const toast = useToast();
-  const { openImage } = useImagePreview();
   const confirm = useConfirm();
   const [allDevotees, setAllDevotees] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('all');
-  const [exactDate, setExactDate] = useState('');
+  const [selectedPin, setSelectedPin] = useState('all');
   const [selectedCities, setSelectedCities] = useState([]);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
@@ -158,6 +155,25 @@ export default function Birthdays({ user, t }) {
     return cityOptions.filter((c) => c.name.toLowerCase().includes(q));
   }, [cityOptions, citySearch]);
 
+  const pinOptions = useMemo(() => {
+    const counts = new Map();
+    for (const d of allDevotees) {
+      const pin = extractPinCode(d.full_address || d.address);
+      if (pin) counts.set(pin, (counts.get(pin) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([pin, count]) => ({ pin, count }))
+      .sort((a, b) => a.pin.localeCompare(b.pin));
+  }, [allDevotees]);
+
+  const noPinCount = useMemo(
+    () =>
+      allDevotees.filter(
+        (d) => !extractPinCode(d.full_address || d.address)
+      ).length,
+    [allDevotees]
+  );
+
   const toggleCity = (cityName) => {
     setSelectedCities((prev) =>
       prev.includes(cityName)
@@ -174,12 +190,11 @@ export default function Birthdays({ user, t }) {
       list = list.filter((d) => d.birth_month === m);
     }
 
-    if (exactDate) {
-      const parts = exactDate.split('-').map(Number);
-      if (parts.length === 3) {
-        const [, m, day] = parts;
-        list = list.filter((d) => d.birth_month === m && d.birth_day === day);
-      }
+    if (selectedPin !== 'all') {
+      list = list.filter((d) => {
+        const pin = extractPinCode(d.full_address || d.address);
+        return selectedPin === 'none' ? !pin : pin === selectedPin;
+      });
     }
 
     if (selectedCities.length > 0) {
@@ -210,7 +225,7 @@ export default function Birthdays({ user, t }) {
     }
 
     return list;
-  }, [allDevotees, selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
+  }, [allDevotees, selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
 
   const monthlyCounts = useMemo(() => {
     const counts = new Array(12).fill(0);
@@ -228,11 +243,11 @@ export default function Birthdays({ user, t }) {
 
   useEffect(() => {
     setVisibleCount(60);
-  }, [selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
+  }, [selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
 
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [selectedMonth, exactDate, selectedCities, search, verifiedFilter]);
+  }, [selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
 
   const todayAndTomorrowCount = useMemo(
     () =>
@@ -336,9 +351,7 @@ export default function Birthdays({ user, t }) {
       ? null
       : monthlyCounts.find((m) => m.month === Number(selectedMonth));
 
-  const viewTitle = exactDate
-    ? `Birthdays on ${exactDate}`
-    : activeMonthObj
+  const viewTitle = activeMonthObj
     ? `${activeMonthObj.name} Birthdays`
     : 'All Birthdays';
 
@@ -445,26 +458,24 @@ export default function Birthdays({ user, t }) {
           </div>
 
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700">
-                📅 Date View (Exact Date):
-              </label>
-              {exactDate && (
-                <button
-                  type="button"
-                  onClick={() => setExactDate('')}
-                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-600 hover:text-rose-700"
-                >
-                  <X className="h-3 w-3" /> Clear
-                </button>
-              )}
-            </div>
-            <input
-              type="date"
-              value={exactDate}
-              onChange={(e) => setExactDate(e.target.value)}
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              📮 PIN Code Filter:
+            </label>
+            <select
+              value={selectedPin}
+              onChange={(e) => setSelectedPin(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            />
+            >
+              <option value="all">All PIN Codes</option>
+              {pinOptions.map((p) => (
+                <option key={p.pin} value={p.pin}>
+                  {p.pin} ({p.count})
+                </option>
+              ))}
+              {noPinCount > 0 && (
+                <option value="none">PIN not available ({noPinCount})</option>
+              )}
+            </select>
           </div>
 
           <div className="relative" ref={cityDropdownRef}>
@@ -741,138 +752,129 @@ export default function Birthdays({ user, t }) {
               {t.noData}
             </div>
           ) : (
-            <div className="max-h-[650px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/80">
-              {filteredDevotees.slice(0, visibleCount).map((d, idx) => (
-                <div
-                  key={d.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition ${
-                    selectedIds.has(d.id) ? 'bg-indigo-50/70' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
+            <div className="max-h-[650px] overflow-auto rounded-xl border border-slate-200/80">
+              <table className="w-full min-w-[920px] text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
                     {canBulkParcel && (
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(d.id)}
-                        onChange={() => toggleSelect(d.id)}
-                        aria-label={`Select ${d.full_name}`}
-                        className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                      />
+                      <th className="w-10 px-3 py-3">
+                        <span className="sr-only">Select</span>
+                      </th>
                     )}
-                    <span className="w-7 shrink-0 text-center font-mono text-xs font-semibold text-slate-400">
-                      {idx + 1}
-                    </span>
-                    {d.photo_url ? (
-                      <img
-                        src={d.photo_url}
-                        alt={d.full_name}
-                        loading="lazy"
-                        onClick={() =>
-                          openImage(d.photo_url, d.full_name, d.devotee_id)
+                    <th className="w-16 px-3 py-3">SL NO.</th>
+                    <th className="px-3 py-3">DEVOTEE NAME</th>
+                    <th className="whitespace-nowrap px-3 py-3">
+                      DATE OF BIRTHDAY
+                    </th>
+                    <th className="px-3 py-3">ADDRESS</th>
+                    <th className="px-3 py-3">CITY</th>
+                    <th className="whitespace-nowrap px-3 py-3">PIN CODE</th>
+                    {canEdit && (
+                      <th className="px-3 py-3 text-right">ACTION</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredDevotees.slice(0, visibleCount).map((d, idx) => {
+                    const pin = extractPinCode(d.full_address || d.address);
+                    const initName = (
+                      d.initiated_name || d.spiritual_name || ''
+                    ).trim();
+                    const legalName = (d.full_name || '').trim();
+                    const displayName = initName
+                      ? `${initName} (${legalName})`
+                      : legalName;
+                    return (
+                      <tr
+                        key={d.id}
+                        className={
+                          selectedIds.has(d.id)
+                            ? 'bg-indigo-50/70'
+                            : 'hover:bg-slate-50/80'
                         }
-                        title="Click to enlarge photo"
-                        className="h-10 w-9 shrink-0 cursor-zoom-in rounded-lg object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
-                      />
-                    ) : (
-                      <span className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-xs font-bold text-indigo-700">
-                        {d.birth_day ?? '—'}
-                      </span>
-                    )}
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-900">
-                          {d.full_name}
-                        </span>
-                        <VerifiedBadge
-                          verified={d.is_verified}
-                          verifiedBy={d.verified_by_name}
-                          verifiedAt={d.verified_at}
-                        />
-                        {(d.initiated_name || d.spiritual_name) && (
-                          <span className="text-xs font-medium text-indigo-600">
-                            ({d.initiated_name || d.spiritual_name})
-                          </span>
-                        )}
-                        {d.days_until_birthday === 0 && (
-                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                            Today
-                          </span>
-                        )}
-                        {d.days_until_birthday === 1 && (
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">
-                            Tomorrow
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span className="font-mono text-[11px] text-slate-600">
-                          {d.devotee_id}
-                        </span>
-                        <span>•</span>
-                        <span className="inline-flex items-center gap-1">
-                          <Phone className="h-3 w-3" /> {d.contact_no || d.phone}
-                        </span>
-                        <span>• {d.dob}</span>
-                        {(d.town_city || d.city) && (
-                          <span>• {d.town_city || d.city}</span>
-                        )}
-                        {d.turning_age !== null && (
-                          <span className="font-medium text-amber-700">
-                            • Turning {d.turning_age}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {canEdit && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingDevotee(d);
-                          setEditOpen(true);
-                        }}
-                        title="Edit devotee profile"
-                        className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleParcelToggle(d)}
-                        title="Add or toggle Parcel status"
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                          d.gift_status && d.gift_status !== 'none'
-                            ? 'bg-amber-600 text-white hover:bg-amber-700'
-                            : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        }`}
-                      >
-                        <Package className="h-3.5 w-3.5" />
-                        {d.gift_status === 'packed'
-                          ? 'Ready To Dispatched'
-                          : d.gift_status === 'in_transit'
-                          ? 'In Transit'
-                          : d.gift_status === 'delivered'
-                          ? 'Delivered'
-                          : 'Parcel'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveFromBirthdays(d)}
-                        title="Move to Removal Record (keeps devotee in main database)"
-                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
-                      >
-                        <ArchiveX className="h-3.5 w-3.5" />
-                        Remove
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
+                        {canBulkParcel && (
+                          <td className="px-3 py-3">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(d.id)}
+                              onChange={() => toggleSelect(d.id)}
+                              aria-label={`Select ${d.full_name}`}
+                              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                          </td>
+                        )}
+                        <td className="px-3 py-3 font-mono text-xs text-slate-500">
+                          {idx + 1}
+                        </td>
+                        <td className="px-3 py-3 font-semibold text-slate-900">
+                          {displayName || '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 text-slate-700">
+                          {d.dob || '—'}
+                        </td>
+                        <td className="px-3 py-3 text-slate-600">
+                          {d.full_address || d.address || '—'}
+                        </td>
+                        <td className="px-3 py-3 text-slate-700">
+                          {d.town_city || d.city || '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
+                          {pin || '—'}
+                        </td>
+                        {canEdit && (
+                          <td className="px-3 py-3">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingDevotee(d);
+                                  setEditOpen(true);
+                                }}
+                                title="Edit devotee profile"
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleParcelToggle(d)}
+                                title="Add or toggle Parcel status"
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                                  d.gift_status && d.gift_status !== 'none'
+                                    ? 'bg-amber-600 text-white hover:bg-amber-700'
+                                    : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                }`}
+                              >
+                                <Package className="h-3 w-3" />
+                                {d.gift_status === 'packed'
+                                  ? 'Ready To Dispatched'
+                                  : d.gift_status === 'in_transit'
+                                  ? 'In Transit'
+                                  : d.gift_status === 'delivered'
+                                  ? 'Delivered'
+                                  : 'Parcel'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveFromBirthdays(d)}
+                                title="Move to Removal Record (keeps devotee in main database)"
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
+                              >
+                                <ArchiveX className="h-3 w-3" />
+                                Remove
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
               {filteredDevotees.length > visibleCount && (
-                <div className="flex items-center justify-center gap-3 bg-slate-50/80 px-4 py-3">
+                <div className="sticky bottom-0 flex items-center justify-center gap-3 border-t border-slate-200 bg-slate-50/95 px-4 py-3">
                   <button
                     type="button"
                     onClick={() => setVisibleCount((prev) => prev + 60)}
