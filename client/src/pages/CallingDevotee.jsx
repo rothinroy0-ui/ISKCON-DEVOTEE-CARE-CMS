@@ -74,6 +74,8 @@ export default function CallingDevotee({ user, t }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [callerFilter, setCallerFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [deleting, setDeleting] = useState(false);
 
   const [logModal, setLogModal] = useState(null);
   const [logForm, setLogForm] = useState({ outcome: 'Call Completed', remarks: '', follow_up_date: '' });
@@ -218,6 +220,80 @@ export default function CallingDevotee({ user, t }) {
     URL.revokeObjectURL(url);
   };
 
+  const toggleSelectDevotee = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filtered.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map((d) => d.id)));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0) return;
+    const ok = await confirm({
+      title: 'Delete Call Logs?',
+      message: `Delete all call logs for ${selectedIds.size} selected devotee(s)?`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      const res = await apiRequest('/api/calling/devotee/call-logs/delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: Array.from(selectedIds) }),
+      });
+      toast.success(`Deleted ${res.deleted || 0} call log(s).`);
+      setSelectedIds(new Set());
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete call logs');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const exportPdf = async () => {
+    try {
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+      doc.setFontSize(14);
+      doc.text('Devotee Calling Report', 40, 40);
+      doc.setFontSize(10);
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 58);
+      autoTable(doc, {
+        startY: 70,
+        head: [['Devotee ID', 'Name', 'Phone', 'City', 'Last Outcome', 'Calls']],
+        body: filtered.map((d) => [
+          d.devotee_id || '',
+          d.full_name || '',
+          d.contact_no || d.whatsapp_no || '',
+          d.town_city || '',
+          d.last_outcome || 'Not Called',
+          d.call_count || 0,
+        ]),
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [79, 70, 229] },
+      });
+      doc.save(`ISKCON_Devotee_Calling_${new Date().toISOString().slice(0, 10)}.pdf`);
+      toast.success('PDF exported');
+    } catch (err) {
+      toast.error(err.message || 'Failed to export PDF');
+    }
+  };
+
   const toggleSelect = (id, field) => {
     setAssignForm((prev) => {
       const set = new Set(prev[field]);
@@ -314,6 +390,21 @@ export default function CallingDevotee({ user, t }) {
         >
           <Download className="h-3.5 w-3.5" /> Export CSV
         </button>
+        <button
+          onClick={exportPdf}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+        >
+          <Download className="h-3.5 w-3.5" /> Export PDF
+        </button>
+        {isAdmin && selectedIds.size > 0 && (
+          <button
+            onClick={handleBulkDelete}
+            disabled={deleting}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
+          >
+            {deleting ? 'Deleting...' : `Delete Selected (${selectedIds.size})`}
+          </button>
+        )}
         {isAdmin && (
           <button
             onClick={() => setAssignModal(true)}
@@ -332,6 +423,14 @@ export default function CallingDevotee({ user, t }) {
             <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
+                  <th className="w-10 px-3 py-3">
+                    <input
+                      type="checkbox"
+                      checked={filtered.length > 0 && selectedIds.size === filtered.length}
+                      onChange={toggleSelectAll}
+                      className="h-3.5 w-3.5 rounded border-slate-300"
+                    />
+                  </th>
                   <th className="px-3 py-3">Devotee ID</th>
                   <th className="px-3 py-3">Name</th>
                   <th className="px-3 py-3">Phone</th>
@@ -344,6 +443,14 @@ export default function CallingDevotee({ user, t }) {
               <tbody className="divide-y divide-slate-100">
                 {filtered.slice(0, visibleCount).map((d) => (
                   <tr key={d.id} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(d.id)}
+                        onChange={() => toggleSelectDevotee(d.id)}
+                        className="h-3.5 w-3.5 rounded border-slate-300"
+                      />
+                    </td>
                     <td className="px-3 py-3 font-mono text-xs text-slate-500">{d.devotee_id}</td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
                       {d.full_name}

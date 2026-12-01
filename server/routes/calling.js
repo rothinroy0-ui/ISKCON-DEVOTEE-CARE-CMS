@@ -382,6 +382,67 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
+  // ---------- Delete call logs ----------
+  router.delete('/devotee/call-log/:id', async (req, res, next) => {
+    try {
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid log id' });
+      const existing = await db.query('SELECT id, caller_id FROM devotee_call_logs WHERE id = $1', [id]);
+      if (!existing.rows[0]) return res.status(404).json({ error: 'Call log not found' });
+      if (req.user.role !== 'admin' && existing.rows[0].caller_id !== req.user.id) {
+        return res.status(403).json({ error: 'You can only delete your own call logs' });
+      }
+      await db.query('DELETE FROM devotee_call_logs WHERE id = $1', [id]);
+      await logAudit(db, req.user, 'DELETE_DEVOTEE_CALL_LOG', 'devotee_call_logs', id, 'Deleted devotee call log');
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/devotee/call-logs/delete', async (req, res, next) => {
+    try {
+      if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can bulk delete call logs' });
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(toId).filter(Boolean) : [];
+      if (!ids.length) return res.status(400).json({ error: 'At least one devotee id is required' });
+      const result = await db.query('DELETE FROM devotee_call_logs WHERE devotee_id = ANY($1::int[])', [ids]);
+      await logAudit(db, req.user, 'BULK_DELETE_DEVOTEE_CALL_LOGS', 'devotee_call_logs', null, `Deleted ${result.rowCount} devotee call log(s)`);
+      res.json({ deleted: result.rowCount || 0 });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/parcel/call-log/:id', async (req, res, next) => {
+    try {
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid log id' });
+      const existing = await db.query('SELECT id, caller_id FROM parcel_call_logs WHERE id = $1', [id]);
+      if (!existing.rows[0]) return res.status(404).json({ error: 'Call log not found' });
+      if (req.user.role !== 'admin' && existing.rows[0].caller_id !== req.user.id) {
+        return res.status(403).json({ error: 'You can only delete your own call logs' });
+      }
+      await db.query('DELETE FROM parcel_call_logs WHERE id = $1', [id]);
+      await logAudit(db, req.user, 'DELETE_PARCEL_CALL_LOG', 'parcel_call_logs', id, 'Deleted parcel call log');
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/parcel/call-logs/delete', async (req, res, next) => {
+    try {
+      if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can bulk delete call logs' });
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(toId).filter(Boolean) : [];
+      if (!ids.length) return res.status(400).json({ error: 'At least one parcel id is required' });
+      const result = await db.query('DELETE FROM parcel_call_logs WHERE parcel_id = ANY($1::int[])', [ids]);
+      await logAudit(db, req.user, 'BULK_DELETE_PARCEL_CALL_LOGS', 'parcel_call_logs', null, `Deleted ${result.rowCount} parcel call log(s)`);
+      res.json({ deleted: result.rowCount || 0 });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 

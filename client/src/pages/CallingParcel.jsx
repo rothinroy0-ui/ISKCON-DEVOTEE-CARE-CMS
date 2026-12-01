@@ -11,11 +11,13 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmModal';
 
 const TABS = ['Pre-Calling', 'Post-Calling'];
 
 export default function CallingParcel({ user, t }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [parcels, setParcels] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -23,6 +25,9 @@ export default function CallingParcel({ user, t }) {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('Pre-Calling');
   const [visibleCount, setVisibleCount] = useState(60);
+
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [deleting, setDeleting] = useState(false);
 
   const [logModal, setLogModal] = useState(null);
   const [logForm, setLogForm] = useState({
@@ -138,6 +143,79 @@ export default function CallingParcel({ user, t }) {
     URL.revokeObjectURL(url);
   };
 
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filtered.length) setSelectedIds(new Set());
+    else setSelectedIds(new Set(filtered.map((p) => p.id)));
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0) return;
+    const ok = await confirm({
+      title: 'Delete Parcel Call Logs?',
+      message: `Delete all call logs for ${selectedIds.size} selected parcel(s)?`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      const res = await apiRequest('/api/calling/parcel/call-logs/delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: Array.from(selectedIds) }),
+      });
+      toast.success(`Deleted ${res.deleted || 0} call log(s).`);
+      setSelectedIds(new Set());
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete call logs');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const exportPdf = async () => {
+    try {
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+      doc.setFontSize(14);
+      doc.text('Parcel Calling Report', 40, 40);
+      doc.setFontSize(10);
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 58);
+      autoTable(doc, {
+        startY: 70,
+        head: [['Parcel Code', 'Name', 'Phone', 'City', 'Category', 'Status', 'Pre Calls', 'Post Calls']],
+        body: filtered.map((p) => [
+          p.parcel_code || '',
+          p.full_name || '',
+          p.contact_no || '',
+          p.town_city || '',
+          p.parcel_category || '',
+          p.workflow_status || '',
+          p.pre_calls || 0,
+          p.post_calls || 0,
+        ]),
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [79, 70, 229] },
+      });
+      doc.save(`ISKCON_Parcel_Calling_${new Date().toISOString().slice(0, 10)}.pdf`);
+      toast.success('PDF exported');
+    } catch (err) {
+      toast.error(err.message || 'Failed to export PDF');
+    }
+  };
+
   if (loading) {
     return <div className="py-16 text-center text-sm text-slate-500">Loading parcel calling data...</div>;
   }
@@ -204,6 +282,21 @@ export default function CallingParcel({ user, t }) {
         >
           <Download className="h-3.5 w-3.5" /> Export CSV
         </button>
+        <button
+          onClick={exportPdf}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+        >
+          <Download className="h-3.5 w-3.5" /> Export PDF
+        </button>
+        {selectedIds.size > 0 && (
+          <button
+            onClick={handleBulkDelete}
+            disabled={deleting}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
+          >
+            {deleting ? 'Deleting...' : `Delete Selected (${selectedIds.size})`}
+          </button>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
@@ -214,6 +307,14 @@ export default function CallingParcel({ user, t }) {
             <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
+                  <th className="w-10 px-3 py-3">
+                    <input
+                      type="checkbox"
+                      checked={filtered.length > 0 && selectedIds.size === filtered.length}
+                      onChange={toggleSelectAll}
+                      className="h-3.5 w-3.5 rounded border-slate-300"
+                    />
+                  </th>
                   <th className="px-3 py-3">Parcel Code</th>
                   <th className="px-3 py-3">Name</th>
                   <th className="px-3 py-3">Phone</th>
@@ -228,6 +329,14 @@ export default function CallingParcel({ user, t }) {
               <tbody className="divide-y divide-slate-100">
                 {filtered.slice(0, visibleCount).map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(p.id)}
+                        onChange={() => toggleSelect(p.id)}
+                        className="h-3.5 w-3.5 rounded border-slate-300"
+                      />
+                    </td>
                     <td className="px-3 py-3 font-mono text-xs text-slate-500">{p.parcel_code}</td>
                     <td className="px-3 py-3 font-semibold text-slate-900">{p.full_name}</td>
                     <td className="px-3 py-3">
