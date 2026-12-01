@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
+import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
 import { extractPinCode } from '../utils/pinCode';
@@ -39,6 +40,7 @@ const MONTH_NAMES = [
 
 export default function Birthdays({ user, t }) {
   const toast = useToast();
+  const { openImage } = useImagePreview();
   const confirm = useConfirm();
   const [allDevotees, setAllDevotees] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -787,6 +789,13 @@ export default function Birthdays({ user, t }) {
                     const displayName = initName
                       ? `${initName} (${legalName})`
                       : legalName;
+                    const initials = (legalName || initName || '?')
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((word) => word[0])
+                      .join('')
+                      .toUpperCase();
                     return (
                       <tr
                         key={d.id}
@@ -810,8 +819,32 @@ export default function Birthdays({ user, t }) {
                         <td className="px-3 py-3 font-mono text-xs text-slate-500">
                           {idx + 1}
                         </td>
-                        <td className="px-3 py-3 font-semibold text-slate-900">
-                          {displayName || '—'}
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-2.5">
+                            {d.photo_url ? (
+                              <img
+                                src={d.photo_url}
+                                alt={legalName}
+                                loading="lazy"
+                                onClick={() =>
+                                  openImage(
+                                    d.photo_url,
+                                    legalName,
+                                    d.devotee_id
+                                  )
+                                }
+                                title="Click to enlarge photo"
+                                className="h-9 w-9 shrink-0 cursor-zoom-in rounded-full object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
+                              />
+                            ) : (
+                              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+                                {initials}
+                              </span>
+                            )}
+                            <span className="font-semibold text-slate-900">
+                              {displayName || '—'}
+                            </span>
+                          </div>
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 text-slate-700">
                           {d.dob || '—'}
