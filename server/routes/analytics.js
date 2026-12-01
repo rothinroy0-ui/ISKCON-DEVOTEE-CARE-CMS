@@ -76,6 +76,8 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
             spiritual_name: r.initiated_name || '',
             phone: r.contact_no ? String(r.contact_no) : '',
             city: r.town_city || '',
+            photo_url: r.photo_url || r.upload_your_passport_size_photo || null,
+            is_verified: Boolean(r.is_verified),
             anniversary_date: r.anniversary_date,
             turning_age: ann.turning_age,
           };
@@ -100,6 +102,8 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
             spiritual_name: r.initiated_name || '',
             phone: r.contact_no ? String(r.contact_no) : '',
             city: r.town_city || '',
+            photo_url: r.photo_url || r.upload_your_passport_size_photo || null,
+            is_verified: Boolean(r.is_verified),
             anniversary_date: r.anniversary_date,
             days_until_anniversary: ann.days_until_birthday,
             is_anniversary_today: ann.is_birthday_today,

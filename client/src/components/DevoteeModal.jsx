@@ -288,49 +288,6 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
             </div>
           </div>
 
-          {devotee?.id && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-2.5 text-xs">
-              <div className="flex items-center gap-2 font-semibold text-emerald-800">
-                <MapPin className="h-4 w-4 text-emerald-600" />
-                {distanceKm !== null ? (
-                  <span>Distance from ISKCON Durgapur: {distanceKm} km</span>
-                ) : (
-                  <span className="text-slate-600">
-                    Distance from ISKCON Durgapur: Not calculated yet
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {distanceKm === null && (
-                  <button
-                    type="button"
-                    onClick={handleCheckDistance}
-                    disabled={checkingDist}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-emerald-700 ring-1 ring-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
-                  >
-                    {checkingDist ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <MapPin className="h-3.5 w-3.5" />
-                    )}
-                    {checkingDist ? 'Locating...' : 'Calculate Distance (km)'}
-                  </button>
-                )}
-                {directionsUrl && (
-                  <a
-                    href={directionsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700"
-                  >
-                    <Navigation className="h-3.5 w-3.5" />
-                    Navigate
-                  </a>
-                )}
-              </div>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -421,54 +378,6 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
                   <option value="Widow">Widow</option>
                   <option value="Not Specified">Not Specified</option>
                 </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Spouse Photo (optional)
-                </label>
-                <div className="flex items-center gap-2">
-                  {form.spouse_photo ? (
-                    <div className="relative">
-                      <img
-                        src={form.spouse_photo}
-                        alt="Spouse"
-                        onClick={() =>
-                          openImage(form.spouse_photo, 'Spouse photo', form.full_name)
-                        }
-                        title="Click to enlarge spouse photo"
-                        className="h-11 w-9 cursor-zoom-in rounded-lg object-cover ring-1 ring-slate-300 transition hover:ring-2 hover:ring-rose-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setForm({ ...form, spouse_photo: '' })}
-                        className="absolute -top-1.5 -right-1.5 rounded-full bg-rose-600 p-0.5 text-white"
-                        aria-label="Remove spouse photo"
-                      >
-                        <Trash2 className="h-2.5 w-2.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => spouseFileRef.current?.click()}
-                      className="flex h-11 w-9 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400 hover:border-rose-400 hover:text-rose-600"
-                    >
-                      <Camera className="h-4 w-4" />
-                      <span className="text-[9px]">Photo</span>
-                    </button>
-                  )}
-                  <input
-                    ref={spouseFileRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleSpousePhotoChange}
-                    className="hidden"
-                  />
-                  <span className="text-[11px] text-slate-500">
-                    Shows in the Anniversary tab
-                  </span>
-                </div>
               </div>
             </div>
 

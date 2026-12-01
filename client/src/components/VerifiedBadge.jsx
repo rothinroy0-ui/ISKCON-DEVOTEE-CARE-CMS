@@ -20,7 +20,7 @@ export default function VerifiedBadge({
     );
   }
 
-  const parts = ['Data verified'];
+  const parts = ['Verified'];
   if (verifiedBy) parts.push(`by ${verifiedBy}`);
   if (verifiedAt) {
     const date = new Date(verifiedAt);
@@ -32,10 +32,10 @@ export default function VerifiedBadge({
   return (
     <span
       title={parts.join(' ')}
-      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200"
+      className="inline-flex shrink-0 items-center"
+      aria-label="Verified"
     >
-      <BadgeCheck className="h-3 w-3" />
-      Verified
+      <BadgeCheck className="h-4 w-4 fill-emerald-500 text-white" />
     </span>
   );
 }

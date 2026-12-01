@@ -15,6 +15,7 @@ import {
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { exportStandardReportPdf } from '../utils/pdfExport';
 
 const TABS = ['Pre-Calling', 'Post-Calling'];
@@ -575,7 +576,28 @@ export default function CallingParcel({ user }) {
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-3 font-semibold text-slate-900">{p.full_name}</td>
+                    <td className="px-3 py-3">
+                      <div className="flex items-center gap-2.5">
+                        {p.photo_url ? (
+                          <img
+                            src={p.photo_url}
+                            alt={p.full_name}
+                            loading="lazy"
+                            className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                          />
+                        ) : (
+                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+                            {(p.full_name || 'D').slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="font-semibold text-slate-900">{p.full_name}</span>
+                        <VerifiedBadge
+                          verified={p.is_verified}
+                          verifiedAt={p.verified_at}
+                          showUnverified={false}
+                        />
+                      </div>
+                    </td>
                     <td className="px-3 py-3">
                       {p.contact_no ? (
                         <a href={`tel:${p.contact_no}`} className="inline-flex items-center gap-1 text-indigo-700 hover:underline">

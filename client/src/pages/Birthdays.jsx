@@ -24,6 +24,7 @@ import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 const MONTH_NAMES = [
   'January',
@@ -935,8 +936,14 @@ export default function Birthdays({ user, t }) {
                                 {initials}
                               </span>
                             )}
-                            <span className="font-semibold text-slate-900">
-                              {displayName || '—'}
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                              <span>{displayName || '—'}</span>
+                              <VerifiedBadge
+                                verified={d.is_verified}
+                                verifiedBy={d.verified_by_name}
+                                verifiedAt={d.verified_at}
+                                showUnverified={false}
+                              />
                             </span>
                           </div>
                         </td>

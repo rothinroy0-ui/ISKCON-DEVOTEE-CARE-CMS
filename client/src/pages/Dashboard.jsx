@@ -25,6 +25,31 @@ import {
 import { apiRequest } from '../api';
 import StatCard from '../components/StatCard';
 import PageSkeleton from '../components/PageSkeleton';
+import VerifiedBadge from '../components/VerifiedBadge';
+
+function DevoteeAvatar({ photoUrl, name }) {
+  const initials = String(name || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase() || '')
+    .join('') || 'D';
+  if (photoUrl) {
+    return (
+      <img
+        src={photoUrl}
+        alt={name || 'Devotee'}
+        loading="lazy"
+        className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+      />
+    );
+  }
+  return (
+    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700 ring-1 ring-indigo-200">
+      {initials}
+    </span>
+  );
+}
 
 // ─── Greeting Dropdown ────────────────────────────────────────────────────────
 function GreetingDropdown({ devotee, type, onNavigate }) {
@@ -252,23 +277,27 @@ export default function Dashboard({ user, t, onNavigate }) {
                   key={d.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-100 bg-rose-50/40 p-4"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900">{d.full_name}</span>
-                      {d.spiritual_name && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                          {d.spiritual_name}
+                  <div className="flex items-center gap-3">
+                    <DevoteeAvatar photoUrl={d.photo_url} name={d.full_name} />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900">{d.full_name}</span>
+                        <VerifiedBadge verified={d.is_verified} showUnverified={false} />
+                        {d.spiritual_name && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            {d.spiritual_name}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                          {t.turningAge.replace('{n}', d.turning_age)}
                         </span>
-                      )}
-                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">
-                        {t.turningAge.replace('{n}', d.turning_age)}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-600">
-                      <span className="inline-flex items-center gap-1">
-                        <Phone className="h-3.5 w-3.5" /> {d.phone}
-                      </span>
-                      {d.city && <span>• {d.city}</span>}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="h-3.5 w-3.5" /> {d.phone}
+                        </span>
+                        {d.city && <span>• {d.city}</span>}
+                      </div>
                     </div>
                   </div>
 
@@ -304,18 +333,22 @@ export default function Dashboard({ user, t, onNavigate }) {
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
               {upcomingList.slice(0, 6).map((d) => (
                 <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                  <div>
-                    <p className="font-semibold text-slate-900">
-                      {d.full_name}{' '}
-                      {d.spiritual_name && (
-                        <span className="text-xs font-normal text-slate-500">
-                          ({d.spiritual_name})
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {d.dob} • {d.city || d.phone}
-                    </p>
+                  <div className="flex items-center gap-3">
+                    <DevoteeAvatar photoUrl={d.photo_url} name={d.full_name} />
+                    <div>
+                      <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                        <span>{d.full_name}</span>
+                        <VerifiedBadge verified={d.is_verified} showUnverified={false} />
+                        {d.spiritual_name && (
+                          <span className="text-xs font-normal text-slate-500">
+                            ({d.spiritual_name})
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {d.dob} • {d.city || d.phone}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <GreetingDropdown devotee={d} type="birthday" onNavigate={onNavigate} />
@@ -347,23 +380,27 @@ export default function Dashboard({ user, t, onNavigate }) {
                       key={`ann-${d.id}`}
                       className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-100 bg-rose-50/40 p-4"
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-900">{d.full_name}</span>
-                          {d.spiritual_name && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                              {d.spiritual_name}
+                      <div className="flex items-center gap-3">
+                        <DevoteeAvatar photoUrl={d.photo_url} name={d.full_name} />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900">{d.full_name}</span>
+                            <VerifiedBadge verified={d.is_verified} showUnverified={false} />
+                            {d.spiritual_name && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                                {d.spiritual_name}
+                              </span>
+                            )}
+                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                              💍 Anniversary
                             </span>
-                          )}
-                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">
-                            💍 Anniversary
-                          </span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-600">
-                          <span className="inline-flex items-center gap-1">
-                            <Phone className="h-3.5 w-3.5" /> {d.phone}
-                          </span>
-                          {d.city && <span>• {d.city}</span>}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="h-3.5 w-3.5" /> {d.phone}
+                            </span>
+                            {d.city && <span>• {d.city}</span>}
+                          </div>
                         </div>
                       </div>
                       <GreetingDropdown devotee={d} type="anniversary" onNavigate={onNavigate} />
@@ -379,9 +416,15 @@ export default function Dashboard({ user, t, onNavigate }) {
                   <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
                     {upcomingAnniversaries.slice(0, 5).map((d) => (
                       <div key={`uann-${d.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                        <div>
-                          <p className="font-semibold text-slate-900">{d.full_name}</p>
-                          <p className="text-xs text-slate-500">{d.city || d.phone}</p>
+                        <div className="flex items-center gap-3">
+                          <DevoteeAvatar photoUrl={d.photo_url} name={d.full_name} />
+                          <div>
+                            <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                              <span>{d.full_name}</span>
+                              <VerifiedBadge verified={d.is_verified} showUnverified={false} />
+                            </p>
+                            <p className="text-xs text-slate-500">{d.city || d.phone}</p>
+                          </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <GreetingDropdown devotee={d} type="anniversary" onNavigate={onNavigate} />

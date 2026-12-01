@@ -24,6 +24,7 @@ import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 const MONTHS = [
   { month: 1, name: 'January', shortName: 'Jan' },
@@ -1028,8 +1029,14 @@ export default function Anniversaries({ user, t }) {
                             </span>
                           )}
                           <div>
-                            <div className="font-semibold text-slate-900">
-                              {displayName || '—'}
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                              <span>{displayName || '—'}</span>
+                              <VerifiedBadge
+                                verified={d.is_verified}
+                                verifiedBy={d.verified_by_name}
+                                verifiedAt={d.verified_at}
+                                showUnverified={false}
+                              />
                             </div>
                             {(hasSpouse || d.spouse_photo) && (
                               <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-rose-700">

@@ -84,10 +84,15 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 d.devotee_id,
                 d.full_name,
                 d.initiated_name,
+                d.dob,
+                d.anniversary_date,
                 d.contact_no,
                 d.whatsapp_no,
                 d.town_city,
                 d.full_address,
+                COALESCE(NULLIF(TRIM(d.photo_url), ''), NULLIF(TRIM(d.upload_your_passport_size_photo), '')) AS photo_url,
+                COALESCE(d.is_verified, FALSE) AS is_verified,
+                d.verified_at,
                 (SELECT l.outcome FROM devotee_call_logs l
                   WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_outcome,
                 (SELECT l.called_at FROM devotee_call_logs l
@@ -539,6 +544,9 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 p.workflow_status,
                 p.gift_status,
                 p.delivery_method,
+                COALESCE(NULLIF(TRIM(d.photo_url), ''), NULLIF(TRIM(d.upload_your_passport_size_photo), '')) AS photo_url,
+                COALESCE(d.is_verified, FALSE) AS is_verified,
+                d.verified_at,
                 (SELECT l.outcome FROM parcel_call_logs l
                   WHERE l.parcel_id = p.id AND l.call_type = e.calling_type
                   ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_outcome,
@@ -549,6 +557,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                   WHERE l.parcel_id = p.id AND l.call_type = e.calling_type) AS call_count
            FROM parcel_calling_entries e
            JOIN parcels p ON p.id = e.parcel_id
+           LEFT JOIN devotee_data d ON d.id = p.devotee_id
            LEFT JOIN users u ON u.id = e.assigned_to
            LEFT JOIN users cb ON cb.id = e.completed_by
           WHERE ${conditions.join(' AND ')}
