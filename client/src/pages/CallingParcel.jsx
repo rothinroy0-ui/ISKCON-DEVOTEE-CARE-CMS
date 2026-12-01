@@ -29,6 +29,13 @@ const PARCEL_OUTCOMES = [
   'Wrong Number',
 ];
 
+function fmtShortDate(raw) {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
 export default function CallingParcel({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -168,8 +175,12 @@ export default function CallingParcel({ user }) {
 
   const handleMarkCompleted = async (p) => {
     try {
-      await apiRequest(`/api/calling/parcel/complete/${p.entry_id}`, { method: 'POST' });
-      toast.success(`Marked ${p.parcel_code || p.full_name} as Completed`);
+      const res = await apiRequest(`/api/calling/parcel/complete/${p.entry_id}`, { method: 'POST' });
+      toast.success(
+        res?.transferred_to_post
+          ? `Marked ${p.parcel_code || p.full_name} as Completed & moved to Post-Calling`
+          : `Marked ${p.parcel_code || p.full_name} as Completed`
+      );
       await load();
     } catch (err) {
       toast.error(err.message || 'Failed to mark as completed');
@@ -604,6 +615,20 @@ export default function CallingParcel({ user }) {
                           {p.is_completed ? 'Completed' : 'Pending'}
                         </span>
                       </div>
+                      {(() => {
+                        const fromRaw =
+                          tab === 'Post-Calling'
+                            ? p.pre_completed_at || p.entry_created_at
+                            : p.entry_created_at;
+                        const fromStr = fmtShortDate(fromRaw);
+                        const toStr = p.completed_at ? fmtShortDate(p.completed_at) : null;
+                        if (!fromStr && !toStr) return null;
+                        return (
+                          <div className="mt-1 text-[10px] text-slate-500">
+                            {fromStr || '—'} → {toStr || 'Pending'}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-3 text-center">{p.call_count || 0}</td>
                     <td className="px-3 py-3 text-right">

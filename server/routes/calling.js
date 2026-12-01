@@ -496,10 +496,14 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       const isAdmin = req.user?.role === 'admin';
       const params = [];
       const conditions = ['COALESCE(p.is_archived, FALSE) = FALSE'];
-      // Post-Calling entries must only appear for Delivered parcels
+      // Post-Calling entries appear for Delivered parcels OR entries auto-transferred from completed Pre-Calling
       conditions.push(`(
         e.calling_type = 'Pre-Calling'
-        OR (e.calling_type = 'Post-Calling' AND (COALESCE(p.gift_status, '') = 'delivered' OR COALESCE(p.workflow_status, '') ILIKE '%Delivered%'))
+        OR (e.calling_type = 'Post-Calling' AND (
+          e.source = 'Auto-PreCalling'
+          OR COALESCE(p.gift_status, '') = 'delivered'
+          OR COALESCE(p.workflow_status, '') ILIKE '%Delivered%'
+        ))
       )`);
       if (!isAdmin) {
         params.push(req.user.id);
@@ -521,6 +525,10 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 e.source,
                 e.notes,
                 e.created_at AS entry_created_at,
+                (SELECT pre.created_at FROM parcel_calling_entries pre
+                  WHERE pre.parcel_id = p.id AND pre.calling_type = 'Pre-Calling' LIMIT 1) AS pre_created_at,
+                (SELECT pre.completed_at FROM parcel_calling_entries pre
+                  WHERE pre.parcel_id = p.id AND pre.calling_type = 'Pre-Calling' LIMIT 1) AS pre_completed_at,
                 p.id,
                 p.parcel_code,
                 p.full_name,
@@ -692,6 +700,19 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
+  async function transferPreToPostCalling(entry, userId) {
+    if (!entry || entry.calling_type !== 'Pre-Calling' || !entry.is_completed) return false;
+    const ins = await db.query(
+      `INSERT INTO parcel_calling_entries
+         (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source, notes)
+       VALUES ($1, 'Pre-Calling', $1, 'Post-Calling', $2, 'Not Called', FALSE, 'Auto-PreCalling', $3)
+       ON CONFLICT (parcel_id, calling_type) DO NOTHING
+       RETURNING id`,
+      [entry.parcel_id, userId, entry.notes || null]
+    );
+    return ins.rows.length > 0;
+  }
+
   // Manual completion for parcel calling (Pre-Calling or Post-Calling)
   router.post('/parcel/complete/:id', async (req, res, next) => {
     try {
@@ -709,15 +730,16 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         [id, req.user.id]
       );
       if (!upd.rows.length) return res.status(404).json({ error: 'Parcel calling entry not found' });
+      const transferred = await transferPreToPostCalling(upd.rows[0], req.user.id);
       await logAudit(
         db,
         req.user,
         'COMPLETE_PARCEL_CALLING',
         'parcel_calling_entries',
         id,
-        `Marked ${upd.rows[0].calling_type} #${id} as completed`
+        `Marked ${upd.rows[0].calling_type} #${id} as completed${transferred ? ' (auto-transferred to Post-Calling)' : ''}`
       );
-      res.json({ entry: upd.rows[0] });
+      res.json({ entry: upd.rows[0], transferred_to_post: transferred });
     } catch (err) {
       next(err);
     }
@@ -745,15 +767,16 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         [id, isCompleted, nextStatus, req.user.id, notes === undefined ? null : notes]
       );
       if (!upd.rows.length) return res.status(404).json({ error: 'Parcel calling entry not found' });
+      const transferred = await transferPreToPostCalling(upd.rows[0], req.user.id);
       await logAudit(
         db,
         req.user,
         isCompleted ? 'EDIT_PARCEL_CALLING' : 'REOPEN_PARCEL_CALLING',
         'parcel_calling_entries',
         id,
-        `Updated ${upd.rows[0].calling_type} #${id}: completed=${isCompleted}, status=${nextStatus}`
+        `Updated ${upd.rows[0].calling_type} #${id}: completed=${isCompleted}, status=${nextStatus}${transferred ? ' (auto-transferred to Post-Calling)' : ''}`
       );
-      res.json({ entry: upd.rows[0] });
+      res.json({ entry: upd.rows[0], transferred_to_post: transferred });
     } catch (err) {
       next(err);
     }
