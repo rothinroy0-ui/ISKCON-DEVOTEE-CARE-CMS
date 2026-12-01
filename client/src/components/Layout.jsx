@@ -20,6 +20,7 @@ import {
   MessageSquareText,
   Truck,
   Sparkles,
+  Phone,
   PhoneCall,
   CopyCheck,
   History,
