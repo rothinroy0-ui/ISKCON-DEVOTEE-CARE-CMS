@@ -37,7 +37,7 @@ function fmtShortDate(raw) {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export default function CallingParcel({ user }) {
+export default function CallingParcel({ user, fixedTab }) {
   const toast = useToast();
   const confirm = useConfirm();
   const isAdmin = user?.role === 'admin';
@@ -48,7 +48,11 @@ export default function CallingParcel({ user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState('Pre-Calling');
+  const [internalTab, setInternalTab] = useState(fixedTab || 'Pre-Calling');
+  const tab = fixedTab || internalTab;
+  const setTab = (next) => {
+    if (!fixedTab) setInternalTab(next);
+  };
   const [completionFilter, setCompletionFilter] = useState('all');
   const [callerFilter, setCallerFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
@@ -444,22 +448,24 @@ export default function CallingParcel({ user }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-        <div className="flex items-center gap-2">
-          {TABS.map((tabName) => (
-            <button
-              key={tabName}
-              onClick={() => {
-                setTab(tabName);
-                setSelectedIds(new Set());
-              }}
-              className={`rounded-xl px-3 py-2 text-xs font-semibold ${
-                tab === tabName ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-700'
-              }`}
-            >
-              {tabName}
-            </button>
-          ))}
-        </div>
+        {!fixedTab && (
+          <div className="flex items-center gap-2">
+            {TABS.map((tabName) => (
+              <button
+                key={tabName}
+                onClick={() => {
+                  setTab(tabName);
+                  setSelectedIds(new Set());
+                }}
+                className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                  tab === tabName ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-700'
+                }`}
+              >
+                {tabName}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="relative min-w-[220px] flex-1">
           <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input

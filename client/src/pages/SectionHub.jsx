@@ -4,6 +4,8 @@ import { hasPermission } from '../utils/permissions';
 
 export default function SectionHub({
   user,
+  title,
+  subtitle,
   items = [],
   initialTab,
   renderTab,
@@ -28,6 +30,12 @@ export default function SectionHub({
 
   return (
     <div className="space-y-5">
+      {title && (
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+        </div>
+      )}
       {/* Compact Top Sub-Section Cards */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         {allowedItems.map((item) => {

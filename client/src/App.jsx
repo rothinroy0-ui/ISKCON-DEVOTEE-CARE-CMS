@@ -191,14 +191,23 @@ export default function App() {
               {['calling-care', 'calling-devotee', 'calling-parcel'].includes(activePage) && (
                 <SectionHub
                   user={user}
-                  initialTab={activePage === 'calling-care' ? undefined : activePage}
+                  title="Calling Care"
+                  initialTab={
+                    activePage === 'calling-care'
+                      ? undefined
+                      : activePage === 'calling-parcel'
+                      ? 'calling-parcel-pre'
+                      : activePage
+                  }
                   items={[
                     { id: 'calling-devotee', label: t.navDevoteeCalling || 'Devotee Calling', icon: Phone, perm: 'devotee_calling' },
-                    { id: 'calling-parcel', label: t.navParcelCalling || 'Parcel Calling', icon: PhoneCall, perm: 'parcel_calling' },
+                    { id: 'calling-parcel-pre', label: 'Pre-Calling', icon: PhoneCall, perm: 'parcel_calling' },
+                    { id: 'calling-parcel-post', label: 'Post-Calling', icon: PhoneCall, perm: 'parcel_calling' },
                   ]}
                   renderTab={(tab) => {
                     if (tab === 'calling-devotee') return <CallingDevotee user={user} t={t} />;
-                    if (tab === 'calling-parcel') return <CallingParcel user={user} t={t} />;
+                    if (tab === 'calling-parcel-pre') return <CallingParcel user={user} t={t} fixedTab="Pre-Calling" />;
+                    if (tab === 'calling-parcel-post') return <CallingParcel user={user} t={t} fixedTab="Post-Calling" />;
                     return null;
                   }}
                 />
