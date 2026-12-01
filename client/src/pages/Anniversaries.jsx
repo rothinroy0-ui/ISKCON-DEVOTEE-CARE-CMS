@@ -87,10 +87,30 @@ export default function Anniversaries({ user, t }) {
   const [editOpen, setEditOpen] = useState(false);
   const [editingDevotee, setEditingDevotee] = useState(null);
   const [sendingToCall, setSendingToCall] = useState(false);
+  const lastSelectedIdxRef = useRef(null);
 
-  const toggleSelect = (id) => {
+  const toggleSelect = (id, idx, shiftKey = false) => {
+    const anchor = lastSelectedIdxRef.current;
     setSelectedIds((prev) => {
       const next = new Set(prev);
+      if (shiftKey && anchor !== null && typeof idx === 'number') {
+        const start = Math.min(anchor, idx);
+        const end = Math.max(anchor, idx);
+        let limitHit = false;
+        for (let i = start; i <= end; i += 1) {
+          const rowId = filteredDevotees[i]?.id;
+          if (!rowId || next.has(rowId)) continue;
+          if (next.size >= 200) {
+            limitHit = true;
+            break;
+          }
+          next.add(rowId);
+        }
+        if (limitHit) {
+          toast.error('Maximum 200 devotees per batch. Create this batch first.');
+        }
+        return next;
+      }
       if (next.has(id)) {
         next.delete(id);
       } else {
@@ -102,6 +122,9 @@ export default function Anniversaries({ user, t }) {
       }
       return next;
     });
+    if (typeof idx === 'number') {
+      lastSelectedIdxRef.current = idx;
+    }
   };
 
   const clearSelection = () => setSelectedIds(new Set());
@@ -1001,7 +1024,8 @@ export default function Anniversaries({ user, t }) {
                           <input
                             type="checkbox"
                             checked={selectedIds.has(d.id)}
-                            onChange={() => toggleSelect(d.id)}
+                            onClick={(e) => toggleSelect(d.id, idx, e.shiftKey)}
+                            onChange={() => {}}
                             aria-label={`Select ${d.full_name}`}
                             className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
                           />
@@ -1109,25 +1133,6 @@ export default function Anniversaries({ user, t }) {
                             >
                               <Pencil className="h-3 w-3" />
                               Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleParcelToggle(d)}
-                              title="Add or toggle Parcel status"
-                              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                                d.gift_status && d.gift_status !== 'none'
-                                  ? 'bg-amber-600 text-white hover:bg-amber-700'
-                                  : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                              }`}
-                            >
-                              <Package className="h-3 w-3" />
-                              {d.gift_status === 'packed'
-                                ? 'Ready To Dispatched'
-                                : d.gift_status === 'in_transit'
-                                ? 'In Transit'
-                                : d.gift_status === 'delivered'
-                                ? 'Delivered'
-                                : 'Parcel'}
                             </button>
                             <button
                               type="button"
