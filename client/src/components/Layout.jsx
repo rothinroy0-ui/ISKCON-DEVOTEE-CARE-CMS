@@ -118,6 +118,8 @@ export default function Layout({
   const [commOpen, setCommOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [flyoutGroup, setFlyoutGroup] = useState(null);
   const [now, setNow] = useState(() => new Date());
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
@@ -289,8 +291,222 @@ export default function Layout({
 
   return (
     <div className="min-h-screen bg-slate-50">
+      {/* Collapsible icon sidebar (Supabase-style) */}
+      <aside
+        onMouseEnter={() => setSidebarOpen(true)}
+        onMouseLeave={() => {
+          setSidebarOpen(false);
+          setFlyoutGroup(null);
+        }}
+        className={`fixed inset-y-0 left-0 z-50 hidden w-16 flex-col border-r border-slate-200 bg-white/95 backdrop-blur-md transition-all duration-200 md:flex ${
+          sidebarOpen ? 'w-64 shadow-2xl' : 'w-16'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => onNavigate('dashboard')}
+          title="Dashboard"
+          className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 px-4 text-left"
+        >
+          <LayoutDashboard className="h-5 w-5 shrink-0 text-indigo-600" />
+          <span
+            className={`truncate text-sm font-bold text-slate-900 transition-opacity ${
+              sidebarOpen ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            {t.appName || 'ISKCON CMS'}
+          </span>
+        </button>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-3">
+          {standaloneItems.map((item) => {
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setFlyoutGroup(null);
+                  onNavigate(item.id);
+                }}
+                title={sidebarOpen ? undefined : item.label}
+                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                  active
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+              >
+                <Icon
+                  className={`h-5 w-5 shrink-0 ${
+                    active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
+                  }`}
+                />
+                <span
+                  className={`truncate transition-all ${
+                    sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
+                  }`}
+                >
+                  {item.label}
+                </span>
+                {!sidebarOpen && (
+                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                    {item.label}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {[
+            { key: 'directory', label: 'Devotee Care', icon: FolderKanban, items: directoryItems, open: dirOpen, setOpen: setDirOpen, ref: dirRef },
+            { key: 'parcel', label: t.navParcels || 'Parcels', icon: Package, items: parcelItems, open: parcelOpen, setOpen: setParcelOpen, ref: parcelRef },
+            { key: 'data', label: 'Data Management', icon: Database, items: dataItems, open: dataOpen, setOpen: setDataOpen, ref: dataRef },
+          ]
+            .filter((g) => g.items.length > 0)
+            .map((group) => {
+              const GroupIcon = group.icon;
+              const activeItem = group.items.find((i) => i.id === activePage);
+              const isFlyout = flyoutGroup === group.key && !sidebarOpen;
+              return (
+                <div key={group.key} className="relative" ref={group.ref}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (sidebarOpen) {
+                        group.setOpen((prev) => !prev);
+                      } else {
+                        setFlyoutGroup((prev) => (prev === group.key ? null : group.key));
+                      }
+                    }}
+                    title={sidebarOpen ? undefined : group.label}
+                    className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                      activeItem
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+                  >
+                    <GroupIcon
+                      className={`h-5 w-5 shrink-0 ${
+                        activeItem ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
+                      }`}
+                    />
+                    <span
+                      className={`flex-1 truncate text-left transition-all ${
+                        sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
+                      }`}
+                    >
+                      {sidebarOpen ? (activeItem ? activeItem.label : group.label) : ''}
+                    </span>
+                    {sidebarOpen && (
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform ${
+                          group.open ? 'rotate-180' : ''
+                        }`}
+                      />
+                    )}
+                    {!sidebarOpen && (
+                      <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                        {group.label}
+                      </span>
+                    )}
+                  </button>
+
+                  {sidebarOpen && group.open && (
+                    <div className="ml-2 mt-1 space-y-1 border-l border-slate-200 pl-2">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const active = activePage === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              group.setOpen(false);
+                              onNavigate(item.id);
+                            }}
+                            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition ${
+                              active
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${
+                                active ? 'text-indigo-600' : 'text-slate-400'
+                              }`}
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {isFlyout && (
+                    <div className="absolute left-full top-0 z-50 ml-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const active = activePage === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setFlyoutGroup(null);
+                              onNavigate(item.id);
+                            }}
+                            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${
+                              active
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : 'text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 ${
+                                active ? 'text-indigo-600' : 'text-slate-400'
+                              }`}
+                            />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+        </nav>
+
+        {/* Logout at bottom */}
+        <div className="border-t border-slate-200 p-2">
+          <button
+            type="button"
+            onClick={onLogout}
+            title={sidebarOpen ? undefined : t.logout}
+            className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700 ${
+              sidebarOpen ? 'gap-3' : 'justify-center'
+            }`}
+          >
+            <LogOut className="h-5 w-5 shrink-0 text-slate-400 group-hover:text-rose-600" />
+            <span
+              className={`truncate transition-all ${
+                sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
+              }`}
+            >
+              {t.logout}
+            </span>
+            {!sidebarOpen && (
+              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                {t.logout}
+              </span>
+            )}
+          </button>
+        </div>
+      </aside>
+
       {/* Welcome & Live Clock Bar */}
-      <div className="border-b border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-4 py-1.5 sm:px-8">
+      <div className="border-b border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-4 py-1.5 sm:px-8 md:ml-16">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
             <span className="font-bold text-amber-900">
@@ -341,7 +557,7 @@ export default function Layout({
       </div>
 
       {/* Top header */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md md:ml-16">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
@@ -501,47 +717,7 @@ export default function Layout({
           </div>
         </div>
 
-        {/* Desktop Navigation */}
-        <nav className="hidden flex-wrap items-center gap-1 border-t border-slate-100 px-4 py-2 sm:px-8 md:flex">
-          {standalone('dashboard') && renderNavItem(standalone('dashboard'))}
-
-          <NavGroup
-            label="Devotee Care"
-            icon={FolderKanban}
-            items={directoryItems}
-            activePage={activePage}
-            onNavigate={onNavigate}
-            open={dirOpen}
-            setOpen={setDirOpen}
-            groupRef={dirRef}
-          />
-
-          <NavGroup
-            label={t.navParcels}
-            icon={Package}
-            items={parcelItems}
-            activePage={activePage}
-            onNavigate={onNavigate}
-            open={parcelOpen}
-            setOpen={setParcelOpen}
-            groupRef={parcelRef}
-          />
-
-          <NavGroup
-            label="Data Management"
-            icon={Database}
-            items={dataItems}
-            activePage={activePage}
-            onNavigate={onNavigate}
-            open={dataOpen}
-            setOpen={setDataOpen}
-            groupRef={dataRef}
-          />
-
-          {standalone('users') && renderNavItem(standalone('users'))}
-          {standalone('seva-management') && renderNavItem(standalone('seva-management'))}
-          {standalone('seva-requests') && renderNavItem(standalone('seva-requests'))}
-        </nav>
+      {/* Desktop navigation moved to the left icon sidebar */}
 
         {/* Mobile & Tablet Navigation Drawer */}
         {mobileMenuOpen && (
@@ -616,7 +792,7 @@ export default function Layout({
       </header>
 
       {/* Main Content */}
-      <main className="relative p-4 sm:p-8">
+      <main className="relative p-4 sm:p-8 md:ml-16">
         <div className="relative z-10 [&_.bg-white]:bg-white/85">
           {/* Breadcrumb Navigation */}
           <nav
