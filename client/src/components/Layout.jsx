@@ -708,6 +708,48 @@ export default function Layout({
 
       {/* Main Content */}
       <main className="relative p-4 sm:p-8 md:ml-16">
+        {/* Header: live date & time + logged-in user */}
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-5 py-3 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+              <Clock className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                {now.toLocaleDateString('en-GB', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                })}
+              </p>
+              <p className="text-xs font-semibold text-slate-600">
+                {now.toLocaleTimeString('en-GB', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                  hour12: true,
+                })}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-4 py-2 shadow-sm">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Logged in
+            </span>
+            <span className="text-sm font-bold text-slate-800">{user?.name || 'Devotee'}</span>
+            {(user?.username || user?.email) && (
+              <span className="text-xs font-semibold text-slate-500">
+                @{user?.username || user?.email}
+              </span>
+            )}
+            {user?.role && (
+              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+                {user.role}
+              </span>
+            )}
+          </div>
+        </header>
         {marquee?.enabled && marquee?.text?.trim() && (
           <div className="mb-4 overflow-hidden rounded-xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 px-4 py-1.5">
             <div className="marquee-content inline-block whitespace-nowrap text-xs font-semibold text-rose-800">
