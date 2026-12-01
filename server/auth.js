@@ -49,6 +49,8 @@ const ALL_PERMISSIONS = [
   'recent_activity',
   'marquee',
   'users',
+  'seva_manage',
+  'seva_view',
 ];
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
@@ -73,12 +75,13 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'duplicate_finder',
     'recent_activity',
     'marquee',
+    'seva_view',
   ],
   staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels',
+    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels',
+    'dashboard', 'devotees', 'parcels', 'seva_view',
   ],
   viewer: [
     'dashboard',
@@ -90,6 +93,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcel_communication',
     'devotee_greetings',
     'devotee_calling',
+    'seva_view',
   ],
 };
 

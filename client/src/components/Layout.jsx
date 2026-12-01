@@ -30,6 +30,7 @@ import {
   ChevronRight,
   Home,
   Clock,
+  ListChecks,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission } from '../utils/permissions';
@@ -212,6 +213,8 @@ export default function Layout({
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
+    { id: 'seva-management', label: t.navSevaManagement || 'সেবা ম্যানেজমেন্ট (Seva Management)', icon: ClipboardList, perm: 'seva_manage' },
+    { id: 'seva-requests', label: t.navSevaRequests || 'সেবা রিকোয়েস্ট (My Assigned Seva)', icon: ListChecks, perm: 'seva_view' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const standalone = (id) => standaloneItems.find((item) => item.id === id);

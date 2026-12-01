@@ -25,6 +25,8 @@ export const PERMISSION_OPTIONS = [
 
   // Administration
   { key: 'users', group: 'Administration', label: 'User Management', desc: 'Create, edit & manage portal users' },
+  { key: 'seva_manage', group: 'Administration', label: 'Seva Management (Admin)', desc: 'Assign, reassign, cancel & report on sevas' },
+  { key: 'seva_view', group: 'Main', label: 'My Assigned Seva', desc: 'View and update sevas assigned to this user' },
 ];
 
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
@@ -45,10 +47,10 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'marquee',
   ],
   staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels',
+    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels',
+    'dashboard', 'devotees', 'parcels', 'seva_view',
   ],
   viewer: [
     'dashboard',
@@ -59,12 +61,16 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcels',
     'devotee_greetings',
     'devotee_calling',
+    'seva_view',
   ],
 };
 
 export function hasPermission(user, perm) {
   if (!user) return false;
   if (user.role === 'admin') return true;
+  // Every authenticated user must be able to see their own Seva Request tab,
+  // even when their stored permissions array was saved before this module existed.
+  if (perm === 'seva_view') return true;
   if (Array.isArray(user.permissions)) {
     return user.permissions.includes(perm);
   }

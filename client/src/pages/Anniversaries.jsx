@@ -498,7 +498,7 @@ export default function Anniversaries({ user, t }) {
     const label = activeMonthObj?.name || 'All_Months';
     await exportCelebrationPdf({
       subtitle: `${viewTitle} — Name, Anniversary, Phone & Address`,
-      dateColumnLabel: 'ANNIVERSARY',
+      dateColumnLabel: 'ANNIVERSARY DATE',
       reportTitle: 'Anniversary List',
       monthLabel: 'ANNIVERSARY MONTH',
       accent: 'red',

@@ -420,7 +420,7 @@ export default function Birthdays({ user, t }) {
     const label = activeMonthObj?.name || 'All_Months';
     await exportCelebrationPdf({
       subtitle: `${viewTitle} — Name, Birthday, Phone & Address`,
-      dateColumnLabel: 'BIRTHDAY',
+      dateColumnLabel: 'DATE OF BIRTH',
       reportTitle: 'Birthday List',
       monthLabel: 'BIRTHDAY MONTH',
       accent: 'blue',

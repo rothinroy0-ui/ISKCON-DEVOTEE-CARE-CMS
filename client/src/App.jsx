@@ -25,6 +25,8 @@ const DuplicateFinder = lazy(() => import('./pages/DuplicateFinder'));
 const Insights = lazy(() => import('./pages/Insights'));
 const RecentActivity = lazy(() => import('./pages/RecentActivity'));
 const Users = lazy(() => import('./pages/Users'));
+const SevaManagement = lazy(() => import('./pages/SevaManagement'));
+const SevaMy = lazy(() => import('./pages/SevaMy'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -196,6 +198,14 @@ export default function App() {
               {activePage === 'users' && hasPermission(user, 'users') && (
                 <Users currentUser={user} t={t} />
               )}
+              {activePage === 'seva-management' &&
+                hasPermission(user, 'seva_manage') && (
+                  <SevaManagement user={user} t={t} />
+                )}
+              {activePage === 'seva-requests' &&
+                hasPermission(user, 'seva_view') && (
+                  <SevaMy user={user} t={t} />
+                )}
             </Suspense>
           </PageErrorBoundary>
         </Layout>

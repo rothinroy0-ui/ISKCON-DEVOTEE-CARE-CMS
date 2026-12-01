@@ -90,8 +90,8 @@ export async function exportDevoteesPdf(devotees, { subtitle = '' } = {}) {
   const date = new Date().toISOString().slice(0, 10);
   await exportCelebrationPdf({
     subtitle: subtitle || 'Devotee Directory — Name, Phone & Address',
-    dateColumnLabel: 'BIRTHDAY',
-    includeDate: false,
+    dateColumnLabel: 'DATE OF BIRTH',
+    includeDate: true,
     reportTitle: 'Devotee List',
     accent: 'brown',
     filename: `ISKCON_Durgapur_Devotees_${date}.pdf`,
