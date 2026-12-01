@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   X,
   Pencil,
+  RotateCcw,
   UserCheck,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -209,6 +210,19 @@ export default function CallingDevotee({ user, t }) {
       await load();
     } catch (err) {
       toast.error(err.message || 'Failed to mark as completed');
+    }
+  };
+
+  const handleReopen = async (d) => {
+    try {
+      await apiRequest(`/api/calling/devotee/reopen/${d.assignment_id}`, {
+        method: 'POST',
+        body: JSON.stringify({ status: 'Not Called' }),
+      });
+      toast.success(`Reopened ${d.full_name} as Pending`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to reopen entry');
     }
   };
 
@@ -592,12 +606,20 @@ export default function CallingDevotee({ user, t }) {
                         >
                           <PhoneCall className="h-3 w-3" /> Log Call
                         </button>
-                        {!d.is_completed && (
+                        {!d.is_completed ? (
                           <button
                             onClick={() => handleMarkCompleted(d)}
                             className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
                           >
                             <CheckCircle2 className="h-3 w-3" /> Mark Completed
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleReopen(d)}
+                            title="Reopen back to Pending"
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
+                          >
+                            <RotateCcw className="h-3 w-3" /> Reopen
                           </button>
                         )}
                         <button

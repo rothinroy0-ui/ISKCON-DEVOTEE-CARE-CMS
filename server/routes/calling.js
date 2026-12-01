@@ -356,6 +356,40 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
+  router.post('/devotee/reopen/:id', async (req, res, next) => {
+    try {
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid assignment id' });
+      const nextStatus = cleanText(req.body?.status);
+      const validStatus = ['Not Called', 'Called', 'Follow-up Pending'].includes(nextStatus)
+        ? nextStatus
+        : 'Not Called';
+      const upd = await db.query(
+        `UPDATE devotee_calling_assignments
+            SET is_completed = FALSE,
+                status = $2,
+                completed_at = NULL,
+                completed_by = NULL,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, validStatus]
+      );
+      if (!upd.rows.length) return res.status(404).json({ error: 'Calling entry not found' });
+      await logAudit(
+        db,
+        req.user,
+        'REOPEN_DEVOTEE_CALLING',
+        'devotee_calling_assignments',
+        id,
+        `Reopened devotee calling #${id} as ${validStatus}`
+      );
+      res.json({ assignment: upd.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/devotee/history/:devoteeId', async (req, res, next) => {
     try {
       const devoteeId = toId(req.params.devoteeId);
@@ -682,6 +716,42 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         'parcel_calling_entries',
         id,
         `Marked ${upd.rows[0].calling_type} #${id} as completed`
+      );
+      res.json({ entry: upd.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Reopen / edit completed status for parcel calling
+  router.post('/parcel/reopen/:id', async (req, res, next) => {
+    try {
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid entry id' });
+      const body = req.body || {};
+      const isCompleted = body.is_completed === true;
+      const nextStatus = cleanText(body.status) || (isCompleted ? 'Completed' : 'Not Called');
+      const notes = body.notes !== undefined ? cleanText(body.notes) : undefined;
+      const upd = await db.query(
+        `UPDATE parcel_calling_entries
+            SET is_completed = $2,
+                status = $3,
+                completed_at = CASE WHEN $2 THEN COALESCE(completed_at, NOW()) ELSE NULL END,
+                completed_by = CASE WHEN $2 THEN COALESCE(completed_by, $4) ELSE NULL END,
+                notes = CASE WHEN $5::text IS NOT NULL THEN $5 ELSE notes END,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, isCompleted, nextStatus, req.user.id, notes === undefined ? null : notes]
+      );
+      if (!upd.rows.length) return res.status(404).json({ error: 'Parcel calling entry not found' });
+      await logAudit(
+        db,
+        req.user,
+        isCompleted ? 'EDIT_PARCEL_CALLING' : 'REOPEN_PARCEL_CALLING',
+        'parcel_calling_entries',
+        id,
+        `Updated ${upd.rows[0].calling_type} #${id}: completed=${isCompleted}, status=${nextStatus}`
       );
       res.json({ entry: upd.rows[0] });
     } catch (err) {

@@ -6,6 +6,8 @@ import {
   Download,
   History,
   CheckCircle2,
+  Pencil,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -49,6 +51,10 @@ export default function CallingParcel({ user }) {
   const [historyModal, setHistoryModal] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+
+  const [editModal, setEditModal] = useState(null);
+  const [editForm, setEditForm] = useState({ is_completed: false, status: 'Not Called', notes: '' });
+  const [editing, setEditing] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -142,6 +148,51 @@ export default function CallingParcel({ user }) {
       await load();
     } catch (err) {
       toast.error(err.message || 'Failed to mark as completed');
+    }
+  };
+
+  const handleReopen = async (p) => {
+    try {
+      await apiRequest(`/api/calling/parcel/reopen/${p.entry_id}`, {
+        method: 'POST',
+        body: JSON.stringify({ is_completed: false, status: 'Not Called' }),
+      });
+      toast.success(`Reopened ${p.parcel_code || p.full_name} as Pending`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to reopen entry');
+    }
+  };
+
+  const openEditModal = (p) => {
+    setEditModal(p);
+    setEditForm({
+      is_completed: Boolean(p.is_completed),
+      status: p.status || p.last_outcome || 'Not Called',
+      notes: p.notes || '',
+    });
+  };
+
+  const submitEdit = async (e) => {
+    e.preventDefault();
+    if (!editModal) return;
+    setEditing(true);
+    try {
+      await apiRequest(`/api/calling/parcel/reopen/${editModal.entry_id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          is_completed: editForm.is_completed,
+          status: editForm.is_completed ? editForm.status || 'Completed' : editForm.status || 'Not Called',
+          notes: editForm.notes,
+        }),
+      });
+      toast.success(`Updated ${editModal.parcel_code || editModal.full_name}`);
+      setEditModal(null);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to update entry');
+    } finally {
+      setEditing(false);
     }
   };
 
@@ -515,14 +566,29 @@ export default function CallingParcel({ user }) {
                         >
                           <PhoneCall className="h-3 w-3" /> Log Call
                         </button>
-                        {!p.is_completed && (
+                        {!p.is_completed ? (
                           <button
                             onClick={() => handleMarkCompleted(p)}
                             className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
                           >
                             <CheckCircle2 className="h-3 w-3" /> Mark Completed
                           </button>
+                        ) : (
+                          <button
+                            onClick={() => handleReopen(p)}
+                            title="Reopen back to Pending"
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
+                          >
+                            <RotateCcw className="h-3 w-3" /> Reopen
+                          </button>
                         )}
+                        <button
+                          onClick={() => openEditModal(p)}
+                          title="Edit calling status"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3 w-3" /> Edit
+                        </button>
                         <button
                           onClick={() => openHistory(p)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
@@ -648,6 +714,80 @@ export default function CallingParcel({ user }) {
                   className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {logging ? 'Saving...' : 'Save Call'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Calling Status Modal */}
+      {editModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">
+                Edit Status — {editModal.full_name}
+              </h3>
+              <button onClick={() => setEditModal(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={submitEdit} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Completion State</label>
+                <select
+                  value={editForm.is_completed ? 'completed' : 'pending'}
+                  onChange={(e) => {
+                    const done = e.target.value === 'completed';
+                    setEditForm({
+                      ...editForm,
+                      is_completed: done,
+                      status: done ? 'Completed' : 'Not Called',
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="pending">Pending (Not Completed)</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Calling Status</label>
+                <select
+                  value={editForm.status}
+                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="Not Called">Not Called</option>
+                  <option value="Reached">Reached</option>
+                  <option value="Call Back Required">Call Back Required</option>
+                  <option value="Not Reachable">Not Reachable</option>
+                  <option value="Switched Off">Switched Off</option>
+                  <option value="Busy">Busy</option>
+                  <option value="Wrong Number">Wrong Number</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Notes</label>
+                <textarea
+                  value={editForm.notes}
+                  onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                  rows={3}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setEditModal(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editing}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {editing ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
