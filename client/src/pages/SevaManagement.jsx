@@ -1228,6 +1228,87 @@ export default function SevaManagement({ user, t }) {
             })}
           </div>
 
+          {/* Reports */}
+          <div className="mb-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-xl bg-emerald-50 p-2 text-emerald-600">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Seva Reports</h4>
+                  <p className="text-[11px] text-slate-500">
+                    Export assignment records for a date range
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  value={reportFrom}
+                  onChange={(e) => setReportFrom(e.target.value)}
+                  title="Report from"
+                  className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                />
+                <span className="text-xs text-slate-400">to</span>
+                <input
+                  type="date"
+                  value={reportTo}
+                  onChange={(e) => setReportTo(e.target.value)}
+                  title="Report to"
+                  className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                disabled={Boolean(exporting)}
+                onClick={() => handleExport('xlsx')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+              >
+                {exporting === 'xlsx' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                )}
+                Export XLSX
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(exporting)}
+                onClick={() => handleExport('csv')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-700 transition hover:bg-sky-100 disabled:opacity-50"
+              >
+                {exporting === 'csv' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Export CSV
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(exporting)}
+                onClick={() => handleExport('pdf')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+              >
+                {exporting === 'pdf' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5" />
+                )}
+                Export PDF
+              </button>
+              {reportRows.length > 0 && (
+                <span className="ml-auto text-[11px] font-semibold text-slate-500">
+                  Last fetched: {reportRows.length} record(s)
+                </span>
+              )}
+            </div>
+          </div>
+
           {/* Assignments */}
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -1355,7 +1436,6 @@ export default function SevaManagement({ user, t }) {
                       <th className="px-3 py-3">Seva ID</th>
                       <th className="px-3 py-3">Seva Title</th>
                       <th className="px-3 py-3">Assigned User</th>
-                      <th className="px-3 py-3">Department</th>
                       <th className="whitespace-nowrap px-3 py-3">Assigned Date</th>
                       <th className="whitespace-nowrap px-3 py-3">Due Date</th>
                       <th className="px-3 py-3">Priority</th>
@@ -1391,9 +1471,6 @@ export default function SevaManagement({ user, t }) {
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700">
                             {row.user_name || '—'}
-                          </td>
-                          <td className="px-3 py-3 text-xs text-slate-600">
-                            {row.department || '—'}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-600">
                             {formatDate(row.assigned_at)}
@@ -1551,86 +1628,6 @@ export default function SevaManagement({ user, t }) {
             )}
           </div>
 
-          {/* Reports */}
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-xl bg-emerald-50 p-2 text-emerald-600">
-                  <FileText className="h-5 w-5" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">Seva Reports</h4>
-                  <p className="text-[11px] text-slate-500">
-                    Export assignment records for a date range
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="date"
-                  value={reportFrom}
-                  onChange={(e) => setReportFrom(e.target.value)}
-                  title="Report from"
-                  className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                />
-                <span className="text-xs text-slate-400">to</span>
-                <input
-                  type="date"
-                  value={reportTo}
-                  onChange={(e) => setReportTo(e.target.value)}
-                  title="Report to"
-                  className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-              <button
-                type="button"
-                disabled={Boolean(exporting)}
-                onClick={() => handleExport('xlsx')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
-              >
-                {exporting === 'xlsx' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                )}
-                Export XLSX
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(exporting)}
-                onClick={() => handleExport('csv')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-700 transition hover:bg-sky-100 disabled:opacity-50"
-              >
-                {exporting === 'csv' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-                Export CSV
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(exporting)}
-                onClick={() => handleExport('pdf')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-              >
-                {exporting === 'pdf' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5" />
-                )}
-                Export PDF
-              </button>
-              {reportRows.length > 0 && (
-                <span className="ml-auto text-[11px] font-semibold text-slate-500">
-                  Last fetched: {reportRows.length} record(s)
-                </span>
-              )}
-            </div>
-          </div>
         </>
       )}
 
