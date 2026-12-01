@@ -19,7 +19,6 @@ import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
-import { extractArea } from '../utils/area';
 import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
@@ -48,7 +47,6 @@ export default function Birthdays({ user, t }) {
   const [allDevotees, setAllDevotees] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedPin, setSelectedPin] = useState('all');
-  const [areaSearch, setAreaSearch] = useState('');
   const [selectedCities, setSelectedCities] = useState([]);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
@@ -236,18 +234,6 @@ export default function Birthdays({ user, t }) {
       );
     }
 
-    if (areaSearch.trim()) {
-      const q = areaSearch.trim().toLowerCase();
-      list = list.filter((d) =>
-        extractArea(
-          d.full_address || d.address,
-          d.town_city || d.city
-        )
-          .toLowerCase()
-          .includes(q)
-      );
-    }
-
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -273,7 +259,6 @@ export default function Birthdays({ user, t }) {
     allDevotees,
     selectedMonth,
     selectedPin,
-    areaSearch,
     selectedCities,
     search,
     verifiedFilter,
@@ -298,7 +283,6 @@ export default function Birthdays({ user, t }) {
   }, [
     selectedMonth,
     selectedPin,
-    areaSearch,
     selectedCities,
     search,
     verifiedFilter,
@@ -424,19 +408,26 @@ export default function Birthdays({ user, t }) {
   const handleExportExcel = async () => {
     const XLSX = await import('xlsx');
     const label = activeMonthObj?.name || 'All_Months';
-    const rows = filteredDevotees.map((d, idx) => ({
-      'SL NO': idx + 1,
-      'Devotee ID': d.devotee_id || '',
-      'Full Name': d.full_name || '',
-      'Initiated Name': d.initiated_name || d.spiritual_name || '',
-      DOB: d.dob || '',
-      'Days Until': d.days_until_birthday ?? '',
-      'Turning Age': d.turning_age ?? '',
-      'Contact No': d.contact_no || d.phone || '',
-      'WhatsApp No': d.whatsapp_no || '',
-      'Town / City': d.town_city || d.city || '',
-      Wished: d.wished_this_year ? 'Yes' : 'No',
-    }));
+    const rows = [...filteredDevotees]
+      .sort((a, b) => {
+        const pa = extractPinCode(a.full_address || a.address) || '';
+        const pb = extractPinCode(b.full_address || b.address) || '';
+        return pa.localeCompare(pb);
+      })
+      .map((d, idx) => ({
+        'SL NO': idx + 1,
+        'Devotee ID': d.devotee_id || '',
+        'Full Name': d.full_name || '',
+        'Initiated Name': d.initiated_name || d.spiritual_name || '',
+        DOB: d.dob || '',
+        'Days Until': d.days_until_birthday ?? '',
+        'Turning Age': d.turning_age ?? '',
+        'Contact No': d.contact_no || d.phone || '',
+        'WhatsApp No': d.whatsapp_no || '',
+        'Town / City': d.town_city || d.city || '',
+        'PIN Code': extractPinCode(d.full_address || d.address) || '',
+        Wished: d.wished_this_year ? 'Yes' : 'No',
+      }));
 
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -454,7 +445,13 @@ export default function Birthdays({ user, t }) {
       accent: 'blue',
       reportMonth: (activeMonthObj?.name || 'All Months').toUpperCase(),
       filename: `ISKCON_Durgapur_${label}_Birthdays.pdf`,
-      rows: filteredDevotees.map((d) => {
+      rows: [...filteredDevotees]
+        .sort((a, b) => {
+          const pa = extractPinCode(a.full_address || a.address) || '';
+          const pb = extractPinCode(b.full_address || b.address) || '';
+          return pa.localeCompare(pb);
+        })
+        .map((d) => {
         const initName = (d.initiated_name || d.spiritual_name || '').trim();
         const legalName = (d.full_name || '').trim();
         const displayName = initName
@@ -661,22 +658,6 @@ export default function Birthdays({ user, t }) {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              🔎 Area Search:
-            </label>
-            <div className="relative">
-              <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search area / locality..."
-                value={areaSearch}
-                onChange={(e) => setAreaSearch(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
               Verification:
             </label>
             <select
@@ -863,7 +844,6 @@ export default function Birthdays({ user, t }) {
                     </th>
                     <th className="px-3 py-3">ADDRESS</th>
                     <th className="px-3 py-3">CITY</th>
-                    <th className="px-3 py-3">AREA</th>
                     <th className="whitespace-nowrap px-3 py-3">PIN CODE</th>
                     {canEdit && (
                       <th className="px-3 py-3 text-right">ACTION</th>
@@ -873,10 +853,6 @@ export default function Birthdays({ user, t }) {
                 <tbody className="divide-y divide-slate-100">
                   {filteredDevotees.slice(0, visibleCount).map((d, idx) => {
                     const pin = extractPinCode(d.full_address || d.address);
-                    const area = extractArea(
-                      d.full_address || d.address,
-                      d.town_city || d.city
-                    );
                     const initName = (
                       d.initiated_name || d.spiritual_name || ''
                     ).trim();
@@ -955,9 +931,6 @@ export default function Birthdays({ user, t }) {
                         </td>
                         <td className="px-3 py-3 text-slate-700">
                           {d.town_city || d.city || '—'}
-                        </td>
-                        <td className="px-3 py-3 text-slate-700">
-                          {area || '—'}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
                           {pin || '—'}
