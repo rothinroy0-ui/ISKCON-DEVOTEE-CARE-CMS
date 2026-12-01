@@ -303,7 +303,6 @@ export default function CallingParcel({ user }) {
 
   const exportCsv = () => {
     const headers = [
-      'Parcel Code',
       'Type',
       'Name',
       'Phone',
@@ -319,7 +318,6 @@ export default function CallingParcel({ user }) {
     for (const p of filtered) {
       lines.push(
         [
-          p.parcel_code,
           p.calling_type,
           p.full_name,
           p.contact_no,
@@ -389,10 +387,9 @@ export default function CallingParcel({ user }) {
         subtitle: `Parcel ${tab} List · ${filtered.length} parcel(s)`,
         leftMeta: `CALLING TAB: ${tab.toUpperCase()}`,
         rightMeta: `RECORDS: ${filtered.length}`,
-        head: ['S.NO.', 'PARCEL CODE', 'NAME', 'PHONE', 'CITY', 'PARCEL STATUS', 'CALLING STATUS', 'COMPLETED', 'CALLS'],
+        head: ['S.NO.', 'NAME', 'PHONE', 'CITY', 'PARCEL STATUS', 'CALLING STATUS', 'COMPLETED', 'CALLS'],
         body: filtered.map((p, idx) => [
           String(idx + 1),
-          p.parcel_code || '',
           p.full_name || '',
           p.contact_no || '',
           p.town_city || '',
@@ -548,7 +545,6 @@ export default function CallingParcel({ user }) {
                       className="h-3.5 w-3.5 rounded border-slate-300"
                     />
                   </th>
-                  <th className="px-3 py-3">Parcel Code</th>
                   <th className="px-3 py-3">Name</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
@@ -567,14 +563,6 @@ export default function CallingParcel({ user }) {
                         onChange={() => toggleSelect(p.entry_id)}
                         className="h-3.5 w-3.5 rounded border-slate-300"
                       />
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className="block font-mono text-xs text-slate-500">{p.parcel_code}</span>
-                      {p.workflow_status && (
-                        <span className="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                          {p.workflow_status}
-                        </span>
-                      )}
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-2.5">
