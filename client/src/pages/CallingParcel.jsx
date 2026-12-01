@@ -13,6 +13,7 @@ import {
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
+import { exportStandardReportPdf } from '../utils/pdfExport';
 
 const TABS = ['Pre-Calling', 'Post-Calling'];
 
@@ -309,19 +310,14 @@ export default function CallingParcel({ user }) {
 
   const exportPdf = async () => {
     try {
-      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
-        import('jspdf'),
-        import('jspdf-autotable'),
-      ]);
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
-      doc.setFontSize(14);
-      doc.text(`Parcel ${tab} Report`, 40, 40);
-      doc.setFontSize(10);
-      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 58);
-      autoTable(doc, {
-        startY: 70,
-        head: [['Parcel Code', 'Name', 'Phone', 'City', 'Parcel Status', 'Calling Status', 'Completed', 'Calls']],
-        body: filtered.map((p) => [
+      await exportStandardReportPdf({
+        reportTitle: `Parcel ${tab} Report`,
+        subtitle: `Parcel ${tab} List · ${filtered.length} parcel(s)`,
+        leftMeta: `CALLING TAB: ${tab.toUpperCase()}`,
+        rightMeta: `RECORDS: ${filtered.length}`,
+        head: ['S.NO.', 'PARCEL CODE', 'NAME', 'PHONE', 'CITY', 'PARCEL STATUS', 'CALLING STATUS', 'COMPLETED', 'CALLS'],
+        body: filtered.map((p, idx) => [
+          String(idx + 1),
           p.parcel_code || '',
           p.full_name || '',
           p.contact_no || '',
@@ -329,12 +325,13 @@ export default function CallingParcel({ user }) {
           p.workflow_status || '',
           p.last_outcome || p.status || 'Not Called',
           p.is_completed ? 'Completed' : 'Pending',
-          p.call_count || 0,
+          String(p.call_count || 0),
         ]),
-        styles: { fontSize: 8 },
-        headStyles: { fillColor: [79, 70, 229] },
+        filename: `ISKCON_Parcel_${tab}_${new Date().toISOString().slice(0, 10)}.pdf`,
+        accent: 'green',
+        orientation: 'portrait',
+        footerLabel: `ISKCON Radhapur Devotee Care · Parcel ${tab} Report`,
       });
-      doc.save(`ISKCON_Parcel_${tab}_${new Date().toISOString().slice(0, 10)}.pdf`);
       toast.success('PDF exported');
     } catch (err) {
       toast.error(err.message || 'Failed to export PDF');

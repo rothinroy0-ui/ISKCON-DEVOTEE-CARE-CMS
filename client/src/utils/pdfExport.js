@@ -11,6 +11,7 @@ const PDF_ACCENTS = {
   red: { main: [220, 38, 38], soft: [254, 242, 242], dark: [153, 27, 27] },
   green: { main: [22, 163, 74], soft: [240, 253, 244], dark: [21, 128, 61] },
   brown: { main: [146, 64, 14], soft: [255, 247, 237], dark: [120, 53, 15] },
+  bw: { main: [15, 23, 42], soft: [241, 245, 249], dark: [15, 23, 42] },
 };
 
 function pdfAccent(name) {
@@ -479,4 +480,126 @@ export async function exportParcelsPdf(
     filename ||
       `ISKCON_Parcels_${new Date().toISOString().slice(0, 10)}.pdf`
   );
+}
+
+export async function exportStandardReportPdf({
+  reportTitle = 'Report',
+  subtitle = '',
+  leftMeta = '',
+  rightMeta = '',
+  head = [],
+  body = [],
+  filename,
+  accent = 'brown',
+  orientation = 'portrait',
+  columnStyles = {},
+  footerLabel = '',
+} = {}) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+  const watermarkLogo = await getWatermarkLogoDataUrl().catch(() => null);
+
+  const doc = new jsPDF({ orientation, unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 28;
+  const accentTheme = pdfAccent(accent);
+  const mainColor = accentTheme.main;
+
+  const generatedStr = new Date().toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  // Title & Subtitle (Left)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...mainColor);
+  doc.text(`ISKCON Radhapur — ${reportTitle}`, margin, 36);
+
+  if (subtitle) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...SLATE_500);
+    doc.text(subtitle, margin, 51);
+  }
+
+  // Metadata (Right)
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...SLATE_900);
+  doc.text(`Generated: ${generatedStr}`, pageWidth - margin, 34, { align: 'right' });
+  doc.text(`Records: ${body.length}`, pageWidth - margin, 48, { align: 'right' });
+
+  let dividerY = 62;
+  if (leftMeta || rightMeta) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...mainColor);
+    if (leftMeta) doc.text(leftMeta, margin, 65);
+    if (rightMeta) doc.text(rightMeta, pageWidth - margin, 65, { align: 'right' });
+    dividerY = 74;
+  }
+
+  doc.setDrawColor(...mainColor);
+  doc.setLineWidth(1.2);
+  doc.line(margin, dividerY, pageWidth - margin, dividerY);
+
+  autoTable(doc, {
+    startY: dividerY + 10,
+    head: [head],
+    body,
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8,
+      cellPadding: { top: 5, right: 6, bottom: 5, left: 6 },
+      textColor: SLATE_900,
+      lineColor: accent === 'bw' ? [148, 163, 184] : [203, 213, 225],
+      lineWidth: 0.5,
+      valign: 'middle',
+      overflow: 'linebreak',
+    },
+    headStyles: {
+      fillColor: accentTheme.soft,
+      textColor: accentTheme.dark,
+      fontStyle: 'bold',
+      fontSize: 8,
+      halign: 'center',
+      lineColor: accent === 'bw' ? [100, 116, 139] : [203, 213, 225],
+      lineWidth: 0.5,
+    },
+    alternateRowStyles: {
+      fillColor: accent === 'bw' ? [248, 250, 252] : [248, 250, 252],
+    },
+    columnStyles,
+    didDrawPage: () => {
+      addPdfWatermark(doc, watermarkLogo);
+      if (footerLabel) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(...SLATE_500);
+        doc.text(footerLabel, margin, pageHeight - 16);
+      }
+    },
+    margin: { left: margin, right: margin, bottom: 36 },
+  });
+
+  const pageCount = doc.internal.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE_500);
+    doc.text(`${page}/${pageCount}`, pageWidth - margin, pageHeight - 16, {
+      align: 'right',
+    });
+  }
+
+  doc.save(filename || `ISKCON_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
 }

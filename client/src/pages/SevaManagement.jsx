@@ -27,6 +27,7 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import SevaNotificationPanel from '../components/SevaNotificationPanel';
+import { exportStandardReportPdf } from '../utils/pdfExport';
 
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 const SAFE_EDIT_FIELDS = new Set(['instructions', 'attachment_url']);
@@ -1075,70 +1076,18 @@ export default function SevaManagement({ user, t }) {
         ];
         downloadCsv(`\uFEFF${lines.join('\r\n')}`, `${base}.csv`);
       } else {
-        const [{ jsPDF }, { default: autoTable }] = await Promise.all([
-          import('jspdf'),
-          import('jspdf-autotable'),
-        ]);
-        const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-        const pageWidth = doc.internal.pageSize.getWidth();
-        const pageHeight = doc.internal.pageSize.getHeight();
-        const margin = 24;
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(14);
-        doc.setTextColor(79, 70, 229);
-        doc.text('ISKCON Seva Report', margin, 36);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        doc.setTextColor(100, 116, 139);
-        doc.text(
-          `Period: ${reportFrom || 'All'} to ${reportTo || 'All'}  ·  ${
-            rows.length
-          } record(s)`,
-          margin,
-          52
-        );
-        doc.text(`Generated: ${new Date().toLocaleString()}`, pageWidth - margin, 36, {
-          align: 'right',
-        });
-
-        autoTable(doc, {
-          head: [PDF_HEADERS],
+        await exportStandardReportPdf({
+          reportTitle: 'Seva Report',
+          subtitle: `Period: ${reportFrom || 'All'} to ${reportTo || 'All'} · ${rows.length} record(s)`,
+          leftMeta: `PERIOD: ${reportFrom || 'ALL'} TO ${reportTo || 'ALL'}`,
+          rightMeta: `TOTAL SEVAS: ${rows.length}`,
+          head: PDF_HEADERS,
           body: rows.map(pdfCells),
-          startY: 66,
-          theme: 'grid',
-          styles: {
-            font: 'helvetica',
-            fontSize: 7.5,
-            cellPadding: { top: 5, right: 5, bottom: 5, left: 5 },
-            textColor: [15, 23, 42],
-            lineColor: [203, 213, 225],
-            lineWidth: 0.4,
-            valign: 'middle',
-            overflow: 'linebreak',
-          },
-          headStyles: {
-            fillColor: [238, 242, 255],
-            textColor: [49, 46, 129],
-            fontSize: 8,
-            halign: 'center',
-          },
-          alternateRowStyles: { fillColor: [248, 250, 252] },
-          margin: { left: margin, right: margin, bottom: 36 },
+          filename: `${base}.pdf`,
+          accent: 'bw',
+          orientation: 'portrait',
+          footerLabel: 'ISKCON Radhapur Devotee Care · Seva Report',
         });
-
-        const pageCount = doc.internal.getNumberOfPages();
-        for (let p = 1; p <= pageCount; p += 1) {
-          doc.setPage(p);
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(8);
-          doc.setTextColor(100, 116, 139);
-          doc.text(`${p}/${pageCount}`, pageWidth - margin, pageHeight - 14, {
-            align: 'right',
-          });
-        }
-        doc.save(`${base}.pdf`);
       }
 
       toast.success(`Exported ${rows.length} seva record(s) to ${kind.toUpperCase()}.`);

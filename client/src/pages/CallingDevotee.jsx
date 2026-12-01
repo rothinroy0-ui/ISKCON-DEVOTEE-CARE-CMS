@@ -17,6 +17,7 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import DevoteeModal from '../components/DevoteeModal';
+import { exportStandardReportPdf } from '../utils/pdfExport';
 
 const OUTCOMES = [
   'Not Called',
@@ -378,33 +379,27 @@ export default function CallingDevotee({ user, t }) {
 
   const exportPdf = async () => {
     try {
-      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
-        import('jspdf'),
-        import('jspdf-autotable'),
-      ]);
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
-      doc.setFontSize(14);
-      doc.text('Devotee Calling Report', 40, 40);
-      doc.setFontSize(10);
-      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 58);
-      autoTable(doc, {
-        startY: 70,
-        head: [['Devotee ID', 'Name', 'Source', 'Phone', 'City', 'Caller', 'Last Outcome', 'Completed', 'Calls']],
-        body: filtered.map((d) => [
+      await exportStandardReportPdf({
+        reportTitle: 'Devotee Calling Report',
+        subtitle: `Selected Devotee Calling List · ${filtered.length} devotee(s)`,
+        leftMeta: 'CALLING TYPE: DEVOTEE CALLING',
+        rightMeta: `RECORDS: ${filtered.length}`,
+        head: ['S.NO.', 'DEVOTEE ID', 'NAME', 'PHONE', 'CITY / ADDRESS', 'OUTCOME', 'STATUS', 'CALLS'],
+        body: filtered.map((d, idx) => [
+          String(idx + 1),
           d.devotee_id || '',
           d.full_name || '',
-          d.source_module || 'Manual',
           d.contact_no || d.whatsapp_no || '',
-          d.town_city || '',
-          d.assigned_to_name || 'Unassigned',
+          [d.town_city, d.full_address].filter(Boolean).join(', ') || '—',
           d.last_outcome || 'Not Called',
           d.is_completed ? 'Completed' : 'Pending',
-          d.call_count || 0,
+          String(d.call_count || 0),
         ]),
-        styles: { fontSize: 8 },
-        headStyles: { fillColor: [79, 70, 229] },
+        filename: `ISKCON_Devotee_Calling_${new Date().toISOString().slice(0, 10)}.pdf`,
+        accent: 'brown',
+        orientation: 'portrait',
+        footerLabel: 'ISKCON Radhapur Devotee Care · Devotee Calling Report',
       });
-      doc.save(`ISKCON_Devotee_Calling_${new Date().toISOString().slice(0, 10)}.pdf`);
       toast.success('PDF exported');
     } catch (err) {
       toast.error(err.message || 'Failed to export PDF');
