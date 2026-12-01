@@ -19,6 +19,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react';
@@ -1488,6 +1489,34 @@ export default function SevaManagement({ user, t }) {
                                 className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-600"
                               >
                                 <History className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await confirm({
+                                    title: 'Delete This Seva?',
+                                    message: `Permanently delete "${row.seva_title || 'this seva'}"? This cannot be undone.`,
+                                    confirmText: 'Delete',
+                                    variant: 'danger',
+                                  });
+                                  if (!ok) return;
+                                  setWriteBusy(true);
+                                  try {
+                                    await apiRequest(`/api/seva/admin/assignments/${row.id}`, {
+                                      method: 'DELETE',
+                                    });
+                                    toast.success('Seva deleted.');
+                                    await loadAll({ quiet: true });
+                                  } catch (err) {
+                                    toast.error(err?.message || 'Failed to delete seva');
+                                  } finally {
+                                    setWriteBusy(false);
+                                  }
+                                }}
+                                title="Delete Seva"
+                                className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-4 w-4" />
                               </button>
                               <button
                                 type="button"

@@ -223,7 +223,7 @@ export default function Layout({
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
-    { id: 'seva-management', label: t.navSevaManagement || 'সেবা ম্যানেজমেন্ট (Seva Management)', icon: ClipboardList, perm: 'seva_manage' },
+    { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
     { id: 'seva-requests', label: t.navSevaRequests || 'সেবা রিকোয়েস্ট (My Assigned Seva)', icon: ListChecks, perm: 'seva_view' },
   ].filter((item) => hasPermission(user, item.perm));
 
@@ -358,7 +358,7 @@ export default function Layout({
           {[
             { key: 'directory', label: 'Devotee Care', icon: FolderKanban, items: directoryItems, open: dirOpen, setOpen: setDirOpen, ref: dirRef },
             { key: 'parcel', label: t.navParcels || 'Parcels', icon: Package, items: parcelItems, open: parcelOpen, setOpen: setParcelOpen, ref: parcelRef },
-            { key: 'calling', label: 'Calling Management', icon: PhoneCall, items: callingItems, open: commOpen, setOpen: setCommOpen, ref: commRef },
+            { key: 'calling', label: t.navCallingManagement || 'Calling Care', icon: PhoneCall, items: callingItems, open: commOpen, setOpen: setCommOpen, ref: commRef },
           ]
             .filter((g) => g.items.length > 0)
             .map((group) => {
@@ -825,7 +825,7 @@ export default function Layout({
               { title: t.navParcels, items: parcelItems },
               { title: 'Data Management', items: dataItems },
               {
-                title: t.navCallingManagement || 'Calling Management',
+                title: t.navCallingManagement || 'Calling Care',
                 items: callingItems,
               },
             ]
