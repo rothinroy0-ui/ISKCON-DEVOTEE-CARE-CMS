@@ -894,7 +894,7 @@ export default function Anniversaries({ user, t }) {
           </div>
         ) : (
           <div className="max-h-[650px] overflow-auto rounded-xl border border-slate-200/80">
-            <table className="w-full min-w-[1180px] text-left text-sm">
+            <table className="w-full table-auto min-w-[980px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   {canBulkParcel && (
@@ -907,8 +907,14 @@ export default function Anniversaries({ user, t }) {
                   <th className="whitespace-nowrap px-3 py-3">
                     DATE OF ANNIVERSARY
                   </th>
-                  <th className="whitespace-nowrap px-3 py-3" title="M = Married, U = Unmarried, W = Widow, N = Not Specified">
-                    MARITAL STATUS (M/U/W/N)
+                  <th
+                    className="px-3 py-3 leading-tight"
+                    title="M = Married, U = Unmarried, W = Widow, N = Not Specified"
+                  >
+                    <span className="block">MARITAL STATUS</span>
+                    <span className="block text-[10px] text-slate-400">
+                      (M/U/W/N)
+                    </span>
                   </th>
                   <th className="px-3 py-3">ADDRESS</th>
                   <th className="px-3 py-3">CITY</th>
@@ -1032,8 +1038,10 @@ export default function Anniversaries({ user, t }) {
                           {maritalCode(d.marital_status)}
                         </span>
                       </td>
-                      <td className="px-3 py-3 text-slate-600">
-                        {d.full_address || d.address || '—'}
+                      <td className="max-w-[260px] px-3 py-3 text-slate-600">
+                        <span className="block break-words text-xs leading-relaxed">
+                          {d.full_address || d.address || '—'}
+                        </span>
                       </td>
                       <td className="px-3 py-3 text-slate-700">
                         {d.town_city || d.city || '—'}

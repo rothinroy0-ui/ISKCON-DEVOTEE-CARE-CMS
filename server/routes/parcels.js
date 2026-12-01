@@ -64,6 +64,7 @@ const DELIVERY_METHODS = ['delhivery', 'self_delivery'];
 const DELHIVERY_STATUSES = [
   'Registered',
   'Ready for Dispatch',
+  'Dispatched',
   'Handed Over',
   'In Transit',
   'Out for Delivery',
@@ -75,9 +76,12 @@ const DELHIVERY_STATUSES = [
 const SELF_DELIVERY_STATUSES = [
   'Registered',
   'Ready for Delivery',
+  'Dispatched',
   'Volunteer Assigned',
+  'In Transit',
   'Out for Delivery',
   'Delivered',
+  'Returned',
   'Failed',
   'Rescheduled',
 ];
@@ -111,7 +115,8 @@ function syncLegacyGiftStatus(workflowStatus) {
   if (
     workflowStatus === 'In Transit' ||
     workflowStatus === 'Out for Delivery' ||
-    workflowStatus === 'Handed Over'
+    workflowStatus === 'Handed Over' ||
+    workflowStatus === 'Dispatched'
   ) {
     return 'in_transit';
   }
@@ -259,7 +264,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               COUNT(*) FILTER (WHERE parcel_category = 'Birthday Parcel')::int AS birthday_total,
               COUNT(*) FILTER (WHERE parcel_category = 'Anniversary Parcel')::int AS anniversary_total,
               COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int AS delivered_total,
-              COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery', 'Handed Over'))::int AS in_transit_total,
+              COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery', 'Handed Over', 'Dispatched'))::int AS in_transit_total,
               COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending_total,
               COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int AS failed_total
             FROM parcels

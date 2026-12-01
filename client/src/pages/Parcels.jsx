@@ -18,7 +18,6 @@ import {
   MessageCircle,
   Pencil,
   Users,
-  CheckCircle2,
   Clock,
   AlertTriangle,
   Route as RouteIcon,
@@ -105,7 +104,10 @@ function statusBadgeClass(status) {
   if (status === 'In Transit' || status === 'Out for Delivery' || status === 'Handed Over') {
     return 'bg-amber-50 text-amber-700 ring-amber-200';
   }
-  if (status === 'Failed' || status === 'Returned') {
+  if (status === 'Dispatched') {
+    return 'bg-sky-50 text-sky-700 ring-sky-200';
+  }
+  if (status === 'Failed' || status === 'Returned' || status === 'Return') {
     return 'bg-rose-50 text-rose-700 ring-rose-200';
   }
   if (status === 'Volunteer Assigned') {
@@ -184,6 +186,14 @@ const PARCEL_STATUS_GROUPS = [
   'Return',
 ];
 
+// Compact set shown in the parcel table Status column.
+const PARCEL_TABLE_STATUSES = ['Delivered', 'Dispatched', 'In Transit', 'Return'];
+
+function statusForStorage(label) {
+  if (label === 'Return') return 'Returned';
+  return label;
+}
+
 function parcelStatusGroup(status) {
   const raw = String(status || '').trim().toLowerCase();
   if (raw === 'delivered') return 'Delivered';
@@ -211,6 +221,8 @@ export default function Parcels({ user }) {
   // Filters
   const [search, setSearch] = useState('');
   const [monthFilter, setMonthFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
   const [verifiedFilter, setVerifiedFilter] = useState('all');
@@ -394,6 +406,17 @@ export default function Parcels({ user }) {
         return !Number.isNaN(d.getTime()) && d.getMonth() + 1 === targetMonth;
       });
     }
+    if (dateFrom || dateTo) {
+      list = list.filter((p) => {
+        const rawDate =
+          p.delivery_date || p.dispatch_date || p.updated_at || p.created_at;
+        if (!rawDate) return false;
+        const key = String(rawDate).slice(0, 10);
+        if (dateFrom && key < dateFrom) return false;
+        if (dateTo && key > dateTo) return false;
+        return true;
+      });
+    }
     if (statusFilter === 'Not Delivered') {
       list = list.filter((p) => parcelStatusGroup(p.workflow_status) !== 'Delivered');
     } else if (statusFilter !== 'all') {
@@ -423,7 +446,7 @@ export default function Parcels({ user }) {
       );
     }
     return list;
-  }, [parcels, monthFilter, statusFilter, methodFilter, verifiedFilter, search]);
+  }, [parcels, monthFilter, dateFrom, dateTo, statusFilter, methodFilter, verifiedFilter, search]);
 
   const allSelected =
     filteredParcels.length > 0 &&
@@ -569,31 +592,6 @@ export default function Parcels({ user }) {
       await loadAll();
     } catch (err) {
       toast.error(err.message || 'Failed to update date');
-    }
-  };
-
-  const handleToggleDelivered = async (parcel) => {
-    const isAlreadyDelivered = parcel.workflow_status === 'Delivered';
-    const nextStatus = isAlreadyDelivered
-      ? parcel.delivery_method === 'delhivery'
-        ? 'Ready for Dispatch'
-        : 'Ready for Delivery'
-      : 'Delivered';
-    try {
-      await apiRequest(`/api/parcels/${parcel.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ workflow_status: nextStatus }),
-      });
-      toast.success(
-        nextStatus === 'Delivered'
-          ? `${parcel.full_name} — Delivered by ${
-              parcel.delivery_method === 'delhivery' ? 'Courier (Delhivery)' : 'Self Delivery'
-            }!`
-          : `${parcel.full_name} marked Not Delivered (${nextStatus})`
-      );
-      await loadAll();
-    } catch (err) {
-      toast.error(err.message || 'Failed to update delivery status');
     }
   };
 
@@ -936,6 +934,37 @@ export default function Parcels({ user }) {
                 <option value="verified">Verified</option>
                 <option value="unverified">Unverified</option>
               </select>
+              <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2 py-1 text-xs text-slate-600">
+                <span className="font-medium">Date</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  title="Delivery date from"
+                  className="w-[124px] bg-transparent text-xs focus:outline-none"
+                />
+                <span className="text-slate-400">to</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  title="Delivery date to"
+                  className="w-[124px] bg-transparent text-xs focus:outline-none"
+                />
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                    title="Clear date filter"
+                    className="rounded-md px-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
@@ -1080,7 +1109,7 @@ export default function Parcels({ user }) {
               </div>
             ) : (
               <div className="max-h-[70vh] overflow-auto">
-                <table className="w-full min-w-[1500px] text-left text-sm">
+                <table className="w-full min-w-[1280px] table-auto text-left text-sm">
                   <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
                       {canEdit && (
@@ -1101,6 +1130,7 @@ export default function Parcels({ user }) {
                       <th className="whitespace-nowrap px-3 py-3">
                         MONTH OF DELIVERY
                       </th>
+                      <th className="whitespace-nowrap px-3 py-3">STATUS</th>
                       <th className="px-3 py-3">MAPS</th>
                       <th className="px-3 py-3 text-right">ACTION</th>
                     </tr>
@@ -1113,9 +1143,6 @@ export default function Parcels({ user }) {
                         geo ? { ...p, latitude: geo.latitude, longitude: geo.longitude } : p
                       );
                       const hasPhone = Boolean(getParcelDigits(p));
-                      const statusList = isDelhivery
-                        ? DELHIVERY_STATUSES
-                        : SELF_DELIVERY_STATUSES;
                       const photo = p.photo_url || p.photo_raw || '';
                       const initials = (p.full_name || '?')
                         .split(/\s+/)
@@ -1229,6 +1256,37 @@ export default function Parcels({ user }) {
                             {monthLabel}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
+                            {canEdit ? (
+                              <select
+                                value={parcelStatusGroup(p.workflow_status)}
+                                onChange={(e) =>
+                                  handleQuickStatusChange(
+                                    p,
+                                    statusForStorage(e.target.value)
+                                  )
+                                }
+                                title="Update parcel status"
+                                className={`w-[104px] rounded-lg border px-2 py-1 text-[11px] font-semibold focus:outline-none ${statusBadgeClass(
+                                  parcelStatusGroup(p.workflow_status)
+                                )}`}
+                              >
+                                {PARCEL_TABLE_STATUSES.map((s) => (
+                                  <option key={s} value={s}>
+                                    {s}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span
+                                className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${statusBadgeClass(
+                                  parcelStatusGroup(p.workflow_status)
+                                )}`}
+                              >
+                                {parcelStatusGroup(p.workflow_status)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3">
                             {navUrl ? (
                               <a
                                 href={navUrl}
@@ -1247,21 +1305,6 @@ export default function Parcels({ user }) {
                           </td>
                           <td className="px-3 py-3">
                             <div className="flex flex-wrap items-center justify-end gap-1.5">
-                              {canEdit && (
-                                <select
-                                  value={p.workflow_status}
-                                  onChange={(e) =>
-                                    handleQuickStatusChange(p, e.target.value)
-                                  }
-                                  className="w-[132px] rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-                                >
-                                  {statusList.map((s) => (
-                                    <option key={s} value={s}>
-                                      {s}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
                               {canEdit && !isDelhivery && (
                                 <input
                                   type="date"
@@ -1276,27 +1319,6 @@ export default function Parcels({ user }) {
                                   title="Select Self Delivery Date"
                                   className="w-[126px] rounded-xl border border-emerald-200 bg-emerald-50/50 px-2 py-1 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
                                 />
-                              )}
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleDelivered(p)}
-                                  title={
-                                    p.workflow_status === 'Delivered'
-                                      ? 'Delivered (click to mark Not Delivered)'
-                                      : 'Not Delivered (click to mark Delivered)'
-                                  }
-                                  className={`inline-flex w-[112px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
-                                    p.workflow_status === 'Delivered'
-                                      ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-                                      : 'border-slate-300 bg-white text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
-                                  }`}
-                                >
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  {p.workflow_status === 'Delivered'
-                                    ? 'Delivered ✓'
-                                    : 'Not Delivered'}
-                                </button>
                               )}
                               {hasPhone && (
                                 <>
