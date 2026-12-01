@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ArchiveX,
   Package,
+  PhoneCall,
   Pencil,
   X,
 } from 'lucide-react';
@@ -65,6 +66,7 @@ export default function Birthdays({ user, t }) {
 
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [sendingToCall, setSendingToCall] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingDevotee, setEditingDevotee] = useState(null);
 
@@ -98,6 +100,29 @@ export default function Birthdays({ user, t }) {
   };
 
   const clearSelection = () => setSelectedIds(new Set());
+
+  const handleSendToCalling = async () => {
+    if (selectedIds.size === 0) return;
+    setSendingToCall(true);
+    try {
+      const month = selectedMonth === 'all' ? null : Number(selectedMonth);
+      const res = await apiRequest('/api/calling/devotee/from-birthday', {
+        method: 'POST',
+        body: JSON.stringify({
+          devotee_ids: Array.from(selectedIds),
+          month,
+        }),
+      });
+      toast.success(
+        `${res.created || 0} devotee(s) sent to Devotee Calling (${selectedIds.size} selected).`
+      );
+      setSelectedIds(new Set());
+    } catch (err) {
+      toast.error(err.message || 'Failed to send to calling');
+    } finally {
+      setSendingToCall(false);
+    }
+  };
 
   const loadAll = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -790,6 +815,15 @@ export default function Birthdays({ user, t }) {
                 >
                   <Package className="h-3.5 w-3.5" />
                   Create Parcels
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedIds.size === 0 || sendingToCall}
+                  onClick={handleSendToCalling}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-40"
+                >
+                  <PhoneCall className="h-3.5 w-3.5" />
+                  {sendingToCall ? 'Sending...' : 'Send to Call'}
                 </button>
                 {selectedIds.size > 0 && (
                   <button

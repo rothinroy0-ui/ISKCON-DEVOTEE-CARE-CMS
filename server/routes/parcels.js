@@ -4,6 +4,7 @@ const { logAudit } = require('../db');
 const { invalidateDevoteeCache } = require('../devoteeCache');
 const { getLocalToday, parseDob } = require('../utils/birthday');
 const { ensureParcelManagementSchema } = require('../parcelManagementMigration');
+const { ensureCallingSchema } = require('../callingMigration');
 
 function extractTextFromPdfBuffer(buffer) {
   try {
@@ -1296,6 +1297,28 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           parcelId,
           `${existing.parcel_code || `#${parcelId}`}: ${existing.workflow_status} → ${nextStatus}`
         );
+
+        if (nextStatus === 'Delivered') {
+          try {
+            await ensureCallingSchema(db);
+            const existingPost = await db.query(
+              `SELECT id FROM parcel_call_logs
+                WHERE parcel_id = $1 AND call_type = 'Post-Calling'
+                LIMIT 1`,
+              [parcelId]
+            );
+            if (!existingPost.rows.length) {
+              await db.query(
+                `INSERT INTO parcel_call_logs
+                   (parcel_id, call_type, caller_id, outcome, auto_created, source)
+                 VALUES ($1, 'Post-Calling', $2, 'Pending', TRUE, 'Auto')`,
+                [parcelId, req.user.id]
+              );
+            }
+          } catch (err) {
+            console.error('Auto post-calling warning:', err?.message);
+          }
+        }
 
         invalidateDevoteeCache();
         res.json({ parcel: upd.rows[0] });

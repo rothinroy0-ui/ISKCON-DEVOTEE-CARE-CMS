@@ -12,10 +12,12 @@ import {
   Clock,
   X,
   Loader2,
+  Pencil,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
+import DevoteeModal from '../components/DevoteeModal';
 
 const OUTCOMES = [
   'Not Called',
@@ -84,6 +86,9 @@ export default function CallingDevotee({ user, t }) {
   const [historyModal, setHistoryModal] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+
+  const [editModal, setEditModal] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -222,6 +227,16 @@ export default function CallingDevotee({ user, t }) {
     });
   };
 
+  const handleEditSave = async (form, id) => {
+    if (!id) return;
+    await apiRequest(`/api/devotees/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(form),
+    });
+    toast.success('Devotee details updated');
+    await load();
+  };
+
   if (loading) {
     return <div className="py-16 text-center text-sm text-slate-500">Loading devotee calling data...</div>;
   }
@@ -330,7 +345,14 @@ export default function CallingDevotee({ user, t }) {
                 {filtered.slice(0, visibleCount).map((d) => (
                   <tr key={d.id} className="hover:bg-slate-50/80">
                     <td className="px-3 py-3 font-mono text-xs text-slate-500">{d.devotee_id}</td>
-                    <td className="px-3 py-3 font-semibold text-slate-900">{d.full_name}</td>
+                    <td className="px-3 py-3 font-semibold text-slate-900">
+                      {d.full_name}
+                      {d.source_module === 'Birthday Management' && (
+                        <span className="ml-1.5 inline-flex rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
+                          Birthday{d.birthday_month ? ` · ${d.birthday_month}` : ''}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-3">
                       {d.contact_no || d.whatsapp_no ? (
                         <a href={`tel:${d.contact_no || d.whatsapp_no}`} className="inline-flex items-center gap-1 text-indigo-700 hover:underline">
@@ -353,6 +375,15 @@ export default function CallingDevotee({ user, t }) {
                     <td className="px-3 py-3 text-center">{d.call_count || 0}</td>
                     <td className="px-3 py-3">
                       <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => {
+                            setEditModal(d);
+                            setEditOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                        >
+                          <Pencil className="h-3 w-3" /> Edit
+                        </button>
                         <button
                           onClick={() => openLog(d)}
                           className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700"
@@ -557,6 +588,13 @@ export default function CallingDevotee({ user, t }) {
           </div>
         </div>
       )}
+      <DevoteeModal
+        isOpen={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSave={handleEditSave}
+        devotee={editModal}
+        t={t}
+      />
     </div>
   );
 }

@@ -1353,6 +1353,29 @@ export default function Parcels({ user }) {
                               )}
                               <button
                                 type="button"
+                                onClick={async () => {
+                                  try {
+                                    const res = await apiRequest('/api/calling/parcel/pre-call', {
+                                      method: 'POST',
+                                      body: JSON.stringify({ parcel_id: p.id }),
+                                    });
+                                    toast.success(
+                                      res.created
+                                        ? 'Sent to Pre-Calling'
+                                        : 'Pre-Calling entry already exists'
+                                    );
+                                  } catch (err) {
+                                    toast.error(err.message || 'Failed to send to pre-calling');
+                                  }
+                                }}
+                                title="Send this parcel to Parcel Calling > Pre-Calling"
+                                className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                              >
+                                <PhoneCall className="h-3.5 w-3.5" />
+                                Pre-Call
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setDetailParcel(p)}
                                 title="Edit name, phone, address & delivery method"
                                 className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"

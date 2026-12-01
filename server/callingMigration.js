@@ -66,6 +66,27 @@ async function ensureCallingSchema(db) {
     END $$;
   `).catch(() => {});
 
+  // Automation support: nullable caller, source tracking, idempotent birthday
+  // transfers and automatic parcel post-calling entries.
+  await db.query(`ALTER TABLE devotee_calling_assignments ALTER COLUMN assigned_to DROP NOT NULL`).catch(() => {});
+  await db.query(`
+    ALTER TABLE devotee_calling_assignments
+      ADD COLUMN IF NOT EXISTS source_module TEXT,
+      ADD COLUMN IF NOT EXISTS source_ref TEXT,
+      ADD COLUMN IF NOT EXISTS birthday_month INTEGER,
+      ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES users(id)
+  `);
+  await db.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_devotee_calling_assignments_birthday_source
+      ON devotee_calling_assignments (devotee_id, source_module, birthday_month)
+      WHERE source_module = 'Birthday Management'
+  `);
+  await db.query(`
+    ALTER TABLE parcel_call_logs
+      ADD COLUMN IF NOT EXISTS source TEXT DEFAULT 'Manual',
+      ADD COLUMN IF NOT EXISTS auto_created BOOLEAN NOT NULL DEFAULT FALSE
+  `);
+
   return { ok: true };
 }
 

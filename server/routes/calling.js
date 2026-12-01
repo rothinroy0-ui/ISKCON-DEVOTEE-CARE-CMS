@@ -306,6 +306,82 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
+  // ---------- Automation: Birthday -> Devotee Calling ----------
+  router.post('/devotee/from-birthday', async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const ids = Array.isArray(body.devotee_ids)
+        ? body.devotee_ids
+        : [body.devotee_id];
+      const devoteeIds = [...new Set(ids.map(toId).filter(Boolean))];
+      if (!devoteeIds.length) {
+        return res.status(400).json({ error: 'At least one devotee_id is required' });
+      }
+      const month = body.month === undefined || body.month === null || body.month === ''
+        ? null
+        : Number(body.month);
+      if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) {
+        return res.status(400).json({ error: 'month must be 1-12 or null' });
+      }
+
+      let created = 0;
+      for (const devoteeId of devoteeIds) {
+        const existing = await db.query(
+          `SELECT id FROM devotee_calling_assignments
+            WHERE devotee_id = $1
+              AND source_module = 'Birthday Management'
+              AND birthday_month IS NOT DISTINCT FROM $2
+            LIMIT 1`,
+          [devoteeId, month]
+        );
+        if (existing.rows.length) continue;
+        await db.query(
+          `INSERT INTO devotee_calling_assignments
+             (devotee_id, assigned_to, assigned_by, status, source_module, source_ref, birthday_month, created_by, notes)
+           VALUES ($1, NULL, $2, 'Not Called', 'Birthday Management', 'Birthday Management', $3, $2, $4)`,
+          [devoteeId, req.user.id, month, cleanText(body.notes)]
+        );
+        created += 1;
+        await logAudit(db, req.user, 'BIRTHDAY_TO_CALLING', 'devotee_data', devoteeId, `Transferred birthday devotee #${devoteeId} to Devotee Calling`);
+      }
+      res.status(201).json({ created, total: devoteeIds.length });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------- Automation: Parcel -> Pre-Calling ----------
+  router.post('/parcel/pre-call', async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const parcelId = toId(body.parcel_id || body.parcelId);
+      if (!parcelId) return res.status(400).json({ error: 'A valid parcel_id is required' });
+
+      const existing = await db.query(
+        `SELECT id FROM parcel_call_logs
+          WHERE parcel_id = $1 AND call_type = 'Pre-Calling'
+          LIMIT 1`,
+        [parcelId]
+      );
+      if (existing.rows.length) {
+        const log = await db.query('SELECT * FROM parcel_call_logs WHERE id = $1', [existing.rows[0].id]);
+        return res.json({ created: false, log: log.rows[0] });
+      }
+
+      const result = await db.query(
+        `INSERT INTO parcel_call_logs
+           (parcel_id, call_type, caller_id, outcome, source, auto_created, remarks)
+         VALUES ($1, 'Pre-Calling', $2, 'Not Called', 'Manual', FALSE, $3)
+         RETURNING *`,
+        [parcelId, req.user.id, cleanText(body.remarks || body.notes)]
+      );
+      await logAudit(db, req.user, 'PARCEL_PRE_CALL', 'parcels', parcelId, 'Created pre-calling entry');
+      res.status(201).json({ created: true, log: result.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 
