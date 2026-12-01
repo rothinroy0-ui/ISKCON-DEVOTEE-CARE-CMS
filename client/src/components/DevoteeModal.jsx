@@ -24,6 +24,7 @@ const EMPTY_FORM = {
   dob: '',
   gender: 'Male',
   marital_status: 'Not Specified',
+  spouse_photo: '',
   contact_no: '',
   whatsapp_no: '',
   blood_group: '',
@@ -79,6 +80,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
   const [checkingDist, setCheckingDist] = useState(false);
   const [mentors, setMentors] = useState([]);
   const fileRef = useRef(null);
+  const spouseFileRef = useRef(null);
 
   useEffect(() => {
     if (devotee) {
@@ -90,6 +92,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
         dob: devotee.dob_iso || devotee.dob || '',
         gender: devotee.gender || 'Male',
         marital_status: devotee.marital_status || 'Not Specified',
+        spouse_photo: devotee.spouse_photo || '',
         contact_no: devotee.contact_no || devotee.phone || '',
         whatsapp_no: devotee.whatsapp_no || '',
         blood_group: devotee.blood_group || '',
@@ -173,6 +176,17 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
     try {
       const dataUrl = await resizePhotoToDataUrl(file);
       setForm((prev) => ({ ...prev, photo_url: dataUrl }));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleSpousePhotoChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizePhotoToDataUrl(file);
+      setForm((prev) => ({ ...prev, spouse_photo: dataUrl }));
     } catch (err) {
       setError(err.message);
     }
@@ -390,22 +404,72 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Marital Status
-              </label>
-              <select
-                value={form.marital_status}
-                onChange={(e) =>
-                  setForm({ ...form, marital_status: e.target.value })
-                }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="Married">Married</option>
-                <option value="Unmarried">Unmarried</option>
-                <option value="Widow">Widow</option>
-                <option value="Not Specified">Not Specified</option>
-              </select>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Marital Status
+                </label>
+                <select
+                  value={form.marital_status}
+                  onChange={(e) =>
+                    setForm({ ...form, marital_status: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="Married">Married</option>
+                  <option value="Unmarried">Unmarried</option>
+                  <option value="Widow">Widow</option>
+                  <option value="Not Specified">Not Specified</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Spouse Photo (optional)
+                </label>
+                <div className="flex items-center gap-2">
+                  {form.spouse_photo ? (
+                    <div className="relative">
+                      <img
+                        src={form.spouse_photo}
+                        alt="Spouse"
+                        onClick={() =>
+                          openImage(form.spouse_photo, 'Spouse photo', form.full_name)
+                        }
+                        title="Click to enlarge spouse photo"
+                        className="h-11 w-9 cursor-zoom-in rounded-lg object-cover ring-1 ring-slate-300 transition hover:ring-2 hover:ring-rose-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, spouse_photo: '' })}
+                        className="absolute -top-1.5 -right-1.5 rounded-full bg-rose-600 p-0.5 text-white"
+                        aria-label="Remove spouse photo"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => spouseFileRef.current?.click()}
+                      className="flex h-11 w-9 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400 hover:border-rose-400 hover:text-rose-600"
+                    >
+                      <Camera className="h-4 w-4" />
+                      <span className="text-[9px]">Photo</span>
+                    </button>
+                  )}
+                  <input
+                    ref={spouseFileRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleSpousePhotoChange}
+                    className="hidden"
+                  />
+                  <span className="text-[11px] text-slate-500">
+                    Shows in the Anniversary tab
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div>

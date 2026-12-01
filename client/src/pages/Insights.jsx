@@ -15,6 +15,7 @@ import {
   Phone,
   ChevronRight,
   FileText,
+  Pencil,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useImagePreview } from '../components/ImagePreviewModal';
@@ -22,6 +23,9 @@ import { exportCelebrationPdf } from '../utils/pdfExport';
 import { extractPinCode } from '../utils/pinCode';
 import { extractArea } from '../utils/area';
 import VerifiedBadge from '../components/VerifiedBadge';
+import DevoteeModal from '../components/DevoteeModal';
+import { useToast } from '../components/Toast';
+import { hasPermission } from '../utils/permissions';
 
 function isFilled(v) {
   if (v === null || v === undefined) return false;
@@ -150,8 +154,10 @@ function BreakdownCard({
   );
 }
 
-export default function Insights() {
+export default function Insights({ user, t }) {
   const { openImage } = useImagePreview();
+  const toast = useToast();
+  const canEdit = hasPermission(user, 'devotees_edit');
   const [data, setData] = useState(null);
   const [allDevotees, setAllDevotees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -159,6 +165,8 @@ export default function Insights() {
 
   const [drilldown, setDrilldown] = useState(null);
   const [modalSearch, setModalSearch] = useState('');
+  const [editingDevotee, setEditingDevotee] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   const loadInsights = async () => {
     setLoading(true);
@@ -180,6 +188,18 @@ export default function Insights() {
   useEffect(() => {
     loadInsights();
   }, []);
+
+  // Saving from the drill-down modal (e.g. filling a missing field) refreshes
+  // both the devotees list and the aggregates.
+  const handleEditSave = async (form, id) => {
+    if (!id) return;
+    await apiRequest(`/api/devotees/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(form),
+    });
+    toast.success('Devotee details updated!');
+    await loadInsights();
+  };
 
   useEffect(() => {
     if (!drilldown) return;
@@ -948,6 +968,20 @@ export default function Insights() {
                           </div>
                         </div>
                       </div>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingDevotee(d);
+                            setEditOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                          title={`Edit ${d.full_name}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -956,6 +990,14 @@ export default function Insights() {
           </div>
         </div>
       )}
+
+      <DevoteeModal
+        isOpen={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSave={handleEditSave}
+        devotee={editingDevotee}
+        t={t}
+      />
     </div>
   );
 }

@@ -10,6 +10,7 @@ const { ensureParcelManagementSchema } = require('./parcelManagementMigration');
 const { ensureDevoteeVerificationSchema } = require('./devoteeVerificationMigration');
 const { ensureMentorsSchema } = require('./mentorsMigration');
 const { ensureMaritalStatusSchema } = require('./maritalStatusMigration');
+const { ensureSpousePhotoSchema } = require('./spousePhotoMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -43,6 +44,9 @@ async function createApp() {
       ),
       ensureMaritalStatusSchema(db).catch((err) =>
         console.error('MaritalStatus migration warning:', err?.message)
+      ),
+      ensureSpousePhotoSchema(db).catch((err) =>
+        console.error('SpousePhoto migration warning:', err?.message)
       ),
     ]);
   }

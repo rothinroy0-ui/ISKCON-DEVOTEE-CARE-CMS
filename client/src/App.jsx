@@ -187,7 +187,7 @@ export default function App() {
                   <DuplicateFinder user={user} />
                 )}
               {activePage === 'insights' && hasPermission(user, 'insights') && (
-                <Insights />
+                <Insights user={user} t={t} />
               )}
               {activePage === 'recent-activity' &&
                 hasPermission(user, 'recent_activity') && (

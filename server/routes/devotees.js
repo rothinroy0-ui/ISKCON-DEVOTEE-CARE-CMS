@@ -8,6 +8,7 @@ const {
   setAreaInAddress,
 } = require('../utils/addressDerive');
 const { ensureMaritalStatusSchema } = require('../maritalStatusMigration');
+const { ensureSpousePhotoSchema } = require('../spousePhotoMigration');
 
 function normalizePhotoUrl(raw) {
   if (!raw) return '';
@@ -117,6 +118,7 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     address: row.full_address || '',
     spiritual_name: row.initiated_name || '',
     photo_url: normalizePhotoUrl(upload_your_passport_size_photo),
+    spouse_photo: normalizePhotoUrl(row.spouse_photo),
     dob_iso: formatDobToIso(row.dob),
     anniversary_iso: formatDobToIso(row.anniversary_date),
     anniversary_month: anniv.birth_month,
@@ -141,15 +143,20 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
   router.use(requireAuth);
 
   // Vercel does not run server/index.js migrations, so make sure the additive
-  // marital_status column exists before any read or write.
-  let maritalSchemaPromise = null;
+  // marital_status / spouse_photo columns exist before any read or write.
+  let schemaPromise = null;
   router.use(async (_req, _res, next) => {
     try {
-      if (!maritalSchemaPromise) maritalSchemaPromise = ensureMaritalStatusSchema(db);
-      await maritalSchemaPromise;
+      if (!schemaPromise) {
+        schemaPromise = Promise.all([
+          ensureMaritalStatusSchema(db),
+          ensureSpousePhotoSchema(db),
+        ]);
+      }
+      await schemaPromise;
       next();
     } catch (err) {
-      maritalSchemaPromise = null;
+      schemaPromise = null;
       next(err);
     }
   });
@@ -707,6 +714,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         upload_your_passport_size_photo,
         photo_url,
         marital_status,
+        spouse_photo,
       } = req.body || {};
 
       const contactBigint = parsePhoneBigint(contact_no || phone);
@@ -792,13 +800,13 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           contact_no, whatsapp_no, blood_group, town_city, full_address,
           teacher_name, spiritual_master, initiated_name,
           first_initiation_date, second_initiation_date, anniversary_date,
-          upload_your_passport_size_photo, marital_status
+          upload_your_passport_size_photo, marital_status, spouse_photo
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
           $8, $9, $10, $11, $12,
           $13, $14, $15,
           $16, $17, $18,
-          $19, $20
+          $19, $20, $21
         )
         RETURNING *`,
         [
@@ -822,6 +830,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           anniversary_date ? String(anniversary_date).trim() : null,
           upload_your_passport_size_photo || photo_url || null,
           marital_status ? String(marital_status).trim() : null,
+          spouse_photo || null,
         ]
       );
 
@@ -874,6 +883,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         photo_url,
         is_verified,
         marital_status,
+        spouse_photo,
       } = req.body || {};
 
       if (dob !== undefined && !parseDob(dob)) {
@@ -937,7 +947,8 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           verified_at = CASE WHEN $20::boolean THEN NOW() ELSE NULL END,
           verified_by = CASE WHEN $20::boolean THEN $21::integer ELSE NULL END,
           verified_by_name = CASE WHEN $20::boolean THEN $22::text ELSE NULL END,
-          marital_status = $23
+          marital_status = $23,
+          spouse_photo = $24
         WHERE id = $19
         RETURNING *`,
         [
@@ -968,6 +979,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
               ? String(marital_status).trim()
               : null
             : existing.marital_status,
+          spouse_photo !== undefined
+            ? spouse_photo || null
+            : existing.spouse_photo,
         ]
       );
 

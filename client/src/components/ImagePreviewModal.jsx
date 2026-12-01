@@ -13,19 +13,38 @@ function getHighResUrl(url) {
 
 export function ImagePreviewProvider({ children }) {
   const [preview, setPreview] = useState(null);
+  const [hiResUrl, setHiResUrl] = useState('');
 
   const openImage = useCallback((url, title = '', subtitle = '') => {
     if (!url) return;
-    setPreview({
-      url: getHighResUrl(url),
-      title,
-      subtitle,
-    });
+    // Show the already-cached thumbnail instantly; the sharper version is
+    // loaded in the background and swapped in when ready.
+    setPreview({ url, title, subtitle });
+    setHiResUrl('');
   }, []);
 
   const closeImage = useCallback(() => {
     setPreview(null);
+    setHiResUrl('');
   }, []);
+
+  useEffect(() => {
+    if (!preview) return undefined;
+    const target = getHighResUrl(preview.url);
+    if (!target || target === preview.url) {
+      setHiResUrl(target);
+      return undefined;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) setHiResUrl(target);
+    };
+    img.src = target;
+    return () => {
+      cancelled = true;
+    };
+  }, [preview]);
 
   useEffect(() => {
     if (!preview) return;
@@ -61,7 +80,7 @@ export function ImagePreviewProvider({ children }) {
               </div>
               <div className="flex items-center gap-1.5">
                 <a
-                  href={preview.url}
+                  href={hiResUrl || preview.url}
                   target="_blank"
                   rel="noreferrer"
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
@@ -82,8 +101,15 @@ export function ImagePreviewProvider({ children }) {
 
             <div className="flex max-h-[75vh] items-center justify-center bg-slate-50 p-4">
               <img
-                src={preview.url}
+                src={hiResUrl || preview.url}
                 alt={preview.title || 'Devotee Photo'}
+                loading="eager"
+                decoding="async"
+                onError={(e) => {
+                  if (hiResUrl && e.currentTarget.src !== preview.url) {
+                    e.currentTarget.src = preview.url;
+                  }
+                }}
                 className="max-h-[68vh] w-auto rounded-xl object-contain shadow-sm"
               />
             </div>

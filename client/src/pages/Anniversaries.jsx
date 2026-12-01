@@ -989,9 +989,27 @@ export default function Anniversaries({ user, t }) {
                             <div className="font-semibold text-slate-900">
                               {displayName || '—'}
                             </div>
-                            {hasSpouse && (
-                              <div className="text-[11px] font-medium text-rose-700">
-                                Spouse: {spouse}
+                            {(hasSpouse || d.spouse_photo) && (
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-rose-700">
+                                {d.spouse_photo && (
+                                  <img
+                                    src={d.spouse_photo}
+                                    alt={spouse || 'Spouse'}
+                                    loading="lazy"
+                                    onClick={() =>
+                                      openImage(
+                                        d.spouse_photo,
+                                        `Spouse of ${legalName}`,
+                                        spouse || ''
+                                      )
+                                    }
+                                    title="Click to enlarge spouse photo"
+                                    className="h-6 w-5 shrink-0 cursor-zoom-in rounded object-cover ring-1 ring-rose-200 transition hover:ring-2 hover:ring-rose-400"
+                                  />
+                                )}
+                                <span>
+                                  {hasSpouse ? `Spouse: ${spouse}` : 'Spouse photo'}
+                                </span>
                               </div>
                             )}
                           </div>

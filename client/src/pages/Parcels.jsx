@@ -1189,27 +1189,6 @@ export default function Parcels({ user }) {
                                 verifiedAt={p.verified_at}
                               />
                             </div>
-                            {p.workflow_status === 'Delivered' && (() => {
-                              const rawD = p.delivery_date || p.updated_at;
-                              const dt = rawD ? new Date(rawD) : null;
-                              const dateLabel =
-                                dt && !Number.isNaN(dt.getTime())
-                                  ? ` · ${dt.toLocaleDateString(undefined, {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric',
-                                    })}`
-                                  : '';
-                              return (
-                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-300">
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  {isDelhivery
-                                    ? 'Delivered by Courier'
-                                    : 'Delivered by Self'}
-                                  {dateLabel}
-                                </span>
-                              );
-                            })()}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-slate-700">
                             {p.contact_no || '—'}
