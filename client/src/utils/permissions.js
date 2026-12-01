@@ -1,6 +1,7 @@
 export const PERMISSION_OPTIONS = [
   // Main
   { key: 'dashboard', group: 'Main', label: 'Dashboard', desc: 'View main dashboard, applications & monthly parcels' },
+  { key: 'seva_view', group: 'Main', label: 'My Assigned Seva', desc: 'View and update sevas assigned to this user' },
 
   // Devotee Care
   { key: 'devotees', group: 'Devotee Care', label: 'Devotees (View)', desc: 'View devotees directory & export' },
@@ -11,8 +12,17 @@ export const PERMISSION_OPTIONS = [
   { key: 'applications', group: 'Devotee Care', label: 'Applications (Approve / Reject / Delete)', desc: 'Review, approve, reject & delete registrations' },
 
   // Parcels
-  { key: 'parcels', group: 'Parcels', label: 'Parcels & Gifts', desc: 'View Parcels tab, WhatsApp updates, map & status' },
-  { key: 'devotee_greetings', group: 'Parcels', label: 'Devotee Greetings', desc: 'Send birthday & anniversary WhatsApp greetings' },
+  { key: 'parcels', group: 'Parcels', label: 'Parcels & Gifts (View)', desc: 'View Parcels tab, WhatsApp updates & status' },
+  { key: 'parcels_manage', group: 'Parcels', label: 'Parcels — Edit & Manage', desc: 'Edit parcel details, address & delivery method' },
+  { key: 'parcels_dispatch', group: 'Parcels', label: 'Parcels — Dispatch & Courier', desc: 'Update dispatch dates, AWB & courier status' },
+  { key: 'parcels_routes', group: 'Parcels', label: 'Parcels — Delivery Route Map', desc: 'Access delivery route map & trip planning' },
+  { key: 'parcels_reports', group: 'Parcels', label: 'Parcels — Export Reports', desc: 'Export parcel CSV & PDF reports' },
+  { key: 'devotee_greetings', group: 'Parcels', label: 'Devotee Greetings / Messenger Tool', desc: 'Send birthday, anniversary & festival WhatsApp greetings' },
+
+  // Calling Management
+  { key: 'devotee_calling', group: 'Calling Management', label: 'Devotee Calling', desc: 'View and log devotee calling records' },
+  { key: 'parcel_calling', group: 'Calling Management', label: 'Parcel Calling (Pre & Post)', desc: 'View and log parcel pre-calling & post-calling records' },
+  { key: 'calling_management', group: 'Calling Management', label: 'Calling Admin (Assign & Remove)', desc: 'Assign callers and remove calling queue entries' },
 
   // Data Management
   { key: 'recycle_bin', group: 'Data Management', label: 'Recycle Bin', desc: 'Restore or permanently delete deleted devotees' },
@@ -22,24 +32,26 @@ export const PERMISSION_OPTIONS = [
   { key: 'recent_activity', group: 'Data Management', label: 'Recent Activity Log', desc: 'View portal audit & activity history' },
   { key: 'marquee', group: 'Data Management', label: 'Marquee Settings', desc: 'Configure scrolling announcement banner' },
 
-  // Calling Management
-  { key: 'devotee_calling', group: 'Calling Management', label: 'Devotee Calling', desc: 'View and log devotee calling records' },
-  { key: 'parcel_calling', group: 'Calling Management', label: 'Parcel Calling', desc: 'View and log parcel pre/post calling records' },
-  { key: 'calling_management', group: 'Administration', label: 'Calling Management (Admin)', desc: 'Assign callers and manage calling records' },
+  // Administration
   { key: 'users', group: 'Administration', label: 'User Management', desc: 'Create, edit & manage portal users' },
   { key: 'seva_manage', group: 'Administration', label: 'Seva Management (Admin)', desc: 'Assign, reassign, cancel & report on sevas' },
-  { key: 'seva_view', group: 'Main', label: 'My Assigned Seva', desc: 'View and update sevas assigned to this user' },
 ];
+
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: PERMISSION_OPTIONS.map((p) => p.key),
   editor: [
     'dashboard',
+    'seva_view',
     'devotees',
     'devotees_edit',
     'birthdays',
     'anniversaries',
     'removals',
     'parcels',
+    'parcels_manage',
+    'parcels_dispatch',
+    'parcels_routes',
+    'parcels_reports',
     'devotee_greetings',
     'devotee_calling',
     'parcel_calling',
@@ -71,9 +83,6 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
 export function hasPermission(user, perm) {
   if (!user) return false;
   if (user.role === 'admin') return true;
-  // Every authenticated user must be able to see their own Seva Request tab,
-  // even when their stored permissions array was saved before this module existed.
-  if (perm === 'seva_view') return true;
   if (perm === 'calling_access') return true;
   if (Array.isArray(user.permissions)) {
     return user.permissions.includes(perm);

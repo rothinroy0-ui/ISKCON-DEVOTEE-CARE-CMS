@@ -10,7 +10,7 @@ import {
   X,
   Pencil,
   RotateCcw,
-  UserCheck,
+  Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -226,6 +226,43 @@ export default function CallingDevotee({ user, t }) {
     }
   };
 
+  const handleQuickOutcome = async (d, outcome) => {
+    try {
+      await apiRequest('/api/calling/devotee/call-log', {
+        method: 'POST',
+        body: JSON.stringify({
+          devotee_id: d.id,
+          assignment_id: d.assignment_id,
+          outcome,
+        }),
+      });
+      toast.success(`${d.full_name}: ${outcome}`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to update outcome');
+    }
+  };
+
+  const handleDeleteRow = async (d) => {
+    const ok = await confirm({
+      title: 'Delete from Calling Queue?',
+      message: `Remove "${d.full_name}" from the calling queue? Historical call logs will be preserved.`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await apiRequest('/api/calling/devotee/assignments/delete', {
+        method: 'POST',
+        body: JSON.stringify({ assignment_ids: [d.assignment_id] }),
+      });
+      toast.success(`Removed ${d.full_name} from queue.`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to remove record');
+    }
+  };
+
   const openHistory = async (d) => {
     setHistoryModal(d);
     setHistory([]);
@@ -419,16 +456,6 @@ export default function CallingDevotee({ user, t }) {
           />
         </div>
         <select
-          value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="all">All Sources</option>
-          {sources.map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-        </select>
-        <select
           value={completionFilter}
           onChange={(e) => setCompletionFilter(e.target.value)}
           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
@@ -447,19 +474,6 @@ export default function CallingDevotee({ user, t }) {
             <option key={o} value={o}>{o}</option>
           ))}
         </select>
-        {isAdmin && (
-          <select
-            value={callerFilter}
-            onChange={(e) => setCallerFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-          >
-            <option value="all">All Callers</option>
-            <option value="unassigned">Unassigned</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
-            ))}
-          </select>
-        )}
         <button
           onClick={exportCsv}
           className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
@@ -479,14 +493,6 @@ export default function CallingDevotee({ user, t }) {
             className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
           >
             {deleting ? 'Removing...' : `Remove (${selectedIds.size})`}
-          </button>
-        )}
-        {isAdmin && (
-          <button
-            onClick={openAssignModal}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"
-          >
-            <Plus className="h-3.5 w-3.5" /> Assign Caller
           </button>
         )}
       </div>
@@ -512,10 +518,9 @@ export default function CallingDevotee({ user, t }) {
                     />
                   </th>
                   <th className="px-3 py-3">Devotee ID</th>
-                  <th className="px-3 py-3">Name &amp; Source</th>
+                  <th className="px-3 py-3">Name</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
-                  <th className="px-3 py-3">Caller</th>
                   <th className="px-3 py-3">Outcome / Status</th>
                   <th className="px-3 py-3">Calls</th>
                   <th className="px-3 py-3 text-right">Actions</th>
@@ -536,23 +541,6 @@ export default function CallingDevotee({ user, t }) {
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-semibold text-slate-900">{d.full_name}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditModal(d);
-                            setEditOpen(true);
-                          }}
-                          title="Edit devotee details"
-                          className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
-                        >
-                          <Pencil className="h-2.5 w-2.5" /> Edit
-                        </button>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1">
-                        <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
-                          {d.source_module || 'Manual'}
-                          {d.birthday_month ? ` · M${d.birthday_month}` : ''}
-                        </span>
                       </div>
                     </td>
                     <td className="px-3 py-3">
@@ -572,20 +560,17 @@ export default function CallingDevotee({ user, t }) {
                       <span className="block break-words">{d.town_city || '—'}</span>
                       <span className="block break-words text-slate-400">{d.full_address || ''}</span>
                     </td>
-                    <td className="px-3 py-3 text-xs">
-                      {d.assigned_to_name ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 ring-1 ring-indigo-200">
-                          <UserCheck className="h-3 w-3" /> {d.assigned_to_name}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">Unassigned</span>
-                      )}
-                    </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-col gap-1">
-                        <span className="inline-flex w-fit rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200">
-                          {d.last_outcome || 'Not Called'}
-                        </span>
+                        <select
+                          value={d.last_outcome || 'Not Called'}
+                          onChange={(e) => handleQuickOutcome(d, e.target.value)}
+                          className="w-fit rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                        >
+                          {OUTCOMES.map((o) => (
+                            <option key={o} value={o}>{o}</option>
+                          ))}
+                        </select>
                         <span
                           className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${
                             d.is_completed
@@ -628,6 +613,27 @@ export default function CallingDevotee({ user, t }) {
                         >
                           <History className="h-3 w-3" /> History
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditModal(d);
+                            setEditOpen(true);
+                          }}
+                          title="Edit devotee details"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3 w-3" /> Edit
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRow(d)}
+                            title="Delete from calling queue"
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

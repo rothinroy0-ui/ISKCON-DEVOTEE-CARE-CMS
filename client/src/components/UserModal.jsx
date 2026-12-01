@@ -63,6 +63,21 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
     }));
   };
 
+  const toggleGroupPermissions = (groupKeys) => {
+    setForm((prev) => {
+      const allSelected = groupKeys.every((k) => prev.permissions.includes(k));
+      if (allSelected) {
+        return {
+          ...prev,
+          permissions: prev.permissions.filter((p) => !groupKeys.includes(p)),
+        };
+      }
+      const next = new Set(prev.permissions);
+      groupKeys.forEach((k) => next.add(k));
+      return { ...prev, permissions: Array.from(next) };
+    });
+  };
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
@@ -203,46 +218,74 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
               </div>
             </div>
 
-            <div className="max-h-64 space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
-              {Array.from(new Set(PERMISSION_OPTIONS.map((p) => p.group))).map((groupName) => (
-                <div key={groupName}>
-                  <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {groupName}
-                  </p>
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    {PERMISSION_OPTIONS.filter((p) => p.group === groupName).map((perm) => {
-                      const checked =
-                        form.role === 'admin' || form.permissions.includes(perm.key);
-                      return (
-                        <label
-                          key={perm.key}
-                          className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
-                            checked
-                              ? 'border-indigo-200 bg-white text-slate-900 shadow-2xs'
-                              : 'border-transparent text-slate-500 hover:bg-white/60'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={form.role === 'admin'}
-                            onChange={() => togglePermission(perm.key)}
-                            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-semibold leading-tight">
-                              {perm.label}
+            <div className="max-h-72 space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+              {Array.from(new Set(PERMISSION_OPTIONS.map((p) => p.group))).map((groupName) => {
+                const groupPerms = PERMISSION_OPTIONS.filter((p) => p.group === groupName);
+                const groupKeys = groupPerms.map((p) => p.key);
+                const selectedCount =
+                  form.role === 'admin'
+                    ? groupKeys.length
+                    : groupKeys.filter((k) => form.permissions.includes(k)).length;
+                const allGroupChecked = selectedCount === groupKeys.length;
+                const someGroupChecked = selectedCount > 0 && selectedCount < groupKeys.length;
+
+                return (
+                  <div key={groupName} className="rounded-xl border border-slate-200/80 bg-white/70 p-2">
+                    <label className="mb-2 flex cursor-pointer items-center justify-between rounded-lg bg-slate-100/80 px-2.5 py-1.5">
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={allGroupChecked}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someGroupChecked;
+                          }}
+                          disabled={form.role === 'admin'}
+                          onChange={() => toggleGroupPermissions(groupKeys)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                          {groupName}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        {selectedCount}/{groupKeys.length}
+                      </span>
+                    </label>
+                    <div className="grid grid-cols-1 gap-1.5 pl-2 sm:grid-cols-2">
+                      {groupPerms.map((perm) => {
+                        const checked =
+                          form.role === 'admin' || form.permissions.includes(perm.key);
+                        return (
+                          <label
+                            key={perm.key}
+                            className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
+                              checked
+                                ? 'border-indigo-200 bg-white text-slate-900 shadow-2xs'
+                                : 'border-transparent text-slate-500 hover:bg-white/60'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={form.role === 'admin'}
+                              onChange={() => togglePermission(perm.key)}
+                              className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-semibold leading-tight">
+                                {perm.label}
+                              </div>
+                              <div className="mt-0.5 text-[10px] leading-tight text-slate-400">
+                                {perm.desc}
+                              </div>
                             </div>
-                            <div className="mt-0.5 text-[10px] leading-tight text-slate-400">
-                              {perm.desc}
-                            </div>
-                          </div>
-                        </label>
-                      );
-                    })}
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             {form.role === 'admin' && (
               <p className="mt-1 text-[11px] text-slate-400">
