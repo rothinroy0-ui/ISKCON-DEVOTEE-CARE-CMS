@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["bom1"],
   "installCommand": "npm install && npm --prefix client install",
   "buildCommand": "npm run build",
   "outputDirectory": "client/dist",
