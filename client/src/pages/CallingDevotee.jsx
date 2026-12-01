@@ -12,6 +12,8 @@ import {
   RotateCcw,
   Trash2,
   MoreVertical,
+  Cake,
+  Heart,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -89,7 +91,7 @@ export default function CallingDevotee({ user, t }) {
   const [appliedSearch, setAppliedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
-  const [celebrationFilter, setCelebrationFilter] = useState('all');
+  const [celebrationFilter, setCelebrationFilter] = useState('birthday');
   const [cityFilter, setCityFilter] = useState('all');
   const [completionFilter, setCompletionFilter] = useState('all');
   const [callerFilter, setCallerFilter] = useState('all');
@@ -164,23 +166,40 @@ export default function CallingDevotee({ user, t }) {
     return Array.from(c).sort((a, b) => a.localeCompare(b));
   }, [devotees]);
 
+  const birthdayDevotees = useMemo(
+    () =>
+      devotees.filter(
+        (d) =>
+          d.source_module === 'Birthday Management' ||
+          (d.source_module !== 'Anniversary Management' && Boolean(d.dob))
+      ),
+    [devotees]
+  );
+
+  const anniversaryDevotees = useMemo(
+    () =>
+      devotees.filter(
+        (d) =>
+          d.source_module === 'Anniversary Management' ||
+          (d.source_module !== 'Birthday Management' && Boolean(d.anniversary_date))
+      ),
+    [devotees]
+  );
+
+  useEffect(() => {
+    if (birthdayDevotees.length === 0 && anniversaryDevotees.length > 0 && celebrationFilter === 'birthday') {
+      setCelebrationFilter('anniversary');
+    }
+  }, [birthdayDevotees.length, anniversaryDevotees.length]);
+
   const filtered = useMemo(() => {
     const q = (appliedSearch || search).trim().toLowerCase();
-    return devotees.filter((d) => {
+    const baseList = celebrationFilter === 'anniversary' ? anniversaryDevotees : birthdayDevotees;
+    return baseList.filter((d) => {
       const outcome = d.last_outcome || 'Not Called';
       if (statusFilter !== 'all' && outcome !== statusFilter) return false;
       if (sourceFilter !== 'all' && d.source_module !== sourceFilter) return false;
       if (cityFilter !== 'all' && String(d.town_city || '').trim() !== cityFilter) return false;
-      if (celebrationFilter === 'birthday' && d.source_module !== 'Birthday Management' && !d.dob) {
-        return false;
-      }
-      if (
-        celebrationFilter === 'anniversary' &&
-        d.source_module !== 'Anniversary Management' &&
-        !d.anniversary_date
-      ) {
-        return false;
-      }
       if (completionFilter === 'pending' && d.is_completed) return false;
       if (completionFilter === 'completed' && !d.is_completed) return false;
       if (callerFilter !== 'all') {
@@ -207,7 +226,7 @@ export default function CallingDevotee({ user, t }) {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [devotees, search, appliedSearch, statusFilter, sourceFilter, celebrationFilter, cityFilter, completionFilter, callerFilter]);
+  }, [birthdayDevotees, anniversaryDevotees, search, appliedSearch, statusFilter, sourceFilter, celebrationFilter, cityFilter, completionFilter, callerFilter]);
 
   const openLog = (d) => {
     setLogModal(d);
@@ -474,30 +493,98 @@ export default function CallingDevotee({ user, t }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-        <div className="flex items-center gap-1.5">
-          {[
-            { key: 'all', label: 'All' },
-            { key: 'birthday', label: 'Birthday' },
-            { key: 'anniversary', label: 'Anniversary' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => {
-                setCelebrationFilter(tab.key);
-                setVisibleCount(60);
-              }}
-              className={`rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                celebrationFilter === tab.key
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+      {/* Big Birthday & Anniversary Calling Cards */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => {
+            setCelebrationFilter('birthday');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`flex items-center justify-between rounded-2xl border p-5 text-left transition ${
+            celebrationFilter === 'birthday'
+              ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-md'
+              : 'border-slate-200 bg-white text-slate-800 shadow-sm hover:border-indigo-300 hover:bg-indigo-50/40'
+          }`}
+        >
+          <div className="flex items-center gap-3.5">
+            <span
+              className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl ${
+                celebrationFilter === 'birthday'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-amber-50 text-amber-600 ring-1 ring-amber-200'
               }`}
             >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+              <Cake className="h-6 w-6" />
+            </span>
+            <div>
+              <p className="text-base font-bold">Birthday Calling</p>
+              <p
+                className={`text-xs ${
+                  celebrationFilter === 'birthday' ? 'text-indigo-100' : 'text-slate-500'
+                }`}
+              >
+                Pending: {birthdayDevotees.filter((d) => !d.is_completed).length} · Completed:{' '}
+                {birthdayDevotees.filter((d) => d.is_completed).length}
+              </p>
+            </div>
+          </div>
+          <span
+            className={`text-3xl font-extrabold ${
+              celebrationFilter === 'birthday' ? 'text-white' : 'text-slate-900'
+            }`}
+          >
+            {birthdayDevotees.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCelebrationFilter('anniversary');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`flex items-center justify-between rounded-2xl border p-5 text-left transition ${
+            celebrationFilter === 'anniversary'
+              ? 'border-rose-600 bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-md'
+              : 'border-slate-200 bg-white text-slate-800 shadow-sm hover:border-rose-300 hover:bg-rose-50/40'
+          }`}
+        >
+          <div className="flex items-center gap-3.5">
+            <span
+              className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl ${
+                celebrationFilter === 'anniversary'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-rose-50 text-rose-600 ring-1 ring-rose-200'
+              }`}
+            >
+              <Heart className="h-6 w-6" />
+            </span>
+            <div>
+              <p className="text-base font-bold">Anniversary Calling</p>
+              <p
+                className={`text-xs ${
+                  celebrationFilter === 'anniversary' ? 'text-rose-100' : 'text-slate-500'
+                }`}
+              >
+                Pending: {anniversaryDevotees.filter((d) => !d.is_completed).length} · Completed:{' '}
+                {anniversaryDevotees.filter((d) => d.is_completed).length}
+              </p>
+            </div>
+          </div>
+          <span
+            className={`text-3xl font-extrabold ${
+              celebrationFilter === 'anniversary' ? 'text-white' : 'text-slate-900'
+            }`}
+          >
+            {anniversaryDevotees.length}
+          </span>
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-start gap-2.5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -601,18 +688,20 @@ export default function CallingDevotee({ user, t }) {
                       className="h-3.5 w-3.5 rounded border-slate-300"
                     />
                   </th>
+                  <th className="w-12 px-2 py-3">SL NO</th>
                   <th className="px-3 py-3">Name</th>
-                  {celebrationFilter !== 'anniversary' && <th className="px-3 py-3">Birthday</th>}
+                  {celebrationFilter !== 'anniversary' && <th className="px-3 py-3">Date of Birth</th>}
                   {celebrationFilter !== 'birthday' && <th className="px-3 py-3">Anniversary</th>}
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
-                  <th className="px-3 py-3">Outcome / Status</th>
+                  <th className="px-3 py-3">Outcome</th>
+                  <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3">Calls</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.slice(0, visibleCount).map((d) => (
+                {filtered.slice(0, visibleCount).map((d, idx) => (
                   <tr key={d.assignment_id} className="hover:bg-slate-50/80">
                     <td className="px-3 py-3">
                       <input
@@ -622,6 +711,9 @@ export default function CallingDevotee({ user, t }) {
                         className="h-3.5 w-3.5 rounded border-slate-300"
                       />
                     </td>
+                    <td className="px-2 py-3 font-mono text-xs font-semibold text-slate-500">
+                      {idx + 1}
+                    </td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-2.5">
                         {d.photo_url ? (
@@ -629,7 +721,8 @@ export default function CallingDevotee({ user, t }) {
                             src={d.photo_url}
                             alt={d.full_name}
                             loading="lazy"
-                            className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                            referrerPolicy="no-referrer"
+                            className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
                           />
                         ) : (
                           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200">
@@ -644,15 +737,6 @@ export default function CallingDevotee({ user, t }) {
                               verifiedAt={d.verified_at}
                               showUnverified={false}
                             />
-                            {d.source_module === 'Anniversary Management' && d.anniversary_date ? (
-                              <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200">
-                                Anniv: {d.anniversary_date}
-                              </span>
-                            ) : d.dob ? (
-                              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
-                                DOB: {d.dob}
-                              </span>
-                            ) : null}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                             {d.initiated_name && (
@@ -690,31 +774,33 @@ export default function CallingDevotee({ user, t }) {
                         '—'
                       )}
                     </td>
-                    <td className="max-w-[240px] px-3 py-3 text-xs text-slate-600">
-                      <span className="block break-words">{d.town_city || '—'}</span>
-                      <span className="block break-words text-slate-400">{d.full_address || ''}</span>
+                    <td className="max-w-[190px] px-3 py-3 text-xs text-slate-600" title={d.full_address || ''}>
+                      <span className="block font-medium text-slate-800">{d.town_city || '—'}</span>
+                      <span className="line-clamp-2 break-words text-[11px] leading-snug text-slate-400">
+                        {d.full_address || ''}
+                      </span>
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={d.last_outcome || 'Not Called'}
-                          onChange={(e) => handleQuickOutcome(d, e.target.value)}
-                          className="w-fit rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-                        >
-                          {OUTCOMES.map((o) => (
-                            <option key={o} value={o}>{o}</option>
-                          ))}
-                        </select>
-                        <span
-                          className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${
-                            d.is_completed
-                              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                              : 'bg-rose-50 text-rose-700 ring-rose-200'
-                          }`}
-                        >
-                          {d.is_completed ? 'Completed' : 'Pending'}
-                        </span>
-                      </div>
+                      <select
+                        value={d.last_outcome || 'Not Called'}
+                        onChange={(e) => handleQuickOutcome(d, e.target.value)}
+                        className="w-fit rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                      >
+                        {OUTCOMES.map((o) => (
+                          <option key={o} value={o}>{o}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-3 py-3">
+                      <span
+                        className={`inline-flex w-fit rounded-full px-2.5 py-0.5 text-[10px] font-bold ring-1 ${
+                          d.is_completed
+                            ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                            : 'bg-rose-50 text-rose-700 ring-rose-200'
+                        }`}
+                      >
+                        {d.is_completed ? 'Completed' : 'Pending'}
+                      </span>
                     </td>
                     <td className="px-3 py-3 text-center">{d.call_count || 0}</td>
                     <td className="px-3 py-3 text-right">
