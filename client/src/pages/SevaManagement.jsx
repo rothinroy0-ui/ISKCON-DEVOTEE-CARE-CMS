@@ -16,6 +16,7 @@ import {
   Filter,
   History,
   Loader2,
+  MessageCircle,
   Pencil,
   Plus,
   Search,
@@ -941,6 +942,26 @@ export default function SevaManagement({ user, t }) {
     }
   };
 
+  const handleSendSevaReminder = (row) => {
+    const rawPhone = row.contact_no || row.whatsapp_no || row.phone || '';
+    const digitsOnly = String(rawPhone || '').replace(/\D/g, '');
+    if (digitsOnly.length < 10) {
+      toast.error(`No WhatsApp number found for seva "${row.seva_title || ''}". Please add the number first.`);
+      return;
+    }
+    const normalized =
+      digitsOnly.length === 10
+        ? `91${digitsOnly}`
+        : digitsOnly.startsWith('0')
+        ? `91${digitsOnly.slice(1)}`
+        : digitsOnly;
+    const message = `Hare Krishna, this is a friendly reminder for your seva: "${row.seva_title || 'this seva'}"${
+      row.due_date ? ` due on ${row.due_date}` : ''
+    }. Please do the needful.`;
+    window.open(`https://wa.me/${normalized}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+    toast.success(`Opening WhatsApp reminder chat for "${row.seva_title || 'this seva'}"...`);
+  };
+
   const handleCancelSeva = async () => {
     if (!cancelRow || writeBusy) return;
     const reason = cancelReason.trim();
@@ -1438,6 +1459,14 @@ export default function SevaManagement({ user, t }) {
                                 className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-600"
                               >
                                 <History className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSendSevaReminder(row)}
+                                title="Send WhatsApp Reminder"
+                                className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
+                              >
+                                <MessageCircle className="h-4 w-4" />
                               </button>
                               <button
                                 type="button"

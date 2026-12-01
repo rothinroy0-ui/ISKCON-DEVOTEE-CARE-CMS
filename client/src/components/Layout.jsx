@@ -205,9 +205,9 @@ export default function Layout({
 
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
+    { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
     { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
-    { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const standalone = (id) => standaloneItems.find((item) => item.id === id);
