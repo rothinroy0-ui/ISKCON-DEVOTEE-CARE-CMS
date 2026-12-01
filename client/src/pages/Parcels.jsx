@@ -1298,13 +1298,22 @@ export default function Parcels({ user }) {
                             )}
                           </td>
                           <td className="px-3 py-3">
-                            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
-                              {p.full_name}
-                              <VerifiedBadge
-                                verified={p.is_verified}
-                                verifiedBy={p.verified_by_name}
-                                verifiedAt={p.verified_at}
-                              />
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-semibold text-slate-900 px-1 ${
+                                  p.is_verified
+                                    ? 'border-2 border-emerald-500 rounded-md'
+                                    : ''
+                                }`}
+                                title={p.is_verified ? 'Verified' : 'Not verified'}
+                              >
+                                {p.full_name}
+                              </span>
+                              {p.is_verified && (
+                                <span className="text-[10px] text-emerald-600 font-semibold" title="Verified">
+                                  ✓
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-slate-700">
