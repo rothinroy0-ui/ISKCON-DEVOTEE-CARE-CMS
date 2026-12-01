@@ -1079,7 +1079,7 @@ export default function Parcels({ user }) {
                 No parcels match your filters. Click <strong>Parcel</strong> on a devotee in Birthdays or Anniversaries to add them here.
               </div>
             ) : (
-              <div className="overflow-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
+              <div className="max-h-[70vh] overflow-auto">
                 <table className="w-full min-w-[1500px] text-left text-sm">
                   <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
