@@ -27,11 +27,41 @@ const MONTHS = [
 ];
 
 const REPORT_TABS = [
-  { key: 'birthday', label: 'Birthday Report', icon: Cake },
-  { key: 'anniversary', label: 'Anniversary Report', icon: Heart },
-  { key: 'parcel', label: 'Parcel Report', icon: Package },
-  { key: 'calling', label: 'Calling Report', icon: PhoneCall },
-  { key: 'devotee', label: 'Devotee Report', icon: Users },
+  {
+    key: 'birthday',
+    label: 'Birthday Report',
+    icon: Cake,
+    activeCls: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white ring-amber-500 shadow-md',
+    idleCls: 'bg-amber-50/80 text-amber-800 ring-amber-200 hover:bg-amber-100',
+  },
+  {
+    key: 'anniversary',
+    label: 'Anniversary Report',
+    icon: Heart,
+    activeCls: 'bg-gradient-to-r from-rose-600 to-pink-600 text-white ring-rose-600 shadow-md',
+    idleCls: 'bg-rose-50/80 text-rose-800 ring-rose-200 hover:bg-rose-100',
+  },
+  {
+    key: 'parcel',
+    label: 'Parcel Report',
+    icon: Package,
+    activeCls: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white ring-emerald-600 shadow-md',
+    idleCls: 'bg-emerald-50/80 text-emerald-800 ring-emerald-200 hover:bg-emerald-100',
+  },
+  {
+    key: 'calling',
+    label: 'Calling Report',
+    icon: PhoneCall,
+    activeCls: 'bg-gradient-to-r from-sky-600 to-blue-600 text-white ring-sky-600 shadow-md',
+    idleCls: 'bg-sky-50/80 text-sky-800 ring-sky-200 hover:bg-sky-100',
+  },
+  {
+    key: 'devotee',
+    label: 'Devotee Report',
+    icon: Users,
+    activeCls: 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white ring-indigo-600 shadow-md',
+    idleCls: 'bg-indigo-50/80 text-indigo-800 ring-indigo-200 hover:bg-indigo-100',
+  },
 ];
 
 function extractMonth(raw) {
@@ -474,10 +504,8 @@ export default function Reports() {
                   setMonthFilter('all');
                   setCityFilter('all');
                 }}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  active
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-50 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100'
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold ring-1 transition active:scale-95 ${
+                  active ? t.activeCls : t.idleCls
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />

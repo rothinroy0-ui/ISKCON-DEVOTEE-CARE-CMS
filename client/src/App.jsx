@@ -169,11 +169,11 @@ export default function App() {
                   user={user}
                   initialTab={activePage === 'devotee-care' ? undefined : activePage}
                   items={[
-                    { id: 'devotees', label: t.navDevotees || 'Devotees', icon: UsersIcon, perm: 'devotees' },
-                    { id: 'birthdays', label: t.navBirthdays || 'Birthdays', icon: Cake, perm: 'birthdays' },
-                    { id: 'anniversaries', label: t.navAnniversaries || 'Anniversaries', icon: Heart, perm: 'anniversaries' },
-                    { id: 'removals', label: t.navRemovals || 'Removal Record', icon: ArchiveX, perm: 'removals' },
-                    { id: 'applications', label: t.navApplications || 'Applications', icon: ClipboardCheck, perm: 'applications' },
+                    { id: 'devotees', label: t.navDevotees || 'Devotees', icon: UsersIcon, perm: 'devotees', color: 'indigo' },
+                    { id: 'birthdays', label: t.navBirthdays || 'Birthdays', icon: Cake, perm: 'birthdays', color: 'amber' },
+                    { id: 'anniversaries', label: t.navAnniversaries || 'Anniversaries', icon: Heart, perm: 'anniversaries', color: 'rose' },
+                    { id: 'removals', label: t.navRemovals || 'Removal Record', icon: ArchiveX, perm: 'removals', color: 'orange' },
+                    { id: 'applications', label: t.navApplications || 'Applications', icon: ClipboardCheck, perm: 'applications', color: 'emerald' },
                   ]}
                   renderTab={(tab) => {
                     if (tab === 'devotees') return <Devotees user={user} t={t} />;
@@ -200,9 +200,9 @@ export default function App() {
                       : activePage
                   }
                   items={[
-                    { id: 'calling-devotee', label: t.navDevoteeCalling || 'Devotee Calling', icon: Phone, perm: 'devotee_calling' },
-                    { id: 'calling-parcel-pre', label: 'Pre-Calling', icon: PhoneCall, perm: 'parcel_calling' },
-                    { id: 'calling-parcel-post', label: 'Post-Calling', icon: PhoneCall, perm: 'parcel_calling' },
+                    { id: 'calling-devotee', label: t.navDevoteeCalling || 'Devotee Calling', icon: Phone, perm: 'devotee_calling', color: 'sky' },
+                    { id: 'calling-parcel-pre', label: 'Pre-Calling', icon: PhoneCall, perm: 'parcel_calling', color: 'amber' },
+                    { id: 'calling-parcel-post', label: 'Post-Calling', icon: PhoneCall, perm: 'parcel_calling', color: 'emerald' },
                   ]}
                   renderTab={(tab) => {
                     if (tab === 'calling-devotee') return <CallingDevotee user={user} t={t} />;
@@ -217,13 +217,13 @@ export default function App() {
                   user={user}
                   initialTab={activePage === 'data-care' ? undefined : activePage}
                   items={[
-                    { id: 'recycle-bin', label: t.navRecycleBin || 'Recycle Bin', icon: Recycle, perm: 'recycle_bin' },
-                    { id: 'bulk-fix', label: t.navBulkFix || 'Bulk Correction', icon: Wand2, perm: 'bulk_fix' },
-                    { id: 'duplicate-finder', label: t.navDuplicateFinder || 'Duplicate Finder', icon: CopyCheck, perm: 'duplicate_finder' },
-                    { id: 'insights', label: t.navInsights || 'Insights', icon: BarChart3, perm: 'insights' },
-                    { id: 'recent-activity', label: t.navRecentActivity || 'Recent Activity', icon: History, perm: 'recent_activity' },
-                    { id: 'marquee', label: t.navMarquee || 'Marquee Settings', icon: Megaphone, perm: 'marquee' },
-                    { id: 'devotee-greetings', label: t.navMessengerTool || 'Messenger Tool', icon: MessageSquareText, perm: 'devotee_greetings' },
+                    { id: 'recycle-bin', label: t.navRecycleBin || 'Recycle Bin', icon: Recycle, perm: 'recycle_bin', color: 'rose' },
+                    { id: 'bulk-fix', label: t.navBulkFix || 'Bulk Correction', icon: Wand2, perm: 'bulk_fix', color: 'amber' },
+                    { id: 'duplicate-finder', label: t.navDuplicateFinder || 'Duplicate Finder', icon: CopyCheck, perm: 'duplicate_finder', color: 'indigo' },
+                    { id: 'insights', label: t.navInsights || 'Insights', icon: BarChart3, perm: 'insights', color: 'teal' },
+                    { id: 'recent-activity', label: t.navRecentActivity || 'Recent Activity', icon: History, perm: 'recent_activity', color: 'sky' },
+                    { id: 'marquee', label: t.navMarquee || 'Marquee Settings', icon: Megaphone, perm: 'marquee', color: 'purple' },
+                    { id: 'devotee-greetings', label: t.navMessengerTool || 'Messenger Tool', icon: MessageSquareText, perm: 'devotee_greetings', color: 'emerald' },
                   ]}
                   renderTab={(tab) => {
                     if (tab === 'recycle-bin') return <RecycleBin user={user} />;

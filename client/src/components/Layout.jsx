@@ -13,12 +13,10 @@ import {
   BarChart3,
   ShieldCheck,
   LogOut,
-  ChevronDown,
   FolderKanban,
   Database,
   Megaphone,
   MessageSquareText,
-  Truck,
   Sparkles,
   Phone,
   PhoneCall,
@@ -27,7 +25,6 @@ import {
   Volume2,
   VolumeX,
   Search,
-  Menu,
   X,
   ChevronRight,
   Home,
@@ -36,73 +33,6 @@ import {
 import { apiRequest } from '../api';
 import { hasPermission } from '../utils/permissions';
 import { playWelcomeAudio, stopWelcomeAudio } from '../utils/welcomeAudio';
-
-function NavGroup({
-  label,
-  icon: GroupIcon,
-  items,
-  activePage,
-  onNavigate,
-  open,
-  setOpen,
-  groupRef,
-}) {
-  if (items.length === 0) return null;
-  const activeItem = items.find((item) => item.id === activePage);
-
-  return (
-    <div className="relative" ref={groupRef}>
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition ${
-          activeItem
-            ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70'
-            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-        }`}
-      >
-        <GroupIcon
-          className={`h-4 w-4 ${activeItem ? 'text-indigo-600' : 'text-slate-400'}`}
-        />
-        <span>
-          {activeItem ? activeItem.label : label}
-        </span>
-        <ChevronDown
-          className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
-        />
-      </button>
-
-      {open && (
-        <div className="absolute left-0 z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
-          {items.map((item) => {
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onNavigate(item.id);
-                }}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${
-                  active
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <Icon
-                  className={`h-4 w-4 ${active ? 'text-indigo-600' : 'text-slate-400'}`}
-                />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function Layout({
   user,
@@ -113,40 +43,15 @@ export default function Layout({
   t,
   children,
 }) {
-  const [dirOpen, setDirOpen] = useState(false);
-  const [parcelOpen, setParcelOpen] = useState(false);
-  const [commOpen, setCommOpen] = useState(false);
-  const [dataOpen, setDataOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [hoverOpen, setHoverOpen] = useState(false);
-  const [sidebarPinned, setSidebarPinned] = useState(false);
-  const sidebarOpen = hoverOpen || sidebarPinned;
-  const [flyoutGroup, setFlyoutGroup] = useState(null);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [globalOpen, setGlobalOpen] = useState(false);
   const [devoteePool, setDevoteePool] = useState([]);
   const [poolLoaded, setPoolLoaded] = useState(false);
-  const dirRef = useRef(null);
-  const parcelRef = useRef(null);
-  const commRef = useRef(null);
-  const dataRef = useRef(null);
   const searchRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (dirRef.current && !dirRef.current.contains(e.target)) {
-        setDirOpen(false);
-      }
-      if (parcelRef.current && !parcelRef.current.contains(e.target)) {
-        setParcelOpen(false);
-      }
-      if (commRef.current && !commRef.current.contains(e.target)) {
-        setCommOpen(false);
-      }
-      if (dataRef.current && !dataRef.current.contains(e.target)) {
-        setDataOpen(false);
-      }
       if (searchRef.current && !searchRef.current.contains(e.target)) {
         setGlobalOpen(false);
       }
@@ -169,7 +74,6 @@ export default function Layout({
       setAudioPlaying(false);
       return;
     }
-
     playWelcomeAudio(user?.name, {
       onStart: () => setAudioPlaying(true),
       onEnd: () => setAudioPlaying(false),
@@ -204,14 +108,12 @@ export default function Layout({
   ].filter((item) => hasPermission(user, item.perm));
 
   const standaloneItems = [
-    { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
-    { id: 'reports', label: t.navReports || 'Reports', icon: BarChart3, perm: 'reports' },
+    { id: 'dashboard', label: t.navDashboard || 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
-    { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
+    { id: 'reports', label: t.navReports || 'Reports', icon: BarChart3, perm: 'reports' },
     { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
+    { id: 'users', label: 'User Care', icon: ShieldCheck, perm: 'users' },
   ].filter((item) => hasPermission(user, item.perm));
-
-  const standalone = (id) => standaloneItems.find((item) => item.id === id);
 
   const allAllowedItems = [
     ...standaloneItems,
@@ -221,14 +123,97 @@ export default function Layout({
     ...callingItems,
   ];
 
+  const topMenuButtons = [
+    hasPermission(user, 'dashboard') && {
+      id: 'dashboard',
+      label: 'Dashboard',
+      icon: LayoutDashboard,
+      matchIds: ['dashboard'],
+      activeCls: 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-sm ring-indigo-600',
+      idleCls: 'bg-indigo-50/90 text-indigo-700 ring-indigo-200 hover:bg-indigo-100',
+    },
+    hasPermission(user, 'seva_view') && {
+      id: 'seva-requests',
+      label: 'My Seva',
+      icon: ListChecks,
+      matchIds: ['seva-requests'],
+      activeCls: 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm ring-violet-600',
+      idleCls: 'bg-violet-50/90 text-violet-700 ring-violet-200 hover:bg-violet-100',
+    },
+    directoryItems.length > 0 && {
+      id: 'devotee-care',
+      label: 'Devotee Care',
+      icon: FolderKanban,
+      matchIds: ['devotee-care', ...directoryItems.map((i) => i.id)],
+      activeCls: 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-sm ring-rose-600',
+      idleCls: 'bg-rose-50/90 text-rose-700 ring-rose-200 hover:bg-rose-100',
+    },
+    parcelItems.length > 0 && {
+      id: 'parcels',
+      label: 'Parcel Care',
+      icon: Package,
+      matchIds: ['parcels'],
+      activeCls: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm ring-emerald-600',
+      idleCls: 'bg-emerald-50/90 text-emerald-700 ring-emerald-200 hover:bg-emerald-100',
+    },
+    callingItems.length > 0 && {
+      id: 'calling-care',
+      label: 'Calling Care',
+      icon: PhoneCall,
+      matchIds: ['calling-care', ...callingItems.map((i) => i.id)],
+      activeCls: 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm ring-sky-600',
+      idleCls: 'bg-sky-50/90 text-sky-700 ring-sky-200 hover:bg-sky-100',
+    },
+    hasPermission(user, 'reports') && {
+      id: 'reports',
+      label: 'Reports',
+      icon: BarChart3,
+      matchIds: ['reports'],
+      activeCls: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm ring-amber-500',
+      idleCls: 'bg-amber-50/90 text-amber-800 ring-amber-200 hover:bg-amber-100',
+    },
+    hasPermission(user, 'seva_manage') && {
+      id: 'seva-management',
+      label: 'Seva Care',
+      icon: ClipboardList,
+      matchIds: ['seva-management'],
+      activeCls: 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow-sm ring-purple-600',
+      idleCls: 'bg-purple-50/90 text-purple-700 ring-purple-200 hover:bg-purple-100',
+    },
+    dataItems.length > 0 && {
+      id: 'data-care',
+      label: 'Data Care',
+      icon: Database,
+      matchIds: ['data-care', ...dataItems.map((i) => i.id)],
+      activeCls: 'bg-gradient-to-r from-teal-600 to-cyan-600 text-white shadow-sm ring-teal-600',
+      idleCls: 'bg-teal-50/90 text-teal-700 ring-teal-200 hover:bg-teal-100',
+    },
+    hasPermission(user, 'users') && {
+      id: 'users',
+      label: 'User Care',
+      icon: ShieldCheck,
+      matchIds: ['users'],
+      activeCls: 'bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white shadow-sm ring-fuchsia-600',
+      idleCls: 'bg-fuchsia-50/90 text-fuchsia-700 ring-fuchsia-200 hover:bg-fuchsia-100',
+    },
+  ].filter(Boolean);
+
   const breadcrumbSection = useMemo(() => {
     if (directoryItems.some((i) => i.id === activePage)) return 'Devotee Care';
-    if (dataItems.some((i) => i.id === activePage)) return 'Data Management';
+    if (dataItems.some((i) => i.id === activePage)) return 'Data Care';
+    if (callingItems.some((i) => i.id === activePage)) return 'Calling Care';
     return null;
-  }, [activePage, directoryItems, dataItems]);
+  }, [activePage, directoryItems, dataItems, callingItems]);
 
   const currentPageLabel =
-    allAllowedItems.find((i) => i.id === activePage)?.label || '';
+    allAllowedItems.find((i) => i.id === activePage)?.label ||
+    (activePage === 'devotee-care'
+      ? 'Devotee Care'
+      : activePage === 'calling-care'
+      ? 'Calling Care'
+      : activePage === 'data-care'
+      ? 'Data Care'
+      : '');
 
   const globalResults = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();
@@ -255,442 +240,172 @@ export default function Layout({
     return { pages, devotees };
   }, [globalQuery, allAllowedItems, devoteePool]);
 
-  const renderNavItem = (item) => {
-    const Icon = item.icon;
-    const active = activePage === item.id;
-    return (
-      <button
-        key={item.id}
-        type="button"
-        onClick={() => {
-          setDirOpen(false);
-          setParcelOpen(false);
-          setCommOpen(false);
-          setDataOpen(false);
-          onNavigate(item.id);
-        }}
-        className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition ${
-          active
-            ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70'
-            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-        }`}
-      >
-        <Icon className={`h-4 w-4 ${active ? 'text-indigo-600' : 'text-slate-400'}`} />
-        <span>{item.label}</span>
-      </button>
-    );
-  };
-
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* Collapsible icon sidebar (Supabase-style) */}
-      <aside
-        onMouseEnter={() => setHoverOpen(true)}
-        onMouseLeave={() => {
-          setHoverOpen(false);
-          setFlyoutGroup(null);
-        }}
-        className={`fixed inset-y-0 left-0 z-50 hidden w-16 flex-col border-r border-slate-200 bg-white/95 backdrop-blur-md transition-all duration-200 md:flex ${
-          sidebarOpen ? 'w-64 shadow-2xl' : 'w-16'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setSidebarPinned((v) => !v);
-            onNavigate('dashboard');
-          }}
-          title={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
-          className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 px-4 text-left"
-        >
-          <LayoutDashboard className="h-5 w-5 shrink-0 text-indigo-600" />
-          <span
-            className={`truncate text-sm font-bold text-slate-900 transition-opacity ${
-              sidebarOpen ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
-            {t.appName || 'ISKCON CMS'}
-          </span>
-        </button>
+      {/* Top Bar: Welcome, Audio, Search, User Info */}
+      <div className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 shadow-xs backdrop-blur-md">
+        <div className="border-b border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-3 py-2 sm:px-6">
+          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-amber-900">
+                Hare Krishna, {user?.name || 'Devotee'}!
+              </span>
+              <span className="hidden text-amber-700 sm:inline">
+                ISKCON Radhapur Devotee Care
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleWelcomeAudio}
+                title={audioPlaying ? 'Stop Hare Krishna audio' : 'Play Hare Krishna welcome audio'}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 transition ${
+                  audioPlaying
+                    ? 'bg-amber-600 text-white ring-amber-600'
+                    : 'bg-white text-amber-800 ring-amber-300 hover:bg-amber-100'
+                }`}
+              >
+                {audioPlaying ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                <span>{audioPlaying ? 'Stop' : 'Audio'}</span>
+              </button>
+            </div>
 
-        {/* Global search */}
-        <div className="relative px-2 py-2">
-          {sidebarOpen ? (
-            <div className="relative" ref={searchRef}>
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                value={globalQuery}
-                onFocus={() => {
-                  ensureDevoteePool();
-                  setGlobalOpen(true);
-                }}
-                onChange={(e) => {
-                  ensureDevoteePool();
-                  setGlobalQuery(e.target.value);
-                  setGlobalOpen(true);
-                }}
-                placeholder="Search devotees or tabs..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-1.5 pr-8 pl-9 text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100"
-              />
-              {globalQuery && (
-                <button
-                  type="button"
-                  onClick={() => setGlobalQuery('')}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {globalOpen && globalQuery.trim() && (
-                <div className="absolute left-0 right-0 z-50 mt-1.5 max-h-80 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
-                  {globalResults.pages.length === 0 && globalResults.devotees.length === 0 ? (
-                    <p className="px-3 py-4 text-center text-xs text-slate-500">No matching tabs or devotees found.</p>
-                  ) : (
-                    <>
-                      {globalResults.pages.length > 0 && (
-                        <div className="mb-1.5">
-                          <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pages</p>
-                          {globalResults.pages.map((p) => {
-                            const Icon = p.icon;
-                            return (
+            <div className="flex flex-1 items-center justify-end gap-2 sm:flex-initial">
+              {/* Global Search */}
+              <div className="relative w-44 sm:w-64" ref={searchRef}>
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={globalQuery}
+                  onFocus={() => {
+                    ensureDevoteePool();
+                    setGlobalOpen(true);
+                  }}
+                  onChange={(e) => {
+                    ensureDevoteePool();
+                    setGlobalQuery(e.target.value);
+                    setGlobalOpen(true);
+                  }}
+                  placeholder="Search..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pr-7 pl-8 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                />
+                {globalQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setGlobalQuery('')}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {globalOpen && globalQuery.trim() && (
+                  <div className="absolute right-0 z-50 mt-1.5 max-h-80 w-72 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+                    {globalResults.pages.length === 0 && globalResults.devotees.length === 0 ? (
+                      <p className="px-3 py-4 text-center text-xs text-slate-500">
+                        No matching tabs or devotees found.
+                      </p>
+                    ) : (
+                      <>
+                        {globalResults.pages.length > 0 && (
+                          <div className="mb-1.5">
+                            <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Pages
+                            </p>
+                            {globalResults.pages.map((p) => {
+                              const Icon = p.icon;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setGlobalOpen(false);
+                                    setGlobalQuery('');
+                                    onNavigate(p.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                                >
+                                  <Icon className="h-3.5 w-3.5 text-indigo-500" />
+                                  <span>{p.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {globalResults.devotees.length > 0 && (
+                          <div>
+                            <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Devotees
+                            </p>
+                            {globalResults.devotees.map((d) => (
                               <button
-                                key={p.id}
+                                key={d.id}
                                 type="button"
                                 onClick={() => {
                                   setGlobalOpen(false);
                                   setGlobalQuery('');
-                                  onNavigate(p.id);
+                                  onNavigate('devotees');
                                 }}
-                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                                className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-slate-50"
                               >
-                                <Icon className="h-3.5 w-3.5 text-indigo-500" />
-                                <span>{p.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {globalResults.devotees.length > 0 && (
-                        <div>
-                          <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Devotees</p>
-                          {globalResults.devotees.map((d) => (
-                            <button
-                              key={d.id}
-                              type="button"
-                              onClick={() => {
-                                setGlobalOpen(false);
-                                setGlobalQuery('');
-                                onNavigate('devotees');
-                              }}
-                              className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-slate-50"
-                            >
-                              <div className="min-w-0">
-                                <div className="truncate font-semibold text-slate-800">
+                                <span className="truncate font-semibold text-slate-800">
                                   {d.full_name}
                                   {d.initiated_name ? ` (${d.initiated_name})` : ''}
-                                </div>
-                                <div className="truncate text-[11px] text-slate-500">
-                                  {d.devotee_id} · {d.contact_no || d.whatsapp_no || '—'}
-                                </div>
-                              </div>
-                              <span className="shrink-0 text-[10px] font-semibold text-indigo-600">Open</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                                </span>
+                                <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                                  {d.contact_no || d.devotee_id}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {user?.role && (
+                <span className="hidden rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-bold uppercase text-indigo-700 ring-1 ring-indigo-200 sm:inline-flex">
+                  {user.role}
+                </span>
               )}
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setSidebarPinned(true)}
-              title="Search"
-              className="group relative flex w-full items-center justify-center rounded-xl px-3 py-2.5 text-slate-600 transition hover:bg-slate-100"
-            >
-              <Search className="h-5 w-5 text-slate-400 group-hover:text-slate-700" />
-              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                Search
-              </span>
-            </button>
-          )}
+          </div>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-3">
-          {standalone('dashboard') && (() => {
-            const item = standalone('dashboard');
-            const Icon = item.icon;
-            const active = activePage === item.id;
+        {/* Colorful Top Navigation Menu Bar (Mobile + Desktop friendly, no hover needed) */}
+        <nav
+          aria-label="Main Navigation"
+          className="mx-auto flex max-w-[1600px] items-center gap-2 overflow-x-auto px-3 py-2.5 sm:flex-wrap sm:px-6"
+        >
+          {topMenuButtons.map((btn) => {
+            const Icon = btn.icon;
+            const active = btn.matchIds.includes(activePage);
             return (
               <button
-                key={item.id}
+                key={btn.id}
                 type="button"
-                onClick={() => {
-                  setFlyoutGroup(null);
-                  onNavigate(item.id);
-                }}
-                title={sidebarOpen ? undefined : item.label}
-                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                  active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
+                onClick={() => onNavigate(btn.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold ring-1 transition active:scale-95 ${
+                  active ? btn.activeCls : btn.idleCls
+                }`}
               >
-                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
-                {!sidebarOpen && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                    {item.label}
-                  </span>
-                )}
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{btn.label}</span>
               </button>
             );
-          })()}
+          })}
 
-          {standalone('seva-requests') && (() => {
-            const item = standalone('seva-requests');
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
-                title={sidebarOpen ? undefined : item.label}
-                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'} ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-              >
-                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
-                {!sidebarOpen && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                    {item.label}
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-
-          {[
-            {
-              key: 'directory',
-              targetId: 'devotee-care',
-              label: 'Devotee Care',
-              icon: FolderKanban,
-              items: directoryItems,
-              matchIds: ['devotee-care', ...directoryItems.map((i) => i.id)],
-            },
-            {
-              key: 'parcel',
-              targetId: 'parcels',
-              label: 'Parcel Care',
-              icon: Package,
-              items: parcelItems,
-              matchIds: ['parcels'],
-            },
-            {
-              key: 'calling',
-              targetId: 'calling-care',
-              label: t.navCallingManagement || 'Calling Care',
-              icon: PhoneCall,
-              items: callingItems,
-              matchIds: ['calling-care', ...callingItems.map((i) => i.id)],
-            },
-          ]
-            .filter((g) => g.items.length > 0)
-            .map((group) => {
-              const GroupIcon = group.icon;
-              const isActive = group.matchIds.includes(activePage);
-              return (
-                <button
-                  key={group.key}
-                  type="button"
-                  onClick={() => {
-                    setFlyoutGroup(null);
-                    onNavigate(group.targetId);
-                  }}
-                  title={sidebarOpen ? undefined : group.label}
-                  className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                    isActive
-                      ? 'bg-indigo-50 text-indigo-700'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-                >
-                  <GroupIcon
-                    className={`h-5 w-5 shrink-0 ${
-                      isActive ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
-                    }`}
-                  />
-                  <span
-                    className={`flex-1 truncate text-left transition-all ${
-                      sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
-                    }`}
-                  >
-                    {group.label}
-                  </span>
-                  {!sidebarOpen && (
-                    <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                      {group.label}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-          {standalone('reports') && (() => {
-            const item = standalone('reports');
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
-                title={sidebarOpen ? undefined : item.label}
-                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'} ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-              >
-                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
-                {!sidebarOpen && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                    {item.label}
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-
-          {standalone('seva-management') && (() => {
-            const item = standalone('seva-management');
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
-                title={sidebarOpen ? undefined : item.label}
-                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'} ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-              >
-                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
-                {!sidebarOpen && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                    {item.label}
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-
-          {dataItems.length > 0 && (() => {
-            const isActive = ['data-care', ...dataItems.map((i) => i.id)].includes(activePage);
-            return (
-              <button
-                type="button"
-                onClick={() => {
-                  setFlyoutGroup(null);
-                  onNavigate('data-care');
-                }}
-                title={sidebarOpen ? undefined : 'Data Care'}
-                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                } ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-              >
-                <Database
-                  className={`h-5 w-5 shrink-0 ${
-                    isActive ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
-                  }`}
-                />
-                <span
-                  className={`flex-1 truncate text-left transition-all ${
-                    sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
-                  }`}
-                >
-                  Data Care
-                </span>
-                {!sidebarOpen && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                    Data Care
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-
-          {standalone('users') && (() => {
-            const item = standalone('users');
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => { setFlyoutGroup(null); onNavigate(item.id); }}
-                title={sidebarOpen ? undefined : item.label}
-                className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'} ${sidebarOpen ? 'gap-3' : 'justify-center'}`}
-              >
-                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'}`} />
-                <span className={`truncate transition-all ${sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>{item.label}</span>
-                {!sidebarOpen && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                    {item.label}
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-        </nav>
-
-        {/* Logout at bottom */}
-        <div className="border-t border-slate-200 p-2">
           <button
             type="button"
             onClick={onLogout}
-            title={sidebarOpen ? undefined : t.logout}
-            className={`group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700 ${
-              sidebarOpen ? 'gap-3' : 'justify-center'
-            }`}
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-600 hover:text-white active:scale-95"
           >
-            <LogOut className="h-5 w-5 shrink-0 text-slate-400 group-hover:text-rose-600" />
-            <span
-              className={`truncate transition-all ${
-                sidebarOpen ? 'opacity-100' : 'w-0 overflow-hidden opacity-0'
-              }`}
-            >
-              {t.logout}
-            </span>
-            {!sidebarOpen && (
-              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                {t.logout}
-              </span>
-            )}
+            <LogOut className="h-3.5 w-3.5 shrink-0" />
+            <span>Logout</span>
           </button>
-        </div>
-      </aside>
+        </nav>
+      </div>
 
       {/* Main Content */}
-      <main className="relative p-4 sm:p-8 md:ml-16">
-        {/* Header: logged-in user info */}
-        <header className="mb-4 flex flex-wrap items-center justify-end rounded-2xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-5 py-3 shadow-sm">
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-4 py-2 shadow-sm">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Logged in
-            </span>
-            <span className="text-sm font-bold text-slate-800">{user?.name || 'Devotee'}</span>
-            {(user?.username || user?.email) && (
-              <span className="text-xs font-semibold text-slate-500">
-                @{user?.username || user?.email}
-              </span>
-            )}
-            {user?.role && (
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
-                {user.role}
-              </span>
-            )}
-          </div>
-        </header>
+      <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-6">
         {marquee?.enabled && marquee?.text?.trim() && (
           <div className="mb-4 overflow-hidden rounded-xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 px-4 py-1.5">
             <div className="marquee-content inline-block whitespace-nowrap text-xs font-semibold text-rose-800">
@@ -698,39 +413,39 @@ export default function Layout({
             </div>
           </div>
         )}
-        <div className="relative z-10 [&_.bg-white]:bg-white/85">
-          {/* Breadcrumb Navigation */}
-          <nav
-            aria-label="Breadcrumb"
-            className="mb-2 flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-500"
-          >
-            <button
-              type="button"
-              onClick={() => onNavigate('dashboard')}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-600 hover:bg-slate-200/60 hover:text-indigo-700"
-            >
-              <Home className="h-3.5 w-3.5" />
-              <span>Home</span>
-            </button>
-            {activePage !== 'dashboard' && breadcrumbSection && (
-              <>
-                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                <span className="text-slate-500">{breadcrumbSection}</span>
-              </>
-            )}
-            {activePage !== 'dashboard' && currentPageLabel && (
-              <>
-                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                <span className="font-semibold text-indigo-700">
-                  {currentPageLabel}
-                </span>
-              </>
-            )}
-          </nav>
 
-          <h2 className="mb-5 text-lg font-bold text-slate-900">
-            {currentPageLabel}
-          </h2>
+        <div className="relative z-10 [&_.bg-white]:bg-white/90">
+          {/* Breadcrumb */}
+          {activePage !== 'dashboard' && (
+            <nav
+              aria-label="Breadcrumb"
+              className="mb-3 flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-500"
+            >
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-600 hover:bg-slate-200/60 hover:text-indigo-700"
+              >
+                <Home className="h-3.5 w-3.5" />
+                <span>Home</span>
+              </button>
+              {breadcrumbSection && (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="text-slate-500">{breadcrumbSection}</span>
+                </>
+              )}
+              {currentPageLabel && (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="font-semibold text-indigo-700">
+                    {currentPageLabel}
+                  </span>
+                </>
+              )}
+            </nav>
+          )}
+
           {children}
         </div>
       </main>
