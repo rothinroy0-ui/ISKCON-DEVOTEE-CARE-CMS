@@ -31,7 +31,6 @@ import {
   X,
   ChevronRight,
   Home,
-  Clock,
   ListChecks,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -123,7 +122,6 @@ export default function Layout({
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const sidebarOpen = hoverOpen || sidebarPinned;
   const [flyoutGroup, setFlyoutGroup] = useState(null);
-  const [now, setNow] = useState(() => new Date());
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [globalOpen, setGlobalOpen] = useState(false);
@@ -134,11 +132,6 @@ export default function Layout({
   const commRef = useRef(null);
   const dataRef = useRef(null);
   const searchRef = useRef(null);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -708,31 +701,8 @@ export default function Layout({
 
       {/* Main Content */}
       <main className="relative p-4 sm:p-8 md:ml-16">
-        {/* Header: live date & time + logged-in user */}
-        <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-5 py-3 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-              <Clock className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900">
-                {now.toLocaleDateString('en-GB', {
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </p>
-              <p className="text-xs font-semibold text-slate-600">
-                {now.toLocaleTimeString('en-GB', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
-                  hour12: true,
-                })}
-              </p>
-            </div>
-          </div>
+        {/* Header: logged-in user info */}
+        <header className="mb-4 flex flex-wrap items-center justify-end rounded-2xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-5 py-3 shadow-sm">
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-4 py-2 shadow-sm">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
               Logged in
