@@ -27,6 +27,8 @@ const RecentActivity = lazy(() => import('./pages/RecentActivity'));
 const Users = lazy(() => import('./pages/Users'));
 const SevaManagement = lazy(() => import('./pages/SevaManagement'));
 const SevaMy = lazy(() => import('./pages/SevaMy'));
+const CallingDevotee = lazy(() => import('./pages/CallingDevotee'));
+const CallingParcel = lazy(() => import('./pages/CallingParcel'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -205,6 +207,14 @@ export default function App() {
               {activePage === 'seva-requests' &&
                 hasPermission(user, 'seva_view') && (
                   <SevaMy user={user} t={t} />
+                )}
+              {activePage === 'calling-devotee' &&
+                hasPermission(user, 'calling_access') && (
+                  <CallingDevotee user={user} t={t} />
+                )}
+              {activePage === 'calling-parcel' &&
+                hasPermission(user, 'calling_access') && (
+                  <CallingParcel user={user} t={t} />
                 )}
             </Suspense>
           </PageErrorBoundary>

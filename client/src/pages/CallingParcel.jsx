@@ -1,0 +1,438 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Phone,
+  PhoneCall,
+  Search,
+  Download,
+  History,
+  CheckCircle2,
+  X,
+  Loader2,
+} from 'lucide-react';
+import { apiRequest } from '../api';
+import { useToast } from '../components/Toast';
+
+const TABS = ['Pre-Calling', 'Post-Calling'];
+
+export default function CallingParcel({ user, t }) {
+  const toast = useToast();
+  const [parcels, setParcels] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [tab, setTab] = useState('Pre-Calling');
+  const [visibleCount, setVisibleCount] = useState(60);
+
+  const [logModal, setLogModal] = useState(null);
+  const [logForm, setLogForm] = useState({
+    outcome: 'Reached',
+    remarks: '',
+    address_confirmed: false,
+    recipient_available: false,
+    delivery_convenient: false,
+    parcel_received: false,
+    mahaprasad_feedback: '',
+    complaint: '',
+  });
+  const [logging, setLogging] = useState(false);
+
+  const [historyModal, setHistoryModal] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [pRes, sRes] = await Promise.allSettled([
+        apiRequest('/api/calling/parcel/list', { cache: false }),
+        apiRequest('/api/calling/parcel/summary', { cache: false }),
+      ]);
+      setParcels(pRes.status === 'fulfilled' ? pRes.value.parcels || [] : []);
+      setSummary(sRes.status === 'fulfilled' ? sRes.value.summary : null);
+    } catch (err) {
+      setError(err.message || 'Failed to load parcel calling data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return parcels.filter((p) => {
+      if (!q) return true;
+      const haystack = [p.parcel_code, p.full_name, p.contact_no, p.town_city, p.parcel_category, p.workflow_status]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [parcels, search]);
+
+  const submitLog = async (e) => {
+    e.preventDefault();
+    if (!logModal) return;
+    setLogging(true);
+    try {
+      await apiRequest('/api/calling/parcel/call-log', {
+        method: 'POST',
+        body: JSON.stringify({
+          parcel_id: logModal.id,
+          call_type: tab,
+          outcome: logForm.outcome,
+          remarks: logForm.remarks,
+          address_confirmed: tab === 'Pre-Calling' ? logForm.address_confirmed : undefined,
+          recipient_available: tab === 'Pre-Calling' ? logForm.recipient_available : undefined,
+          delivery_convenient: tab === 'Pre-Calling' ? logForm.delivery_convenient : undefined,
+          parcel_received: tab === 'Post-Calling' ? logForm.parcel_received : undefined,
+          mahaprasad_feedback: tab === 'Post-Calling' ? logForm.mahaprasad_feedback : undefined,
+          complaint: tab === 'Post-Calling' ? logForm.complaint : undefined,
+        }),
+      });
+      toast.success(`${tab} logged for ${logModal.full_name}`);
+      setLogModal(null);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to log call');
+    } finally {
+      setLogging(false);
+    }
+  };
+
+  const openHistory = async (p) => {
+    setHistoryModal(p);
+    setHistory([]);
+    setHistoryLoading(true);
+    try {
+      const res = await apiRequest(`/api/calling/parcel/history/${p.id}`, { cache: false });
+      setHistory(res.history || []);
+    } catch (err) {
+      toast.error(err.message || 'Failed to load history');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const exportCsv = () => {
+    const headers = ['Parcel Code', 'Name', 'Phone', 'City', 'Category', 'Status', 'Pre Calls', 'Post Calls'];
+    const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [headers.map(escape).join(',')];
+    for (const p of filtered) {
+      lines.push(
+        [p.parcel_code, p.full_name, p.contact_no, p.town_city, p.parcel_category, p.workflow_status, p.pre_calls, p.post_calls]
+          .map(escape)
+          .join(',')
+      );
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ISKCON_Parcel_Calling_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (loading) {
+    return <div className="py-16 text-center text-sm text-slate-500">Loading parcel calling data...</div>;
+  }
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+          <button onClick={load} className="ml-3 font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-4">
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+          <p className="text-xs font-semibold text-slate-500">Total Parcels</p>
+          <p className="mt-1 text-2xl font-bold text-slate-900">{summary?.total_parcels || parcels.length}</p>
+        </div>
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+          <p className="text-xs font-semibold text-slate-500">Pre-Calling Done</p>
+          <p className="mt-1 text-2xl font-bold text-indigo-700">{summary?.pre_called || 0}</p>
+        </div>
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+          <p className="text-xs font-semibold text-slate-500">Pre-Calling Pending</p>
+          <p className="mt-1 text-2xl font-bold text-amber-700">{summary?.pre_pending || 0}</p>
+        </div>
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+          <p className="text-xs font-semibold text-slate-500">Post-Calling Pending</p>
+          <p className="mt-1 text-2xl font-bold text-rose-700">{summary?.post_pending || 0}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+        <div className="flex items-center gap-2">
+          {TABS.map((tabName) => (
+            <button
+              key={tabName}
+              onClick={() => setTab(tabName)}
+              className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                tab === tabName ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-700'
+              }`}
+            >
+              {tabName}
+            </button>
+          ))}
+        </div>
+        <div className="relative min-w-[240px] flex-1">
+          <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setVisibleCount(60);
+            }}
+            placeholder="Search parcels by code, name, phone, city..."
+            className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+        <button
+          onClick={exportCsv}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
+        >
+          <Download className="h-3.5 w-3.5" /> Export CSV
+        </button>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
+        {filtered.length === 0 ? (
+          <div className="py-12 text-center text-sm text-slate-500">No parcels found.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[980px] text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-3 py-3">Parcel Code</th>
+                  <th className="px-3 py-3">Name</th>
+                  <th className="px-3 py-3">Phone</th>
+                  <th className="px-3 py-3">City</th>
+                  <th className="px-3 py-3">Category</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3">Pre Calls</th>
+                  <th className="px-3 py-3">Post Calls</th>
+                  <th className="px-3 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.slice(0, visibleCount).map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-3 font-mono text-xs text-slate-500">{p.parcel_code}</td>
+                    <td className="px-3 py-3 font-semibold text-slate-900">{p.full_name}</td>
+                    <td className="px-3 py-3">
+                      {p.contact_no ? (
+                        <a href={`tel:${p.contact_no}`} className="inline-flex items-center gap-1 text-indigo-700 hover:underline">
+                          <Phone className="h-3.5 w-3.5" />
+                          {p.contact_no}
+                        </a>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="px-3 py-3">{p.town_city || '—'}</td>
+                    <td className="px-3 py-3">{p.parcel_category || '—'}</td>
+                    <td className="px-3 py-3">{p.workflow_status || '—'}</td>
+                    <td className="px-3 py-3 text-center">{p.pre_calls || 0}</td>
+                    <td className="px-3 py-3 text-center">{p.post_calls || 0}</td>
+                    <td className="px-3 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => {
+                            setLogModal(p);
+                            setLogForm({
+                              outcome: 'Reached',
+                              remarks: '',
+                              address_confirmed: false,
+                              recipient_available: false,
+                              delivery_convenient: false,
+                              parcel_received: false,
+                              mahaprasad_feedback: '',
+                              complaint: '',
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700"
+                        >
+                          <PhoneCall className="h-3 w-3" /> Log {tab}
+                        </button>
+                        <button
+                          onClick={() => openHistory(p)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                        >
+                          <History className="h-3 w-3" /> History
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {visibleCount < filtered.length && (
+        <div className="text-center">
+          <button
+            onClick={() => setVisibleCount((c) => c + 60)}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700"
+          >
+            Show More ({filtered.length - visibleCount} remaining)
+          </button>
+        </div>
+      )}
+
+      {/* Log Modal */}
+      {logModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">
+                {tab} — {logModal.full_name}
+              </h3>
+              <button onClick={() => setLogModal(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={submitLog} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Outcome</label>
+                <input
+                  value={logForm.outcome}
+                  onChange={(e) => setLogForm({ ...logForm, outcome: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Reached, Not Reachable, etc."
+                />
+              </div>
+              {tab === 'Pre-Calling' ? (
+                <>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={logForm.address_confirmed}
+                      onChange={(e) => setLogForm({ ...logForm, address_confirmed: e.target.checked })}
+                    />
+                    Address confirmed
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={logForm.recipient_available}
+                      onChange={(e) => setLogForm({ ...logForm, recipient_available: e.target.checked })}
+                    />
+                    Recipient available
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={logForm.delivery_convenient}
+                      onChange={(e) => setLogForm({ ...logForm, delivery_convenient: e.target.checked })}
+                    />
+                    Delivery convenient
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={logForm.parcel_received}
+                      onChange={(e) => setLogForm({ ...logForm, parcel_received: e.target.checked })}
+                    />
+                    Parcel received
+                  </label>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Mahaprasad Feedback</label>
+                    <textarea
+                      value={logForm.mahaprasad_feedback}
+                      onChange={(e) => setLogForm({ ...logForm, mahaprasad_feedback: e.target.value })}
+                      rows={2}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Complaint / Issue</label>
+                    <textarea
+                      value={logForm.complaint}
+                      onChange={(e) => setLogForm({ ...logForm, complaint: e.target.value })}
+                      rows={2}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </>
+              )}
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Remarks</label>
+                <textarea
+                  value={logForm.remarks}
+                  onChange={(e) => setLogForm({ ...logForm, remarks: e.target.value })}
+                  rows={3}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setLogModal(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={logging}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {logging ? 'Saving...' : 'Save Call'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* History Modal */}
+      {historyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">Call History — {historyModal.full_name}</h3>
+              <button onClick={() => setHistoryModal(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {historyLoading ? (
+              <p className="py-8 text-center text-sm text-slate-500">Loading...</p>
+            ) : history.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-500">No call history yet.</p>
+            ) : (
+              <div className="max-h-96 space-y-3 overflow-y-auto">
+                {history.map((h) => (
+                  <div key={h.id} className="rounded-xl border border-slate-200 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-slate-900">{h.call_type}</span>
+                      <span className="text-xs text-slate-500">{new Date(h.called_at).toLocaleString()}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">Outcome: {h.outcome}</p>
+                    {h.remarks && <p className="mt-1 text-xs text-slate-600">Remarks: {h.remarks}</p>}
+                    {h.address_confirmed !== null && <p className="mt-1 text-xs text-slate-600">Address confirmed: {String(h.address_confirmed)}</p>}
+                    {h.parcel_received !== null && <p className="mt-1 text-xs text-slate-600">Parcel received: {String(h.parcel_received)}</p>}
+                    {h.mahaprasad_feedback && <p className="mt-1 text-xs text-slate-600">Feedback: {h.mahaprasad_feedback}</p>}
+                    {h.complaint && <p className="mt-1 text-xs text-amber-700">Complaint: {h.complaint}</p>}
+                    <p className="mt-1 text-xs text-slate-500">Caller: {h.caller_name || `#${h.caller_id}`}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

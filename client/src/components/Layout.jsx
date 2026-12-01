@@ -213,6 +213,11 @@ export default function Layout({
     { id: 'marquee', label: t.navMarquee, icon: Megaphone, perm: 'marquee' },
   ].filter((item) => hasPermission(user, item.perm));
 
+  const callingItems = [
+    { id: 'calling-devotee', label: t.navDevoteeCalling || 'Devotee Calling', icon: Phone, perm: 'calling_access' },
+    { id: 'calling-parcel', label: t.navParcelCalling || 'Parcel Calling', icon: PhoneCall, perm: 'calling_access' },
+  ].filter((item) => hasPermission(user, item.perm));
+
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard, icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'users', label: t.navUsers, icon: ShieldCheck, perm: 'users' },
@@ -227,6 +232,7 @@ export default function Layout({
     ...directoryItems,
     ...parcelItems,
     ...dataItems,
+    ...callingItems,
   ];
 
   const breadcrumbSection = useMemo(() => {
@@ -362,6 +368,7 @@ export default function Layout({
             { key: 'directory', label: 'Devotee Care', icon: FolderKanban, items: directoryItems, open: dirOpen, setOpen: setDirOpen, ref: dirRef },
             { key: 'parcel', label: t.navParcels || 'Parcels', icon: Package, items: parcelItems, open: parcelOpen, setOpen: setParcelOpen, ref: parcelRef },
             { key: 'data', label: 'Data Management', icon: Database, items: dataItems, open: dataOpen, setOpen: setDataOpen, ref: dataRef },
+            { key: 'calling', label: t.navCallingManagement || 'Calling Management', icon: PhoneCall, items: callingItems, open: commOpen, setOpen: setCommOpen, ref: commRef },
           ]
             .filter((g) => g.items.length > 0)
             .map((group) => {
@@ -727,6 +734,7 @@ export default function Layout({
               { title: 'Devotee Care', items: directoryItems },
               { title: t.navParcels, items: parcelItems },
               { title: 'Data Management', items: dataItems },
+            { title: t.navCallingManagement || 'Calling Management', items: callingItems },
             ]
               .filter((g) => g.items.length > 0)
               .map((group) => (

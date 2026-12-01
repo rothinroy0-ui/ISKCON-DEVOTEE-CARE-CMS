@@ -27,6 +27,8 @@ export const PERMISSION_OPTIONS = [
   { key: 'users', group: 'Administration', label: 'User Management', desc: 'Create, edit & manage portal users' },
   { key: 'seva_manage', group: 'Administration', label: 'Seva Management (Admin)', desc: 'Assign, reassign, cancel & report on sevas' },
   { key: 'seva_view', group: 'Main', label: 'My Assigned Seva', desc: 'View and update sevas assigned to this user' },
+  { key: 'calling_management', group: 'Administration', label: 'Calling Management (Admin)', desc: 'Assign callers and manage calling records' },
+  { key: 'calling_access', group: 'Main', label: 'Calling Management', desc: 'View and log devotee and parcel calling' },
 ];
 
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
@@ -71,6 +73,7 @@ export function hasPermission(user, perm) {
   // Every authenticated user must be able to see their own Seva Request tab,
   // even when their stored permissions array was saved before this module existed.
   if (perm === 'seva_view') return true;
+  if (perm === 'calling_access') return true;
   if (Array.isArray(user.permissions)) {
     return user.permissions.includes(perm);
   }

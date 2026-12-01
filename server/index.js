@@ -11,6 +11,7 @@ const { ensureDevoteeVerificationSchema } = require('./devoteeVerificationMigrat
 const { ensureMentorsSchema } = require('./mentorsMigration');
 const { ensureMaritalStatusSchema } = require('./maritalStatusMigration');
 const { ensureSpousePhotoSchema } = require('./spousePhotoMigration');
+const { ensureCallingSchema } = require('./callingMigration');
 const { ensureSevaSchema } = require('./sevaMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
@@ -19,6 +20,7 @@ const createUserRoutes = require('./routes/users');
 const createDevoteeRoutes = require('./routes/devotees');
 const createParcelRoutes = require('./routes/parcels');
 const createAnalyticsRoutes = require('./routes/analytics');
+const createCallingRoutes = require('./routes/calling');
 const createSevaRoutes = require('./routes/seva');
 
 const PORT = Number(process.env.PORT) || 4000;
@@ -53,6 +55,9 @@ async function createApp() {
       ensureSevaSchema(db).catch((err) =>
         console.error('Seva migration warning:', err?.message)
       ),
+      ensureCallingSchema(db).catch((err) =>
+        console.error('Calling migration warning:', err?.message)
+      ),
     ]);
   }
   const authMiddleware = createAuthMiddleware(db);
@@ -85,6 +90,7 @@ async function createApp() {
   app.use('/api/parcels', createParcelRoutes(db, authMiddleware));
   app.use('/api/analytics', createAnalyticsRoutes(db, authMiddleware));
   app.use('/api/seva', createSevaRoutes(db, authMiddleware));
+app.use('/api/calling', createCallingRoutes(db, authMiddleware));
 
   app.get('/api/settings/marquee', authMiddleware.requireAuth, async (_req, res, next) => {
     try {

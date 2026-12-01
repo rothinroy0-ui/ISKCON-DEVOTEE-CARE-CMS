@@ -51,6 +51,8 @@ const ALL_PERMISSIONS = [
   'users',
   'seva_manage',
   'seva_view',
+  'calling_management',
+  'calling_access',
 ];
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
@@ -76,12 +78,13 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'recent_activity',
     'marquee',
     'seva_view',
+    'calling_access',
   ],
   staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view',
+    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'calling_access',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels', 'seva_view',
+    'dashboard', 'devotees', 'parcels', 'seva_view', 'calling_access',
   ],
   viewer: [
     'dashboard',
@@ -94,6 +97,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'devotee_greetings',
     'devotee_calling',
     'seva_view',
+    'calling_access',
   ],
 };
 
