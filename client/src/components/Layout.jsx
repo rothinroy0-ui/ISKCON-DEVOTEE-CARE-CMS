@@ -7,6 +7,7 @@ import {
   Package,
   ArchiveX,
   ClipboardCheck,
+  ClipboardList,
   Recycle,
   Wand2,
   BarChart3,
@@ -538,6 +539,8 @@ export default function Layout({
           />
 
           {standalone('users') && renderNavItem(standalone('users'))}
+          {standalone('seva-management') && renderNavItem(standalone('seva-management'))}
+          {standalone('seva-requests') && renderNavItem(standalone('seva-requests'))}
         </nav>
 
         {/* Mobile & Tablet Navigation Drawer */}
