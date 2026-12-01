@@ -28,6 +28,18 @@ function badDate(raw) {
   return !/^\d{4}-\d{2}-\d{2}$/.test(String(raw).trim());
 }
 
+function normalizePhotoUrl(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const driveMatch =
+    s.match(/drive\.google\.com\/open\?id=([^&\s]+)/i) ||
+    s.match(/drive\.google\.com\/file\/d\/([^/\s]+)/i);
+  if (driveMatch) {
+    return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w200`;
+  }
+  return s;
+}
+
 function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
   const router = express.Router();
   router.use(requireAuth);
@@ -90,7 +102,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 d.whatsapp_no,
                 d.town_city,
                 d.full_address,
-                COALESCE(NULLIF(TRIM(d.photo_url), ''), NULLIF(TRIM(d.upload_your_passport_size_photo), '')) AS photo_url,
+                d.upload_your_passport_size_photo,
                 COALESCE(d.is_verified, FALSE) AS is_verified,
                 d.verified_at,
                 (SELECT l.outcome FROM devotee_call_logs l
@@ -107,7 +119,12 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
           ORDER BY a.is_completed ASC, a.created_at DESC, a.id DESC`,
         params
       );
-      res.json({ devotees: result.rows });
+      res.json({
+        devotees: result.rows.map((r) => ({
+          ...r,
+          photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
+        })),
+      });
     } catch (err) {
       next(err);
     }
@@ -544,7 +561,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 p.workflow_status,
                 p.gift_status,
                 p.delivery_method,
-                COALESCE(NULLIF(TRIM(d.photo_url), ''), NULLIF(TRIM(d.upload_your_passport_size_photo), '')) AS photo_url,
+                d.upload_your_passport_size_photo,
                 COALESCE(d.is_verified, FALSE) AS is_verified,
                 d.verified_at,
                 (SELECT l.outcome FROM parcel_call_logs l
@@ -564,7 +581,12 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
           ORDER BY e.is_completed ASC, e.updated_at DESC, e.id DESC`,
         params
       );
-      res.json({ parcels: result.rows });
+      res.json({
+        parcels: result.rows.map((r) => ({
+          ...r,
+          photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
+        })),
+      });
     } catch (err) {
       next(err);
     }

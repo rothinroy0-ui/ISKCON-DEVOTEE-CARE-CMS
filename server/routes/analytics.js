@@ -2,6 +2,18 @@ const express = require('express');
 const { getDevoteeRows } = require('../devoteeCache');
 const { computeBirthdayInfo, getLocalToday } = require('../utils/birthday');
 
+function normalizePhotoUrl(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const driveMatch =
+    s.match(/drive\.google\.com\/open\?id=([^&\s]+)/i) ||
+    s.match(/drive\.google\.com\/file\/d\/([^/\s]+)/i);
+  if (driveMatch) {
+    return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w200`;
+  }
+  return s;
+}
+
 const MONTH_NAMES = [
   'January',
   'February',
@@ -48,6 +60,7 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
           phone: row.contact_no ? String(row.contact_no) : '',
           city: row.town_city || '',
           spiritual_name: row.initiated_name || '',
+          photo_url: normalizePhotoUrl(row.upload_your_passport_size_photo),
           ...bday,
           wished_this_year: wished,
           wished_at: wished ? wish_wished_at : null,
@@ -76,7 +89,7 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
             spiritual_name: r.initiated_name || '',
             phone: r.contact_no ? String(r.contact_no) : '',
             city: r.town_city || '',
-            photo_url: r.photo_url || r.upload_your_passport_size_photo || null,
+            photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
             is_verified: Boolean(r.is_verified),
             anniversary_date: r.anniversary_date,
             turning_age: ann.turning_age,
@@ -102,7 +115,7 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
             spiritual_name: r.initiated_name || '',
             phone: r.contact_no ? String(r.contact_no) : '',
             city: r.town_city || '',
-            photo_url: r.photo_url || r.upload_your_passport_size_photo || null,
+            photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
             is_verified: Boolean(r.is_verified),
             anniversary_date: r.anniversary_date,
             days_until_anniversary: ann.days_until_birthday,

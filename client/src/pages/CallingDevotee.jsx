@@ -90,6 +90,7 @@ export default function CallingDevotee({ user, t }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [celebrationFilter, setCelebrationFilter] = useState('all');
+  const [cityFilter, setCityFilter] = useState('all');
   const [completionFilter, setCompletionFilter] = useState('all');
   const [callerFilter, setCallerFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
@@ -154,12 +155,22 @@ export default function CallingDevotee({ user, t }) {
     return Array.from(s).sort();
   }, [devotees]);
 
+  const cities = useMemo(() => {
+    const c = new Set();
+    devotees.forEach((d) => {
+      const city = String(d.town_city || '').trim();
+      if (city) c.add(city);
+    });
+    return Array.from(c).sort((a, b) => a.localeCompare(b));
+  }, [devotees]);
+
   const filtered = useMemo(() => {
     const q = (appliedSearch || search).trim().toLowerCase();
     return devotees.filter((d) => {
       const outcome = d.last_outcome || 'Not Called';
       if (statusFilter !== 'all' && outcome !== statusFilter) return false;
       if (sourceFilter !== 'all' && d.source_module !== sourceFilter) return false;
+      if (cityFilter !== 'all' && String(d.town_city || '').trim() !== cityFilter) return false;
       if (celebrationFilter === 'birthday' && d.source_module !== 'Birthday Management' && !d.dob) {
         return false;
       }
@@ -196,7 +207,7 @@ export default function CallingDevotee({ user, t }) {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [devotees, search, appliedSearch, statusFilter, sourceFilter, celebrationFilter, completionFilter, callerFilter]);
+  }, [devotees, search, appliedSearch, statusFilter, sourceFilter, celebrationFilter, cityFilter, completionFilter, callerFilter]);
 
   const openLog = (d) => {
     setLogModal(d);
@@ -516,6 +527,19 @@ export default function CallingDevotee({ user, t }) {
           </button>
         </form>
         <select
+          value={cityFilter}
+          onChange={(e) => {
+            setCityFilter(e.target.value);
+            setVisibleCount(60);
+          }}
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="all">All Cities</option>
+          {cities.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <select
           value={completionFilter}
           onChange={(e) => setCompletionFilter(e.target.value)}
           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
@@ -577,10 +601,9 @@ export default function CallingDevotee({ user, t }) {
                       className="h-3.5 w-3.5 rounded border-slate-300"
                     />
                   </th>
-                  <th className="px-3 py-3">Devotee ID</th>
                   <th className="px-3 py-3">Name</th>
-                  <th className="px-3 py-3">Birthday</th>
-                  <th className="px-3 py-3">Anniversary</th>
+                  {celebrationFilter !== 'anniversary' && <th className="px-3 py-3">Birthday</th>}
+                  {celebrationFilter !== 'birthday' && <th className="px-3 py-3">Anniversary</th>}
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
                   <th className="px-3 py-3">Outcome / Status</th>
@@ -599,7 +622,6 @@ export default function CallingDevotee({ user, t }) {
                         className="h-3.5 w-3.5 rounded border-slate-300"
                       />
                     </td>
-                    <td className="px-3 py-3 font-mono text-xs text-slate-500">{d.devotee_id}</td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-2.5">
                         {d.photo_url ? (
@@ -645,12 +667,16 @@ export default function CallingDevotee({ user, t }) {
                         </div>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700">
-                      {d.dob || '—'}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700">
-                      {d.anniversary_date || '—'}
-                    </td>
+                    {celebrationFilter !== 'anniversary' && (
+                      <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700">
+                        {d.dob || '—'}
+                      </td>
+                    )}
+                    {celebrationFilter !== 'birthday' && (
+                      <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700">
+                        {d.anniversary_date || '—'}
+                      </td>
+                    )}
                     <td className="px-3 py-3">
                       {d.contact_no || d.whatsapp_no ? (
                         <a
