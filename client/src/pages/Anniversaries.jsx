@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Heart,
   Sparkles,
-  Phone,
   BarChart3,
   FileSpreadsheet,
   FileText,
@@ -19,11 +18,11 @@ import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
+import { extractArea } from '../utils/area';
 import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
-import VerifiedBadge from '../components/VerifiedBadge';
 
 const MONTHS = [
   { month: 1, name: 'January', shortName: 'Jan' },
@@ -48,6 +47,7 @@ export default function Anniversaries({ user, t }) {
   const [allDevotees, setAllDevotees] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedPin, setSelectedPin] = useState('all');
+  const [areaSearch, setAreaSearch] = useState('');
   const [selectedCities, setSelectedCities] = useState([]);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
@@ -269,6 +269,18 @@ export default function Anniversaries({ user, t }) {
       );
     }
 
+    if (areaSearch.trim()) {
+      const q = areaSearch.trim().toLowerCase();
+      list = list.filter((d) =>
+        extractArea(
+          d.full_address || d.address,
+          d.town_city || d.city
+        )
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -291,7 +303,15 @@ export default function Anniversaries({ user, t }) {
     }
 
     return list;
-  }, [allDevotees, selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
+  }, [
+    allDevotees,
+    selectedMonth,
+    selectedPin,
+    areaSearch,
+    selectedCities,
+    search,
+    verifiedFilter,
+  ]);
 
   const selectedDevotees = useMemo(
     () => allDevotees.filter((d) => selectedIds.has(d.id)),
@@ -308,11 +328,25 @@ export default function Anniversaries({ user, t }) {
 
   useEffect(() => {
     setVisibleCount(60);
-  }, [selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
+  }, [
+    selectedMonth,
+    selectedPin,
+    areaSearch,
+    selectedCities,
+    search,
+    verifiedFilter,
+  ]);
 
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [selectedMonth, selectedPin, selectedCities, search, verifiedFilter]);
+  }, [
+    selectedMonth,
+    selectedPin,
+    areaSearch,
+    selectedCities,
+    search,
+    verifiedFilter,
+  ]);
 
   const todayAndTomorrowCount = useMemo(
     () =>
@@ -663,6 +697,22 @@ export default function Anniversaries({ user, t }) {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              🔎 Area Search:
+            </label>
+            <div className="relative">
+              <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search area / locality..."
+                value={areaSearch}
+                onChange={(e) => setAreaSearch(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
               Verification:
             </label>
             <select
@@ -824,144 +874,175 @@ export default function Anniversaries({ user, t }) {
             No anniversary records found
           </div>
         ) : (
-          <div className="max-h-[650px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/80">
-            {filteredDevotees.slice(0, visibleCount).map((d, idx) => (
-              <div
-                key={d.id}
-                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition ${
-                  selectedIds.has(d.id) ? 'bg-rose-50/70' : ''
-                }`}
-              >
-                <div className="flex items-center gap-3">
+          <div className="max-h-[650px] overflow-auto rounded-xl border border-slate-200/80">
+            <table className="w-full min-w-[1080px] text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
                   {canBulkParcel && (
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(d.id)}
-                      onChange={() => toggleSelect(d.id)}
-                      aria-label={`Select ${d.full_name}`}
-                      className="h-4 w-4 shrink-0 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
-                    />
+                    <th className="w-10 px-3 py-3">
+                      <span className="sr-only">Select</span>
+                    </th>
                   )}
-                  <span className="w-7 shrink-0 text-center font-mono text-xs font-semibold text-slate-400">
-                    {idx + 1}
-                  </span>
-                  {d.photo_url ? (
-                    <img
-                      src={d.photo_url}
-                      alt={d.full_name}
-                      loading="lazy"
-                      onClick={() =>
-                        openImage(d.photo_url, d.full_name, d.devotee_id)
+                  <th className="w-16 px-3 py-3">SL NO.</th>
+                  <th className="px-3 py-3">DEVOTEE NAME</th>
+                  <th className="whitespace-nowrap px-3 py-3">
+                    DATE OF ANNIVERSARY
+                  </th>
+                  <th className="px-3 py-3">ADDRESS</th>
+                  <th className="px-3 py-3">CITY</th>
+                  <th className="px-3 py-3">AREA</th>
+                  <th className="whitespace-nowrap px-3 py-3">PIN CODE</th>
+                  {canEdit && <th className="px-3 py-3 text-right">ACTION</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredDevotees.slice(0, visibleCount).map((d, idx) => {
+                  const pin = extractPinCode(d.full_address || d.address);
+                  const area = extractArea(
+                    d.full_address || d.address,
+                    d.town_city || d.city
+                  );
+                  const initName = (
+                    d.initiated_name || d.spiritual_name || ''
+                  ).trim();
+                  const legalName = (d.full_name || '').trim();
+                  const displayName = initName
+                    ? `${initName} (${legalName})`
+                    : legalName;
+                  const initials = (legalName || initName || '?')
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((word) => word[0])
+                    .join('')
+                    .toUpperCase();
+                  const spouse = (d.spouses_name || '').trim();
+                  const hasSpouse =
+                    spouse &&
+                    !['null', 'none', 'na', 'n/a'].includes(
+                      spouse.toLowerCase()
+                    );
+                  return (
+                    <tr
+                      key={d.id}
+                      className={
+                        selectedIds.has(d.id)
+                          ? 'bg-rose-50/70'
+                          : 'hover:bg-slate-50/80'
                       }
-                      title="Click to enlarge photo"
-                      className="h-10 w-9 shrink-0 cursor-zoom-in rounded-lg object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
-                    />
-                  ) : (
-                    <span className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-xs font-bold text-rose-700">
-                      {d.anniversary_day ?? '—'}
-                    </span>
-                  )}
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-900">
-                        {d.full_name}
-                      </span>
-                      <VerifiedBadge
-                        verified={d.is_verified}
-                        verifiedBy={d.verified_by_name}
-                        verifiedAt={d.verified_at}
-                      />
-                      {(d.initiated_name || d.spiritual_name) && (
-                        <span className="text-xs font-medium text-indigo-600">
-                          ({d.initiated_name || d.spiritual_name})
-                        </span>
-                      )}
-                      {d.spouses_name && (
-                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
-                          Spouse: {d.spouses_name}
-                        </span>
-                      )}
-                      {d.days_until_anniversary === 0 && (
-                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                          Today
-                        </span>
-                      )}
-                      {d.days_until_anniversary === 1 && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">
-                          Tomorrow
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                      <span className="font-mono text-[11px] text-slate-600">
-                        {d.devotee_id}
-                      </span>
-                      <span>•</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Phone className="h-3 w-3" /> {d.contact_no || d.phone}
-                      </span>
-                      <span>• {d.anniversary_date}</span>
-                      {(d.town_city || d.city) && (
-                        <span>• {d.town_city || d.city}</span>
-                      )}
-                      {d.anniversary_next_years !== null &&
-                        d.anniversary_next_years > 0 && (
-                          <span className="font-medium text-rose-700">
-                            • {d.anniversary_next_years} yrs
-                          </span>
-                        )}
-                    </div>
-                  </div>
-                </div>
-
-                {canEdit && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingDevotee(d);
-                        setEditOpen(true);
-                      }}
-                      title="Edit devotee profile"
-                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleParcelToggle(d)}
-                      title="Add or toggle Parcel status"
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                        d.gift_status && d.gift_status !== 'none'
-                          ? 'bg-amber-600 text-white hover:bg-amber-700'
-                          : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                      }`}
-                    >
-                      <Package className="h-3.5 w-3.5" />
-                      {d.gift_status === 'packed'
-                        ? 'Ready To Dispatched'
-                        : d.gift_status === 'in_transit'
-                        ? 'In Transit'
-                        : d.gift_status === 'delivered'
-                        ? 'Delivered'
-                        : 'Parcel'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveFromAnniversaries(d)}
-                      title="Move to Removal Record (keeps devotee in main database)"
-                      className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
-                    >
-                      <ArchiveX className="h-3.5 w-3.5" />
-                      Remove
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
+                      {canBulkParcel && (
+                        <td className="px-3 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(d.id)}
+                            onChange={() => toggleSelect(d.id)}
+                            aria-label={`Select ${d.full_name}`}
+                            className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                          />
+                        </td>
+                      )}
+                      <td className="px-3 py-3 font-mono text-xs text-slate-500">
+                        {idx + 1}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-2.5">
+                          {d.photo_url ? (
+                            <img
+                              src={d.photo_url}
+                              alt={legalName}
+                              loading="lazy"
+                              onClick={() =>
+                                openImage(d.photo_url, legalName, d.devotee_id)
+                              }
+                              title="Click to enlarge photo"
+                              className="h-9 w-9 shrink-0 cursor-zoom-in rounded-full object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-rose-400"
+                            />
+                          ) : (
+                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-100 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
+                              {initials}
+                            </span>
+                          )}
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              {displayName || '—'}
+                            </div>
+                            {hasSpouse && (
+                              <div className="text-[11px] font-medium text-rose-700">
+                                Spouse: {spouse}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-slate-700">
+                        {d.anniversary_date || '—'}
+                      </td>
+                      <td className="px-3 py-3 text-slate-600">
+                        {d.full_address || d.address || '—'}
+                      </td>
+                      <td className="px-3 py-3 text-slate-700">
+                        {d.town_city || d.city || '—'}
+                      </td>
+                      <td className="px-3 py-3 text-slate-700">
+                        {area || '—'}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
+                        {pin || '—'}
+                      </td>
+                      {canEdit && (
+                        <td className="px-3 py-3">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingDevotee(d);
+                                setEditOpen(true);
+                              }}
+                              title="Edit devotee profile"
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleParcelToggle(d)}
+                              title="Add or toggle Parcel status"
+                              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                                d.gift_status && d.gift_status !== 'none'
+                                  ? 'bg-amber-600 text-white hover:bg-amber-700'
+                                  : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                              }`}
+                            >
+                              <Package className="h-3 w-3" />
+                              {d.gift_status === 'packed'
+                                ? 'Ready To Dispatched'
+                                : d.gift_status === 'in_transit'
+                                ? 'In Transit'
+                                : d.gift_status === 'delivered'
+                                ? 'Delivered'
+                                : 'Parcel'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFromAnniversaries(d)}
+                              title="Move to Removal Record (keeps devotee in main database)"
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
+                            >
+                              <ArchiveX className="h-3 w-3" />
+                              Remove
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
             {filteredDevotees.length > visibleCount && (
-              <div className="flex items-center justify-center gap-3 bg-slate-50/80 px-4 py-3">
+              <div className="sticky bottom-0 flex items-center justify-center gap-3 border-t border-slate-200 bg-slate-50/95 px-4 py-3">
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + 60)}

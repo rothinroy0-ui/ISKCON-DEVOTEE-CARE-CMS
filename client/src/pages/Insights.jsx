@@ -19,6 +19,7 @@ import {
 import { apiRequest } from '../api';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
+import { extractPinCode } from '../utils/pinCode';
 import VerifiedBadge from '../components/VerifiedBadge';
 
 function isFilled(v) {
@@ -183,7 +184,10 @@ export default function Insights() {
     const fieldKey =
       col.key === 'upload_your_passport_size_photo' ? 'photo_url' : col.key;
     const list = allDevotees.filter((d) => {
-      const filled = isFilled(d[fieldKey]);
+      const filled =
+        col.key === '__pin_code__'
+          ? Boolean(extractPinCode(d.full_address || d.address))
+          : isFilled(d[fieldKey]);
       return mode === 'missing' ? !filled : filled;
     });
     setModalSearch('');
@@ -214,9 +218,31 @@ export default function Insights() {
         (d.full_name && d.full_name.toLowerCase().includes(q)) ||
         (d.initiated_name && d.initiated_name.toLowerCase().includes(q)) ||
         (d.contact_no && d.contact_no.toLowerCase().includes(q)) ||
-        (d.town_city && d.town_city.toLowerCase().includes(q))
+        (d.town_city && d.town_city.toLowerCase().includes(q)) ||
+        (extractPinCode(d.full_address || d.address) || '').includes(q)
     );
   }, [drilldown, modalSearch]);
+
+  // PIN codes live inside the address text, so add them to the completeness
+  // grid as a client-side column with the same Filled / Missing drilldowns.
+  const completenessWithPin = useMemo(() => {
+    const base = data?.completeness || [];
+    if (allDevotees.length === 0) return base;
+    const filled = allDevotees.filter((d) =>
+      Boolean(extractPinCode(d.full_address || d.address))
+    ).length;
+    const missing = allDevotees.length - filled;
+    return [
+      ...base,
+      {
+        key: '__pin_code__',
+        label: 'PIN Code',
+        filled,
+        missing,
+        pct: Math.round((filled / allDevotees.length) * 100),
+      },
+    ];
+  }, [data, allDevotees]);
 
   const handleExportDrilldownPdf = async () => {
     if (!drilldown || filteredModalList.length === 0) return;
@@ -341,7 +367,7 @@ export default function Insights() {
           </div>
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              All Columns Insights ({data.completeness?.length || 0} Columns)
+              All Columns Insights ({completenessWithPin.length} Columns)
             </h3>
             <p className="text-xs text-slate-500">
               Click <strong>Missing</strong> or <strong>Filled</strong> on any
@@ -351,7 +377,7 @@ export default function Insights() {
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {(data.completeness || []).map((col) => (
+          {completenessWithPin.map((col) => (
             <div
               key={col.key}
               className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5"
