@@ -293,7 +293,6 @@ export default function Birthdays({ user, t }) {
   }, [
     selectedMonth,
     selectedPin,
-    areaSearch,
     selectedCities,
     search,
     verifiedFilter,
