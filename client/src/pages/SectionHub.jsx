@@ -87,14 +87,31 @@ export default function SectionHub({
           {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
         </div>
       )}
-      {/* Colorful Top Sub-Section Cards */}
-      <div
-        className={
-          allowedItems.some((i) => i.quote)
-            ? 'grid grid-cols-1 gap-4 sm:grid-cols-3'
-            : 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7'
-        }
-      >
+      {/* Colorful Top Sub-Section Cards (or large open header when user has a single Seva) */}
+      {allowedItems.length === 1 && allowedItems[0].quote ? (
+        <div className="py-1">
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+              {allowedItems[0].label}
+            </h2>
+            {allowedItems[0].subtitle && (
+              <span className="text-xs font-bold uppercase tracking-widest text-indigo-700">
+                · {allowedItems[0].subtitle}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-base font-semibold italic text-slate-600 sm:text-lg">
+            “{allowedItems[0].quote}”
+          </p>
+        </div>
+      ) : (
+        <div
+          className={
+            allowedItems.some((i) => i.quote)
+              ? 'grid grid-cols-1 gap-4 sm:grid-cols-3'
+              : 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7'
+          }
+        >
         {allowedItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -154,7 +171,8 @@ export default function SectionHub({
             </button>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Active Sub-Page Content */}
       <Suspense fallback={<PageSkeleton />}>{renderTab(activeTab)}</Suspense>
