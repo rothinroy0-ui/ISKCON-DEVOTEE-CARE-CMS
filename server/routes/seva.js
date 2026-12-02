@@ -816,6 +816,26 @@ function createSevaRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
+  router.delete('/admin/assignments/:id', adminOnly, async (req, res, next) => {
+    try {
+      if (req.user?.role !== 'admin') {
+        return res.status(403).json({ error: 'Only an admin can delete a seva assignment' });
+      }
+      const id = toId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid assignment id' });
+      const existing = await fetchAssignment(db, id);
+      if (!existing) return res.status(404).json({ error: 'Seva assignment not found' });
+
+      await db.query('DELETE FROM seva_activity_logs WHERE assignment_id = $1', [id]);
+      await db.query('DELETE FROM seva_notifications WHERE assignment_id = $1', [id]);
+      await db.query('DELETE FROM seva_assignments WHERE id = $1', [id]);
+      await logAudit(db, req.user, 'DELETE_SEVA_ASSIGNMENT', 'seva_assignments', id, `Deleted "${existing.seva_title}"`);
+      res.json({ ok: true, id });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 
