@@ -849,7 +849,16 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
-  router.put('/:id', requirePermission('devotees_edit'), async (req, res, next) => {
+  router.put(
+    '/:id',
+    requirePermission(
+      'devotees_edit',
+      'devotee_calling',
+      'parcel_calling',
+      'calling_management',
+      'parcels_manage'
+    ),
+    async (req, res, next) => {
     try {
       const targetId = Number(req.params.id);
       const existingRes = await db.query(
