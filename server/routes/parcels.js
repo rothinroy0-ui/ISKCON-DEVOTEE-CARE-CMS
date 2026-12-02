@@ -172,6 +172,10 @@ async function recordParcelHistory(
 
 async function syncLegacyBirthdayParcels(db) {
   try {
+    await db.query(`
+      ALTER TABLE parcels ADD COLUMN IF NOT EXISTS is_parcel_seva BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE parcels ADD COLUMN IF NOT EXISTS parcel_seva_at TIMESTAMPTZ;
+    `);
     // 1. Sync any devotees marked packed/in_transit/delivered in devotee_birthday_wishes that are missing from parcels
     await db.query(`
       INSERT INTO parcels (
@@ -1100,6 +1104,46 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           skipped,
           failed,
         });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/bulk-parcel-seva',
+    requirePermission('parcels', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        await db.query(`
+          ALTER TABLE parcels ADD COLUMN IF NOT EXISTS is_parcel_seva BOOLEAN NOT NULL DEFAULT FALSE;
+          ALTER TABLE parcels ADD COLUMN IF NOT EXISTS parcel_seva_at TIMESTAMPTZ;
+        `);
+        const ids = Array.isArray(req.body?.ids)
+          ? [...new Set(req.body.ids.map(Number).filter((id) => Number.isInteger(id)))]
+          : [];
+        if (ids.length === 0) {
+          return res.status(400).json({ error: 'Select at least one parcel.' });
+        }
+        const transfer = req.body?.is_parcel_seva !== false;
+        const upd = await db.query(
+          `UPDATE parcels
+              SET is_parcel_seva = $2,
+                  parcel_seva_at = CASE WHEN $2 THEN COALESCE(parcel_seva_at, NOW()) ELSE NULL END,
+                  updated_at = NOW()
+            WHERE id = ANY($1::int[]) AND is_archived = FALSE
+            RETURNING id, parcel_code, full_name`,
+          [ids, transfer]
+        );
+        await logAudit(
+          db,
+          req.user,
+          transfer ? 'PARCEL_TRANSFER_TO_SEVA' : 'PARCEL_REMOVE_FROM_SEVA',
+          'parcels',
+          upd.rows[0]?.id || null,
+          `${transfer ? 'Transferred' : 'Removed'} ${upd.rowCount || 0} parcel(s) ${transfer ? 'to' : 'from'} Parcel Seva`
+        );
+        res.json({ updated: upd.rowCount || 0, is_parcel_seva: transfer });
       } catch (err) {
         next(err);
       }

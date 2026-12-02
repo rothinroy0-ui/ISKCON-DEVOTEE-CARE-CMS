@@ -176,6 +176,8 @@ async function initDb() {
     ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS verified_by INTEGER;
     ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS verified_by_name TEXT;
     ALTER TABLE devotee_birthday_wishes ADD COLUMN IF NOT EXISTS gift_status TEXT NOT NULL DEFAULT 'none';
+    ALTER TABLE parcels ADD COLUMN IF NOT EXISTS is_parcel_seva BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE parcels ADD COLUMN IF NOT EXISTS parcel_seva_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS idx_wishes_year ON devotee_birthday_wishes(wish_year);
     CREATE INDEX IF NOT EXISTS idx_devotee_data_devotee_id ON devotee_data(devotee_id);
     CREATE INDEX IF NOT EXISTS idx_devotee_removals_category ON devotee_removals(category);

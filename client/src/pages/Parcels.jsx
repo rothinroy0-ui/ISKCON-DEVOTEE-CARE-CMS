@@ -450,6 +450,8 @@ export default function Parcels({ user }) {
       list = list.filter((p) => p.delivery_method === 'delhivery');
     } else if (methodFilter === 'self_delivery') {
       list = list.filter((p) => p.delivery_method !== 'delhivery');
+    } else if (methodFilter === 'parcel_seva') {
+      list = list.filter((p) => Boolean(p.is_parcel_seva));
     }
     if (verifiedFilter === 'verified') {
       list = list.filter((p) => Boolean(p.is_verified));
@@ -912,6 +914,10 @@ export default function Parcels({ user }) {
     () => parcels.filter((p) => p.delivery_method === 'delhivery').length,
     [parcels]
   );
+  const parcelSevaCount = useMemo(
+    () => parcels.filter((p) => Boolean(p.is_parcel_seva)).length,
+    [parcels]
+  );
 
   return (
     <div className="space-y-6">
@@ -961,6 +967,21 @@ export default function Parcels({ user }) {
         >
           <Truck className="h-3.5 w-3.5" />
           Courier Care (Parcel Care) ({courierCareCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMethodFilter('parcel_seva');
+            setSelectedIds(new Set());
+          }}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            methodFilter === 'parcel_seva'
+              ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white ring-amber-500 shadow-md'
+              : 'bg-amber-50/80 text-amber-800 ring-amber-200 hover:bg-amber-100'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          Parcel Seva ({parcelSevaCount})
         </button>
       </div>
 
@@ -1163,6 +1184,43 @@ export default function Parcels({ user }) {
                   className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
                   {bulkBusy ? 'Applying...' : 'Apply Bulk'}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={async () => {
+                    if (selectedIds.size === 0) return;
+                    const transfer = methodFilter !== 'parcel_seva';
+                    setBulkBusy(true);
+                    try {
+                      const res = await apiRequest('/api/parcels/bulk-parcel-seva', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          ids: Array.from(selectedIds),
+                          is_parcel_seva: transfer,
+                        }),
+                      });
+                      toast.success(
+                        transfer
+                          ? `${res.updated || 0} parcel(s) transferred to Parcel Seva.`
+                          : `${res.updated || 0} parcel(s) removed from Parcel Seva.`
+                      );
+                      setSelectedIds(new Set());
+                      await loadAll();
+                    } catch (err) {
+                      toast.error(err.message || 'Failed to update Parcel Seva');
+                    } finally {
+                      setBulkBusy(false);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 ${
+                    methodFilter === 'parcel_seva'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-amber-600 hover:bg-amber-700'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {methodFilter === 'parcel_seva' ? 'REMOVE FROM PARCEL SEVA' : 'TRANSFER TO PARCEL SEVA'}
                 </button>
                 <button
                   type="button"
