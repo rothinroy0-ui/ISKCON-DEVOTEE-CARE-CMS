@@ -154,6 +154,7 @@ export async function exportCelebrationPdf({
   filename,
   formatDate = true,
   includeDate = true,
+  includePinCode = false,
   reportTitle = 'Report',
   monthLabel = 'MONTH',
   reportMonth = '',
@@ -222,6 +223,7 @@ export async function exportCelebrationPdf({
 
   const head = ['S.NO.', 'DEVOTEE NAME'];
   if (includeDate) head.push(dateColumnLabel);
+  if (includePinCode) head.push('PIN CODE');
   head.push('PHONE', 'ADDRESS', 'CHECK');
   const checkIndex = head.length - 1;
   const verifiedFlags = rows.map((r) =>
@@ -241,6 +243,9 @@ export async function exportCelebrationPdf({
     if (includeDate) {
       cells.push(formatDate ? formatReadableDate(r.date) : (r.date || ''));
     }
+    if (includePinCode) {
+      cells.push(r.pinCode || '');
+    }
     cells.push(r.phone || '', r.address || '', '');
     return cells;
   });
@@ -252,6 +257,10 @@ export async function exportCelebrationPdf({
   let colIndex = 2;
   if (includeDate) {
     columnStyles[colIndex] = { cellWidth: 80, halign: 'center' };
+    colIndex += 1;
+  }
+  if (includePinCode) {
+    columnStyles[colIndex] = { cellWidth: 56, halign: 'center' };
     colIndex += 1;
   }
   columnStyles[colIndex] = { cellWidth: 68, halign: 'center' };

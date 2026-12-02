@@ -17,6 +17,7 @@ import {
   Trash2,
   MessageCircle,
   Pencil,
+  MoreVertical,
   Users,
   Clock,
   AlertTriangle,
@@ -239,6 +240,7 @@ export default function Parcels({ user }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
   const [verifiedFilter, setVerifiedFilter] = useState('all');
+  const [actionMenuId, setActionMenuId] = useState(null);
 
   // Selection & Bulk Assignment
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -342,6 +344,15 @@ export default function Parcels({ user }) {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!actionMenuId) return;
+    const onDocClick = (e) => {
+      if (!e.target.closest('[data-parcel-actions]')) setActionMenuId(null);
+    };
+    document.addEventListener('click', onDocClick);
+    return () => document.removeEventListener('click', onDocClick);
+  }, [actionMenuId]);
 
   useEffect(() => {
     apiRequest(`/api/analytics/monthly-parcels?year=${monthlyYear}`, { cache: false })
@@ -953,7 +964,7 @@ export default function Parcels({ user }) {
           {/* Filters & Reports */}
           <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
-              <div className="relative lg:col-span-2">
+              <div className="relative sm:col-span-2 lg:col-span-2">
                 <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
@@ -966,7 +977,7 @@ export default function Parcels({ user }) {
               <select
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="all">All Months</option>
                 {MONTHS.map((mName, idx) => (
@@ -978,7 +989,7 @@ export default function Parcels({ user }) {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="all">All Statuses</option>
                 <option value="Not Delivered">Not Delivered</option>
@@ -989,39 +1000,30 @@ export default function Parcels({ user }) {
                 ))}
               </select>
               <select
-                value={methodFilter}
-                onChange={(e) => setMethodFilter(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="all">All Modes of Delivery</option>
-                <option value="self_delivery">Durgapur Care (Home Delivery)</option>
-                <option value="delhivery">Courier Care (Courier)</option>
-              </select>
-              <select
                 value={verifiedFilter}
                 onChange={(e) => setVerifiedFilter(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="all">All Verification</option>
                 <option value="verified">Verified</option>
                 <option value="unverified">Unverified</option>
               </select>
-              <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2 py-1 text-xs text-slate-600">
-                <span className="font-medium">Date</span>
+              <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-600 sm:col-span-2 lg:col-span-2">
+                <span className="shrink-0 font-medium">Date</span>
                 <input
                   type="date"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
                   title="Delivery date from"
-                  className="w-[124px] bg-transparent text-xs focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-xs focus:outline-none"
                 />
-                <span className="text-slate-400">to</span>
+                <span className="shrink-0 text-slate-400">to</span>
                 <input
                   type="date"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
                   title="Delivery date to"
-                  className="w-[124px] bg-transparent text-xs focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-xs focus:outline-none"
                 />
                 {(dateFrom || dateTo) && (
                   <button
@@ -1031,7 +1033,7 @@ export default function Parcels({ user }) {
                       setDateTo('');
                     }}
                     title="Clear date filter"
-                    className="rounded-md px-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    className="shrink-0 rounded-md px-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1204,25 +1206,22 @@ export default function Parcels({ user }) {
               </div>
             ) : (
               <div className="max-h-[70vh] overflow-auto">
-                <table className="w-full min-w-[1040px] table-auto text-left text-sm">
+                <table className="w-full table-auto text-left text-sm">
                   <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
                       {canEdit && (
-                        <th className="w-8 px-2 py-2.5">
+                        <th className="w-9 px-2 py-2.5">
                           <span className="sr-only">Select</span>
                         </th>
                       )}
                       <th className="w-10 px-2 py-2.5 text-center">SL</th>
-                      <th className="w-12 px-2 py-2.5">PHOTO</th>
-                      <th className="px-2 py-2.5">NAME</th>
-                      <th className="whitespace-nowrap px-2 py-2.5">PHONE</th>
-                      <th className="px-2 py-2.5">CITY</th>
-                      <th className="whitespace-nowrap px-2 py-2.5">DELIVERY</th>
-                      <th className="px-2 py-2.5">CATEGORY</th>
-                      <th className="whitespace-nowrap px-2 py-2.5">OCCASION DATE</th>
-                      <th className="whitespace-nowrap px-2 py-2.5">STATUS</th>
-                      <th className="px-2 py-2.5 text-center">MAPS</th>
-                      <th className="px-2 py-2.5 text-right">ACTIONS</th>
+                      <th className="w-14 px-2 py-2.5">PHOTO</th>
+                      <th className="px-2 py-2.5">DEVOTEE</th>
+                      <th className="hidden w-[90px] px-2 py-2.5 lg:table-cell">CITY</th>
+                      <th className="w-[128px] px-2 py-2.5">DELIVERY</th>
+                      <th className="w-[130px] px-2 py-2.5">PARCEL</th>
+                      <th className="w-[110px] px-2 py-2.5">STATUS</th>
+                      <th className="w-14 px-2 py-2.5 text-right">ACTIONS</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1291,55 +1290,76 @@ export default function Parcels({ user }) {
                               </span>
                             )}
                           </td>
-                          <td className="px-2 py-2.5">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className="font-semibold text-slate-900"
-                                title={p.is_verified ? 'Verified' : 'Not verified'}
-                              >
-                                {p.full_name}
-                              </span>
-                              {p.is_verified && (
-                                <span className="text-[11px] font-bold text-emerald-600" title="Verified">
-                                  ✓
+                          <td className="max-w-[220px] px-2 py-2.5">
+                            <div className="min-w-0">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span
+                                  className="truncate font-semibold text-slate-900"
+                                  title={p.full_name}
+                                >
+                                  {p.full_name}
                                 </span>
+                                {p.is_verified && (
+                                  <span className="shrink-0 text-[11px] font-bold text-emerald-600" title="Verified">
+                                    ✓
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate font-mono text-[11px] text-slate-500">
+                                {p.contact_no || '—'}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="hidden max-w-[90px] truncate px-2 py-2.5 text-slate-700 lg:table-cell">
+                            {p.town_city || '—'}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <div className="flex flex-col gap-1">
+                              {canEdit ? (
+                                <select
+                                  value={p.delivery_method || 'self_delivery'}
+                                  onChange={(e) =>
+                                    handleQuickMethodChange(p, e.target.value)
+                                  }
+                                  title="Choose Delivery Method (Courier or Self Delivery)"
+                                  className={`w-full rounded-lg border px-1.5 py-1 text-xs font-semibold focus:outline-none ${
+                                    isDelhivery
+                                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                  }`}
+                                >
+                                  <option value="self_delivery">Durgapur Care</option>
+                                  <option value="delhivery">Courier Care</option>
+                                </select>
+                              ) : (
+                                <span className="text-slate-700">
+                                  {isDelhivery ? 'Courier Care' : 'Durgapur Care'}
+                                </span>
+                              )}
+                              {canEdit && !isDelhivery && (
+                                <input
+                                  type="date"
+                                  value={
+                                    p.delivery_date
+                                      ? String(p.delivery_date).slice(0, 10)
+                                      : ''
+                                  }
+                                  onChange={(e) =>
+                                    handleQuickDateChange(p, e.target.value)
+                                  }
+                                  title="Select Self Delivery Date"
+                                  className="w-full rounded-lg border border-emerald-200 bg-emerald-50/50 px-1.5 py-1 text-[11px] font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
+                                />
                               )}
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-2 py-2.5 text-slate-700">
-                            {p.contact_no || '—'}
-                          </td>
-                          <td className="px-2 py-2.5 text-slate-700">
-                            {p.town_city || '—'}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2.5">
-                            {canEdit ? (
-                              <select
-                                value={p.delivery_method || 'self_delivery'}
-                                onChange={(e) =>
-                                  handleQuickMethodChange(p, e.target.value)
-                                }
-                                title="Choose Delivery Method (Courier or Self Delivery)"
-                                className={`w-[132px] rounded-xl border px-2 py-1.5 text-xs font-semibold focus:outline-none ${
-                                  isDelhivery
-                                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                    : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                                }`}
-                              >
-                                <option value="self_delivery">Durgapur Care</option>
-                                <option value="delhivery">Courier Care</option>
-                              </select>
-                            ) : (
-                              <span className="text-slate-700">
-                                {isDelhivery ? 'Courier Care' : 'Durgapur Care'}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-2 py-2.5 text-slate-700">
-                            {p.parcel_category || '—'}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2.5 text-slate-700">
-                            {occasionDate}
+                          <td className="max-w-[140px] px-2 py-2.5">
+                            <div className="truncate text-slate-700" title={p.parcel_category || ''}>
+                              {p.parcel_category || '—'}
+                            </div>
+                            <div className="whitespace-nowrap text-[11px] text-slate-500">
+                              {occasionDate}
+                            </div>
                           </td>
                           <td className="whitespace-nowrap px-2 py-2.5">
                             {canEdit ? (
@@ -1352,7 +1372,7 @@ export default function Parcels({ user }) {
                                   )
                                 }
                                 title="Update parcel status"
-                                className={`w-[104px] rounded-lg border px-2 py-1 text-[11px] font-semibold focus:outline-none ${statusBadgeClass(
+                                className={`w-full rounded-lg border px-1.5 py-1 text-[11px] font-semibold focus:outline-none ${statusBadgeClass(
                                   parcelStatusGroup(p.workflow_status)
                                 )}`}
                               >
@@ -1372,102 +1392,107 @@ export default function Parcels({ user }) {
                               </span>
                             )}
                           </td>
-                          <td className="px-2 py-2.5 text-center">
-                            {navUrl ? (
-                              <a
-                                href={navUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Open directions in Google Maps"
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                          <td className="px-2 py-2.5 text-right">
+                            <div className="relative inline-block text-left" data-parcel-actions>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActionMenuId((prev) => (prev === p.id ? null : p.id))
+                                }
+                                title="Actions"
+                                aria-label={`Actions for ${p.full_name}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700"
                               >
-                                <Navigation className="h-3.5 w-3.5" />
-                              </a>
-                            ) : (
-                              <span
-                                title="No map location"
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-300"
-                              >
-                                <Navigation className="h-3.5 w-3.5" />
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-2 py-2.5">
-                            <div className="flex flex-nowrap items-center justify-end gap-1.5">
-                              {canEdit && !isDelhivery && (
-                                <input
-                                  type="date"
-                                  value={
-                                    p.delivery_date
-                                      ? String(p.delivery_date).slice(0, 10)
-                                      : ''
-                                  }
-                                  onChange={(e) =>
-                                    handleQuickDateChange(p, e.target.value)
-                                  }
-                                  title="Select Self Delivery Date"
-                                  className="w-[118px] rounded-lg border border-emerald-200 bg-emerald-50/50 px-1.5 py-1 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
-                                />
-                              )}
-                              {hasPhone && (
-                                <>
+                                <MoreVertical className="h-4 w-4" />
+                              </button>
+                              {actionMenuId === p.id && (
+                                <div className="absolute right-0 z-30 mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                                  {navUrl && (
+                                    <a
+                                      href={navUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      onClick={() => setActionMenuId(null)}
+                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                                    >
+                                      <Navigation className="h-3.5 w-3.5 text-indigo-600" />
+                                      Navigate
+                                    </a>
+                                  )}
+                                  {hasPhone && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActionMenuId(null);
+                                        openWaModal(p);
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700"
+                                    >
+                                      <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                      WhatsApp Message
+                                    </button>
+                                  )}
+                                  {hasPhone && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActionMenuId(null);
+                                        openCallModal(p);
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-sky-50 hover:text-sky-700"
+                                    >
+                                      <PhoneCall className="h-3.5 w-3.5 text-sky-600" />
+                                      Call &amp; Log
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
-                                    onClick={() => openWaModal(p)}
-                                    title="WhatsApp message for current status"
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                    onClick={async () => {
+                                      setActionMenuId(null);
+                                      try {
+                                        const res = await apiRequest('/api/calling/parcel/pre-call', {
+                                          method: 'POST',
+                                          body: JSON.stringify({ parcel_id: p.id }),
+                                        });
+                                        toast.success(
+                                          res.created
+                                            ? 'Sent to Pre-Calling'
+                                            : 'Pre-Calling entry already exists'
+                                        );
+                                      } catch (err) {
+                                        toast.error(err.message || 'Failed to send to pre-calling');
+                                      }
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
                                   >
-                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    <Send className="h-3.5 w-3.5 text-violet-600" />
+                                    Send to Pre-Calling
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => openCallModal(p)}
-                                    title="Call devotee & log outcome"
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"
+                                    onClick={() => {
+                                      setActionMenuId(null);
+                                      setDetailParcel(p);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
                                   >
-                                    <PhoneCall className="h-3.5 w-3.5" />
+                                    <Pencil className="h-3.5 w-3.5 text-slate-500" />
+                                    Edit Details
                                   </button>
-                                </>
-                              )}
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  try {
-                                    const res = await apiRequest('/api/calling/parcel/pre-call', {
-                                      method: 'POST',
-                                      body: JSON.stringify({ parcel_id: p.id }),
-                                    });
-                                    toast.success(
-                                      res.created
-                                        ? 'Sent to Pre-Calling'
-                                        : 'Pre-Calling entry already exists'
-                                    );
-                                  } catch (err) {
-                                    toast.error(err.message || 'Failed to send to pre-calling');
-                                  }
-                                }}
-                                title="Send this parcel to Parcel Calling > Pre-Calling"
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
-                              >
-                                <Send className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDetailParcel(p)}
-                                title="Edit name, phone, address & delivery method"
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteParcel(p)}
-                                  title="Delete parcel"
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActionMenuId(null);
+                                        handleDeleteParcel(p);
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      Delete Parcel
+                                    </button>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </td>

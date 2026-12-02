@@ -3,7 +3,7 @@ import {
   Heart,
   Sparkles,
   BarChart3,
-  FileSpreadsheet,
+  CheckCircle2,
   FileText,
   Search,
   MapPin,
@@ -74,6 +74,7 @@ export default function Anniversaries({ user, t }) {
   const cityDropdownRef = useRef(null);
   const [search, setSearch] = useState('');
   const [verifiedFilter, setVerifiedFilter] = useState('all');
+  const [parcelFilter, setParcelFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -371,6 +372,12 @@ export default function Anniversaries({ user, t }) {
       list = list.filter((d) => !d.is_verified);
     }
 
+    if (parcelFilter === 'created') {
+      list = list.filter((d) => Boolean(d.anniversary_parcel_created));
+    } else if (parcelFilter === 'not_created') {
+      list = list.filter((d) => !d.anniversary_parcel_created);
+    }
+
     return list;
   }, [
     allDevotees,
@@ -380,6 +387,7 @@ export default function Anniversaries({ user, t }) {
     selectedCities,
     search,
     verifiedFilter,
+    parcelFilter,
   ]);
 
   const selectedDevotees = useMemo(
@@ -404,6 +412,7 @@ export default function Anniversaries({ user, t }) {
     selectedCities,
     search,
     verifiedFilter,
+    parcelFilter,
   ]);
 
   useEffect(() => {
@@ -415,6 +424,7 @@ export default function Anniversaries({ user, t }) {
     selectedCities,
     search,
     verifiedFilter,
+    parcelFilter,
   ]);
 
   const todayAndTomorrowCount = useMemo(
@@ -522,29 +532,6 @@ export default function Anniversaries({ user, t }) {
     ? `${activeMonthObj.name} Anniversaries`
     : 'All Anniversaries';
 
-  const handleExportExcel = async () => {
-    const XLSX = await import('xlsx');
-    const label = activeMonthObj?.name || 'All_Months';
-    const rows = filteredDevotees.map((d, idx) => ({
-      'SL NO': idx + 1,
-      'Devotee ID': d.devotee_id || '',
-      'Full Name': d.full_name || '',
-      'Initiated Name': d.initiated_name || d.spiritual_name || '',
-      "Spouse's Name": d.spouses_name || '',
-      'Anniversary Date': d.anniversary_date || '',
-      'Days Until': d.days_until_anniversary ?? '',
-      Years: d.anniversary_next_years ?? '',
-      'Contact No': d.contact_no || d.phone || '',
-      'WhatsApp No': d.whatsapp_no || '',
-      'Town / City': d.town_city || d.city || '',
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Anniversaries');
-    XLSX.writeFile(wb, `ISKCON_Durgapur_${label}_Anniversaries.xlsx`);
-  };
-
   const handleExportPdf = async () => {
     const label = activeMonthObj?.name || 'All_Months';
     await exportCelebrationPdf({
@@ -553,9 +540,16 @@ export default function Anniversaries({ user, t }) {
       reportTitle: 'Anniversary List',
       monthLabel: 'ANNIVERSARY MONTH',
       accent: 'red',
+      includePinCode: true,
       reportMonth: (activeMonthObj?.name || 'All Months').toUpperCase(),
       filename: `ISKCON_Durgapur_${label}_Anniversaries.pdf`,
-      rows: filteredDevotees.map((d) => {
+      rows: [...filteredDevotees]
+        .sort((a, b) => {
+          const pa = extractPinCode(a.full_address || a.address) || '';
+          const pb = extractPinCode(b.full_address || b.address) || '';
+          return pa.localeCompare(pb);
+        })
+        .map((d) => {
         const initName = (d.initiated_name || d.spiritual_name || '').trim();
         const legalName = (d.full_name || '').trim();
         const baseName = initName ? `${initName} (${legalName})` : legalName;
@@ -575,6 +569,7 @@ export default function Anniversaries({ user, t }) {
           date: d.anniversary_iso || d.anniversary_date || '',
           phone: d.contact_no || d.phone || '',
           address: fullAddr,
+          pinCode: extractPinCode(d.full_address || d.address) || '',
           // No anniversary wish-delivery records exist yet, so the PDF shows
           // "NOT RECORDED" instead of the generation date.
           deliveryDate: '',
@@ -795,6 +790,21 @@ export default function Anniversaries({ user, t }) {
               <option value="unverified">Unverified</option>
             </select>
           </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              📦 Parcel Status:
+            </label>
+            <select
+              value={parcelFilter}
+              onChange={(e) => setParcelFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="all">All Parcels</option>
+              <option value="created">Parcel Created</option>
+              <option value="not_created">Not Created</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -872,15 +882,6 @@ export default function Anniversaries({ user, t }) {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={filteredDevotees.length === 0}
-              onClick={handleExportExcel}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-40"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Export Excel
-            </button>
             <button
               type="button"
               disabled={filteredDevotees.length === 0}
@@ -980,7 +981,9 @@ export default function Anniversaries({ user, t }) {
                   <th className="px-3 py-3">CITY</th>
                   <th className="px-3 py-3">AREA</th>
                   <th className="whitespace-nowrap px-3 py-3">PIN CODE</th>
-                  {canEdit && <th className="px-3 py-3 text-right">ACTION</th>}
+                  {(canEdit || canBulkParcel) && (
+                    <th className="px-3 py-3 text-right">ACTION</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1119,30 +1122,60 @@ export default function Anniversaries({ user, t }) {
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
                         {pin || '—'}
                       </td>
-                      {canEdit && (
+                      {(canEdit || canBulkParcel) && (
                         <td className="px-3 py-3">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingDevotee(d);
-                                setEditOpen(true);
-                              }}
-                              title="Edit devotee profile"
-                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                            >
-                              <Pencil className="h-3 w-3" />
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFromAnniversaries(d)}
-                              title="Move to Removal Record (keeps devotee in main database)"
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
-                            >
-                              <ArchiveX className="h-3 w-3" />
-                              Remove
-                            </button>
+                            {d.anniversary_parcel_created ? (
+                              <span
+                                title="Anniversary parcel already created for this year"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                                Parcel Created
+                              </span>
+                            ) : canBulkParcel ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedIds(new Set([d.id]));
+                                  setBulkOpen(true);
+                                }}
+                                title="Parcel not created — click to create parcel"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-100"
+                              >
+                                <Package className="h-3 w-3" />
+                                Not Created
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-600">
+                                Not Created
+                              </span>
+                            )}
+                            {canEdit && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingDevotee(d);
+                                    setEditOpen(true);
+                                  }}
+                                  title="Edit devotee profile"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveFromAnniversaries(d)}
+                                  title="Move to Removal Record (keeps devotee in main database)"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
+                                >
+                                  <ArchiveX className="h-3 w-3" />
+                                  Remove
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       )}
