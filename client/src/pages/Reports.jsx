@@ -78,12 +78,12 @@ function extractMonth(raw) {
 function parcelStatusGroup(status) {
   const raw = String(status || '').trim().toLowerCase();
   if (raw === 'delivered') return 'Delivered';
-  if (['returned', 'failed', 'rescheduled'].includes(raw)) return 'Return';
+  if (['returned', 'failed', 'rescheduled', 'returned or failed'].includes(raw)) return 'Returned or Failed';
   if (raw === 'in transit') return 'In Transit';
   if (['handed over', 'volunteer assigned', 'out for delivery', 'dispatched'].includes(raw)) {
     return 'Dispatched';
   }
-  return 'Ready to Dispatched';
+  return 'Pending';
 }
 
 export default function Reports() {
@@ -570,12 +570,11 @@ export default function Reports() {
               className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
             >
               <option value="all">All Statuses</option>
-              <option value="Not Delivered">Not Delivered</option>
-              <option value="Ready to Dispatched">Ready to Dispatched</option>
+              <option value="Pending">Pending</option>
               <option value="Dispatched">Dispatched</option>
               <option value="In Transit">In Transit</option>
               <option value="Delivered">Delivered</option>
-              <option value="Return">Return</option>
+              <option value="Returned or Failed">Returned or Failed</option>
             </select>
             <input
               type="date"

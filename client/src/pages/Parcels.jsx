@@ -193,30 +193,37 @@ const PARCEL_TAB_NAMES = {
 };
 
 const PARCEL_STATUS_GROUPS = [
-  'Ready to Dispatched',
+  'Pending',
   'Dispatched',
   'In Transit',
   'Delivered',
-  'Return',
+  'Returned or Failed',
 ];
 
 // Compact set shown in the parcel table Status column.
-const PARCEL_TABLE_STATUSES = ['Delivered', 'Dispatched', 'In Transit', 'Return'];
+const PARCEL_TABLE_STATUSES = [
+  'Pending',
+  'Dispatched',
+  'In Transit',
+  'Delivered',
+  'Returned or Failed',
+];
 
 function statusForStorage(label) {
-  if (label === 'Return') return 'Returned';
+  if (label === 'Pending') return 'Ready for Dispatch';
+  if (label === 'Returned or Failed' || label === 'Return') return 'Returned';
   return label;
 }
 
 function parcelStatusGroup(status) {
   const raw = String(status || '').trim().toLowerCase();
   if (raw === 'delivered') return 'Delivered';
-  if (['returned', 'failed', 'rescheduled'].includes(raw)) return 'Return';
+  if (['returned', 'failed', 'rescheduled', 'returned or failed'].includes(raw)) return 'Returned or Failed';
   if (raw === 'in transit') return 'In Transit';
   if (['handed over', 'volunteer assigned', 'out for delivery', 'dispatched'].includes(raw)) {
     return 'Dispatched';
   }
-  return 'Ready to Dispatched';
+  return 'Pending';
 }
 
 export default function Parcels({ user }) {
@@ -237,8 +244,23 @@ export default function Parcels({ user }) {
   const [monthFilter, setMonthFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const canAllParcels = hasPermission(user, 'parcels');
+  const canDurgapurCare = hasPermission(user, 'parcels_durgapur') || canAllParcels;
+  const canCourierCare = hasPermission(user, 'parcels_courier') || canAllParcels;
+  const canParcelSeva = hasPermission(user, 'parcels_seva') || canAllParcels;
+
+  const defaultMethodFilter = canAllParcels
+    ? 'all'
+    : canDurgapurCare
+    ? 'self_delivery'
+    : canCourierCare
+    ? 'delhivery'
+    : canParcelSeva
+    ? 'parcel_seva'
+    : 'all';
+
   const [statusFilter, setStatusFilter] = useState('all');
-  const [methodFilter, setMethodFilter] = useState('all');
+  const [methodFilter, setMethodFilter] = useState(defaultMethodFilter);
   const [verifiedFilter, setVerifiedFilter] = useState('all');
   const [actionMenuId, setActionMenuId] = useState(null);
 
@@ -441,9 +463,7 @@ export default function Parcels({ user }) {
         return true;
       });
     }
-    if (statusFilter === 'Not Delivered') {
-      list = list.filter((p) => parcelStatusGroup(p.workflow_status) !== 'Delivered');
-    } else if (statusFilter !== 'all') {
+    if (statusFilter !== 'all') {
       list = list.filter((p) => parcelStatusGroup(p.workflow_status) === statusFilter);
     }
     if (methodFilter === 'delhivery') {
@@ -649,8 +669,8 @@ export default function Parcels({ user }) {
   const handleBulkAssign = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    if (!bulkMethod && !bulkVolunteer && !bulkStatus) {
-      toast.error('Choose a delivery method, volunteer, or status to apply.');
+    if (!bulkMethod && !bulkStatus) {
+      toast.error('Choose a delivery method or status to apply.');
       return;
     }
     setBulkBusy(true);
@@ -660,8 +680,7 @@ export default function Parcels({ user }) {
         body: JSON.stringify({
           ids,
           delivery_method: bulkMethod || undefined,
-          assigned_volunteer_id: bulkVolunteer || undefined,
-          workflow_status: bulkStatus || undefined,
+          workflow_status: bulkStatus ? statusForStorage(bulkStatus) : undefined,
         }),
       });
       toast.success(`Updated ${res.updated} parcel(s).`);
@@ -921,68 +940,76 @@ export default function Parcels({ user }) {
 
   return (
     <div className="space-y-6">
-      {/* Sub-Tabs: All Parcels | Durgapur Care (Home Delivery) | Courier Care (Parcel Care) */}
+      {/* Sub-Tabs: All Parcels | Durgapur Care | Courier Care | Parcel Seva */}
       <div className="flex flex-wrap items-center gap-2.5 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
-        <button
-          type="button"
-          onClick={() => {
-            setMethodFilter('all');
-            setSelectedIds(new Set());
-          }}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
-            methodFilter === 'all'
-              ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white ring-indigo-600 shadow-md'
-              : 'bg-indigo-50/80 text-indigo-800 ring-indigo-200 hover:bg-indigo-100'
-          }`}
-        >
-          <Package className="h-3.5 w-3.5" />
-          All Parcels ({parcels.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMethodFilter('self_delivery');
-            setSelectedIds(new Set());
-          }}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
-            methodFilter === 'self_delivery'
-              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white ring-emerald-600 shadow-md'
-              : 'bg-emerald-50/80 text-emerald-800 ring-emerald-200 hover:bg-emerald-100'
-          }`}
-        >
-          <Bike className="h-3.5 w-3.5" />
-          Durgapur Care (Home Delivery) ({durgapurCareCount})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMethodFilter('delhivery');
-            setSelectedIds(new Set());
-          }}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
-            methodFilter === 'delhivery'
-              ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white ring-sky-600 shadow-md'
-              : 'bg-sky-50/80 text-sky-800 ring-sky-200 hover:bg-sky-100'
-          }`}
-        >
-          <Truck className="h-3.5 w-3.5" />
-          Courier Care (Parcel Care) ({courierCareCount})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMethodFilter('parcel_seva');
-            setSelectedIds(new Set());
-          }}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
-            methodFilter === 'parcel_seva'
-              ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white ring-amber-500 shadow-md'
-              : 'bg-amber-50/80 text-amber-800 ring-amber-200 hover:bg-amber-100'
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          Parcel Seva ({parcelSevaCount})
-        </button>
+        {canAllParcels && (
+          <button
+            type="button"
+            onClick={() => {
+              setMethodFilter('all');
+              setSelectedIds(new Set());
+            }}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+              methodFilter === 'all'
+                ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white ring-indigo-600 shadow-md'
+                : 'bg-indigo-50/80 text-indigo-800 ring-indigo-200 hover:bg-indigo-100'
+            }`}
+          >
+            <Package className="h-3.5 w-3.5" />
+            All Parcels ({parcels.length})
+          </button>
+        )}
+        {canDurgapurCare && (
+          <button
+            type="button"
+            onClick={() => {
+              setMethodFilter('self_delivery');
+              setSelectedIds(new Set());
+            }}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+              methodFilter === 'self_delivery'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white ring-emerald-600 shadow-md'
+                : 'bg-emerald-50/80 text-emerald-800 ring-emerald-200 hover:bg-emerald-100'
+            }`}
+          >
+            <Bike className="h-3.5 w-3.5" />
+            Durgapur Care (Home Delivery) ({durgapurCareCount})
+          </button>
+        )}
+        {canCourierCare && (
+          <button
+            type="button"
+            onClick={() => {
+              setMethodFilter('delhivery');
+              setSelectedIds(new Set());
+            }}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+              methodFilter === 'delhivery'
+                ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white ring-sky-600 shadow-md'
+                : 'bg-sky-50/80 text-sky-800 ring-sky-200 hover:bg-sky-100'
+            }`}
+          >
+            <Truck className="h-3.5 w-3.5" />
+            Courier Care (Parcel Care) ({courierCareCount})
+          </button>
+        )}
+        {canParcelSeva && (
+          <button
+            type="button"
+            onClick={() => {
+              setMethodFilter('parcel_seva');
+              setSelectedIds(new Set());
+            }}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+              methodFilter === 'parcel_seva'
+                ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white ring-amber-500 shadow-md'
+                : 'bg-amber-50/80 text-amber-800 ring-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Parcel Seva ({parcelSevaCount})
+          </button>
+        )}
       </div>
 
       {/* 2. ALL PARCELS / DURGAPUR CARE / COURIER CARE LIST */}
@@ -1018,7 +1045,6 @@ export default function Parcels({ user }) {
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="all">All Statuses</option>
-                <option value="Not Delivered">Not Delivered</option>
                 {PARCEL_STATUS_GROUPS.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -1140,8 +1166,8 @@ export default function Parcels({ user }) {
                   className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
                 >
                   <option value="">Method (Keep)</option>
-                  <option value="self_delivery">Durgapur Care (Home Delivery)</option>
-                  <option value="delhivery">Courier Care (Courier)</option>
+                  <option value="self_delivery">Durgapur</option>
+                  <option value="delhivery">Courier</option>
                 </select>
                 <button
                   type="button"
@@ -1152,26 +1178,12 @@ export default function Parcels({ user }) {
                   Edit
                 </button>
                 <select
-                  value={bulkVolunteer}
-                  onChange={(e) => setBulkVolunteer(e.target.value)}
-                  className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
-                >
-                  <option value="">Volunteer (Keep)</option>
-                  {volunteers.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-                <select
                   value={bulkStatus}
                   onChange={(e) => setBulkStatus(e.target.value)}
                   className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
                 >
                   <option value="">Status (Keep)</option>
-                  {Array.from(
-                    new Set([...DELHIVERY_STATUSES, ...SELF_DELIVERY_STATUSES])
-                  ).map((s) => (
+                  {PARCEL_STATUS_GROUPS.map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>

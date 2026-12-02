@@ -262,7 +262,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.get(
     '/dashboard',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (_req, res, next) => {
       try {
         await syncLegacyBirthdayParcels(db);
@@ -334,7 +334,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.get(
     '/volunteers',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (_req, res, next) => {
       try {
         const result = await db.query(
@@ -352,7 +352,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.get(
     '/trips',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (_req, res, next) => {
       try {
         const result = await db.query(`
@@ -373,7 +373,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.get(
     '/duplicates',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (_req, res, next) => {
       try {
         const result = await db.query(`
@@ -425,7 +425,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/trips',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const {
@@ -533,7 +533,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.patch(
     '/trips/:id',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const tripId = Number(req.params.id);
@@ -562,7 +562,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.get(
     '/',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         await syncLegacyBirthdayParcels(db);
@@ -676,7 +676,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/check-duplicate',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const devoteeId = Number(req.body?.devotee_id);
@@ -739,7 +739,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const body = req.body || {};
@@ -1112,7 +1112,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/bulk-parcel-seva',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         await db.query(`
@@ -1152,7 +1152,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/bulk-delete',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const ids = Array.isArray(req.body?.ids)
@@ -1223,7 +1223,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.patch(
     '/:id',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const parcelId = Number(req.params.id);
@@ -1383,7 +1383,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/bulk-assign',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const {
@@ -1511,7 +1511,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.delete(
     '/:id',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const parcelId = Number(req.params.id);
@@ -1562,7 +1562,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.get(
     '/:id/history',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const parcelId = Number(req.params.id);
@@ -1579,7 +1579,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/ai-extract',
-    requirePermission('parcels', 'devotees_edit'),
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const {

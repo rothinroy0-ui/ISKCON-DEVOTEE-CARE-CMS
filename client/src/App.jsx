@@ -6,7 +6,7 @@ import PageSkeleton from './components/PageSkeleton';
 import { ToastProvider } from './components/Toast';
 import { ImagePreviewProvider } from './components/ImagePreviewModal';
 import { ConfirmProvider } from './components/ConfirmModal';
-import { hasPermission } from './utils/permissions';
+import { hasPermission, hasAnyParcelPermission } from './utils/permissions';
 import Login from './pages/Login';
 import SectionHub from './pages/SectionHub';
 import {
@@ -197,7 +197,7 @@ export default function App() {
                   }}
                 />
               )}
-              {activePage === 'parcels' && hasPermission(user, 'parcels') && (
+              {activePage === 'parcels' && hasAnyParcelPermission(user) && (
                 <Parcels user={user} />
               )}
               {['calling-care', 'calling-devotee', 'calling-parcel'].includes(activePage) && (

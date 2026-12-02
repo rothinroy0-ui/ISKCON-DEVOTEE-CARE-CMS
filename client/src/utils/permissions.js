@@ -14,11 +14,10 @@ export const PERMISSION_OPTIONS = [
   { key: 'applications', group: 'Devotee Care', label: 'Applications', desc: 'Review, approve, reject & delete registrations' },
 
   // Parcel Care
-  { key: 'parcels', group: 'Parcel Care', label: 'All Parcels / Durgapur Care / Courier Care / Parcel Seva', desc: 'View Parcel Care tabs, WhatsApp updates & status' },
-  { key: 'parcels_manage', group: 'Parcel Care', label: 'Parcels — Edit & Manage', desc: 'Edit parcel details, address & delivery method' },
-  { key: 'parcels_dispatch', group: 'Parcel Care', label: 'Parcels — Dispatch & Courier', desc: 'Update dispatch dates, AWB & courier status' },
-  { key: 'parcels_routes', group: 'Parcel Care', label: 'Parcels — Delivery Route Map', desc: 'Access delivery route map & trip planning' },
-  { key: 'parcels_reports', group: 'Parcel Care', label: 'Parcels — Export Reports', desc: 'Export parcel CSV & PDF reports' },
+  { key: 'parcels', group: 'Parcel Care', label: 'All Parcels', desc: 'View & manage All Parcels, edit, dispatch & reports' },
+  { key: 'parcels_durgapur', group: 'Parcel Care', label: 'Durgapur Care', desc: 'Access Durgapur Care (Home Delivery) tab' },
+  { key: 'parcels_courier', group: 'Parcel Care', label: 'Courier Care', desc: 'Access Courier Care (Courier) tab' },
+  { key: 'parcels_seva', group: 'Parcel Care', label: 'Parcel Seva', desc: 'Access Parcel Seva tab' },
 
   // Calling Seva
   { key: 'devotee_calling', group: 'Calling Seva', label: 'Sambandha Seva (Address Verification)', desc: 'View and manage devotee calling records' },
@@ -56,6 +55,9 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'anniversaries',
     'removals',
     'parcels',
+    'parcels_durgapur',
+    'parcels_courier',
+    'parcels_seva',
     'parcels_manage',
     'parcels_dispatch',
     'parcels_routes',
@@ -87,6 +89,15 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'seva_view',
   ],
 };
+
+export function hasAnyParcelPermission(user) {
+  return (
+    hasPermission(user, 'parcels') ||
+    hasPermission(user, 'parcels_durgapur') ||
+    hasPermission(user, 'parcels_courier') ||
+    hasPermission(user, 'parcels_seva')
+  );
+}
 
 export function hasPermission(user, perm) {
   if (!user) return false;

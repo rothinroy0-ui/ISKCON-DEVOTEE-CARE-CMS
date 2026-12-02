@@ -32,7 +32,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { apiRequest } from '../api';
-import { hasPermission } from '../utils/permissions';
+import { hasPermission, hasAnyParcelPermission } from '../utils/permissions';
 import { playWelcomeAudio, stopWelcomeAudio } from '../utils/welcomeAudio';
 import { useToast } from './Toast';
 
@@ -122,9 +122,9 @@ export default function Layout({
     { id: 'applications', label: t.navApplications, icon: ClipboardCheck, perm: 'applications' },
   ].filter((item) => hasPermission(user, item.perm));
 
-  const parcelItems = [
-    { id: 'parcels', label: 'Parcel Care', icon: Package, perm: 'parcels' },
-  ].filter((item) => hasPermission(user, item.perm));
+  const parcelItems = hasAnyParcelPermission(user)
+    ? [{ id: 'parcels', label: 'Parcel Care', icon: Package, perm: 'parcels' }]
+    : [];
 
   const dataItems = [
     { id: 'recycle-bin', label: t.navRecycleBin, icon: Recycle, perm: 'recycle_bin' },

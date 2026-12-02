@@ -540,6 +540,507 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  router.get('/executive-dashboard', async (req, res, next) => {
+    try {
+      const user = req.user || {};
+      const isAdmin = user.role === 'admin';
+      const perms = Array.isArray(user.permissions) ? user.permissions : [];
+      const can = (p) => isAdmin || perms.includes(p);
+
+      const refDate = getLocalToday();
+      const currentYear = refDate.getFullYear();
+
+      const growthRange = String(req.query.growthRange || 'this_year');
+      const growthFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.growthFrom || '')) ? String(req.query.growthFrom) : null;
+      const growthTo = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.growthTo || '')) ? String(req.query.growthTo) : null;
+
+      const callingCategory = String(req.query.callingCategory || 'all');
+      const callingStaff = Number.isInteger(Number(req.query.callingStaff)) && Number(req.query.callingStaff) > 0
+        ? Number(req.query.callingStaff)
+        : null;
+      const callingFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.callingFrom || '')) ? String(req.query.callingFrom) : null;
+      const callingTo = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.callingTo || '')) ? String(req.query.callingTo) : null;
+
+      const parcelMethod = String(req.query.parcelMethod || 'all');
+      const parcelFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.parcelFrom || '')) ? String(req.query.parcelFrom) : null;
+      const parcelTo = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.parcelTo || '')) ? String(req.query.parcelTo) : null;
+
+      const activityPage = Math.max(1, Number(req.query.activityPage) || 1);
+      const activityLimit = 10;
+      const activityOffset = (activityPage - 1) * activityLimit;
+
+      // 1. Celebrations & Devotee counts from existing cached helper
+      const rows = await getDevoteeRows(db, currentYear);
+      let todayBirthdaysCount = 0;
+      let upcomingBirthdaysCount = 0;
+      let todayAnniversariesCount = 0;
+      let upcomingAnniversariesCount = 0;
+      let wishesSent = 0;
+      let wishesPending = 0;
+      let verifiedCount = 0;
+      let unverifiedCount = 0;
+      const monthlyBirthdays = Array.from({ length: 12 }, (_, idx) => ({
+        month: idx + 1,
+        shortName: MONTH_NAMES[idx].slice(0, 3),
+        name: MONTH_NAMES[idx],
+        count: 0,
+      }));
+      const monthlyAnniversaries = Array.from({ length: 12 }, (_, idx) => ({
+        month: idx + 1,
+        shortName: MONTH_NAMES[idx].slice(0, 3),
+        name: MONTH_NAMES[idx],
+        count: 0,
+      }));
+
+      for (const r of rows) {
+        if (r.is_verified) verifiedCount += 1;
+        else unverifiedCount += 1;
+        const bday = computeBirthdayInfo(r.dob, refDate);
+        if (bday.birth_month >= 1 && bday.birth_month <= 12) {
+          monthlyBirthdays[bday.birth_month - 1].count += 1;
+        }
+        const wished = r.wish_year !== null && r.wish_year !== undefined;
+        if (bday.is_birthday_today) {
+          todayBirthdaysCount += 1;
+          if (wished) wishesSent += 1;
+          else wishesPending += 1;
+        } else if (bday.days_until_birthday !== null && bday.days_until_birthday > 0 && bday.days_until_birthday <= 30) {
+          upcomingBirthdaysCount += 1;
+        }
+        if (r.anniversary_date) {
+          try {
+            const ann = computeBirthdayInfo(r.anniversary_date, refDate);
+            if (ann.birth_month >= 1 && ann.birth_month <= 12) {
+              monthlyAnniversaries[ann.birth_month - 1].count += 1;
+            }
+            if (ann.is_birthday_today) todayAnniversariesCount += 1;
+            else if (ann.days_until_birthday !== null && ann.days_until_birthday > 0 && ann.days_until_birthday <= 30) {
+              upcomingAnniversariesCount += 1;
+            }
+          } catch {
+            // ignore invalid anniversary date
+          }
+        }
+      }
+
+      // 2. Parallel DB aggregations
+      const callerScopeDevotee = isAdmin ? '' : 'AND (assigned_to = $1 OR assigned_to IS NULL)';
+      const callerParams = isAdmin ? [] : [user.id];
+
+      let growthSqlWhere = '';
+      const growthParams = [];
+      if (growthRange === '7d') {
+        growthSqlWhere = `WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date >= ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '6 days')`;
+      } else if (growthRange === '30d') {
+        growthSqlWhere = `WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date >= ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '29 days')`;
+      } else if (growthRange === 'this_month') {
+        growthSqlWhere = `WHERE DATE_TRUNC('month', created_at AT TIME ZONE 'Asia/Kolkata') = DATE_TRUNC('month', NOW() AT TIME ZONE 'Asia/Kolkata')`;
+      } else if (growthRange === 'last_month') {
+        growthSqlWhere = `WHERE DATE_TRUNC('month', created_at AT TIME ZONE 'Asia/Kolkata') = DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '1 month')`;
+      } else if (growthRange === 'custom' && (growthFrom || growthTo)) {
+        const conds = [];
+        if (growthFrom) {
+          growthParams.push(growthFrom);
+          conds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${growthParams.length}::date`);
+        }
+        if (growthTo) {
+          growthParams.push(growthTo);
+          conds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${growthParams.length}::date`);
+        }
+        growthSqlWhere = `WHERE ${conds.join(' AND ')}`;
+      } else {
+        growthSqlWhere = `WHERE EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Kolkata') = EXTRACT(YEAR FROM NOW() AT TIME ZONE 'Asia/Kolkata')`;
+      }
+
+      const growthGroupByDay = ['7d', '30d', 'this_month', 'last_month', 'custom'].includes(growthRange);
+      const growthBucketExpr = growthGroupByDay
+        ? `TO_CHAR(created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon')`
+        : `TO_CHAR(created_at AT TIME ZONE 'Asia/Kolkata', 'Mon YYYY')`;
+      const growthOrderExpr = growthGroupByDay
+        ? `DATE_TRUNC('day', created_at AT TIME ZONE 'Asia/Kolkata')`
+        : `DATE_TRUNC('month', created_at AT TIME ZONE 'Asia/Kolkata')`;
+
+      // Parcel chart filters
+      const pChartConds = [`COALESCE(is_archived, FALSE) = FALSE`, `gift_status <> 'none'`];
+      const pChartParams = [];
+      if (parcelMethod === 'self_delivery') pChartConds.push(`delivery_method <> 'delhivery'`);
+      else if (parcelMethod === 'delhivery') pChartConds.push(`delivery_method = 'delhivery'`);
+      if (parcelFrom) {
+        pChartParams.push(parcelFrom);
+        pChartConds.push(`COALESCE(delivery_date, (updated_at AT TIME ZONE 'Asia/Kolkata')::date) >= $${pChartParams.length}::date`);
+      }
+      if (parcelTo) {
+        pChartParams.push(parcelTo);
+        pChartConds.push(`COALESCE(delivery_date, (updated_at AT TIME ZONE 'Asia/Kolkata')::date) <= $${pChartParams.length}::date`);
+      }
+
+      // Calling chart filters
+      const cDevConds = ['1=1'];
+      const cParConds = ['1=1'];
+      const cParams = [];
+      if (!isAdmin) {
+        cParams.push(user.id);
+        cDevConds.push(`(assigned_to = $${cParams.length} OR assigned_to IS NULL)`);
+        cParConds.push(`(assigned_to = $${cParams.length} OR assigned_to IS NULL)`);
+      } else if (callingStaff) {
+        cParams.push(callingStaff);
+        cDevConds.push(`assigned_to = $${cParams.length}`);
+        cParConds.push(`assigned_to = $${cParams.length}`);
+      }
+      if (callingFrom) {
+        cParams.push(callingFrom);
+        cDevConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${cParams.length}::date`);
+        cParConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${cParams.length}::date`);
+      }
+      if (callingTo) {
+        cParams.push(callingTo);
+        cDevConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${cParams.length}::date`);
+        cParConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${cParams.length}::date`);
+      }
+
+      const [
+        appStatsRes,
+        parcelOverviewRes,
+        devCallRes,
+        parCallRes,
+        sevaTasksRes,
+        removalsRes,
+        staffWorkloadRes,
+        staffListRes,
+        growthTrendRes,
+        parcelChartRes,
+        callingChartDevRes,
+        callingChartParRes,
+        notifRes,
+        auditRes,
+        auditCountRes,
+      ] = await Promise.allSettled([
+        db.query(`
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+            COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
+            COUNT(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date >= ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '30 days'))::int AS recent_30d
+          FROM devotee_applications
+        `),
+        db.query(`
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE delivery_method <> 'delhivery')::int AS local_delivery,
+            COUNT(*) FILTER (WHERE delivery_method = 'delhivery')::int AS courier,
+            COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending,
+            COUNT(*) FILTER (WHERE workflow_status IN ('Dispatched', 'Handed Over'))::int AS dispatched,
+            COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery'))::int AS in_transit,
+            COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int AS delivered,
+            COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int AS returned_failed,
+            COUNT(*) FILTER (WHERE delivery_method = 'delhivery' AND COALESCE(awb_number, '') = '' AND workflow_status <> 'Delivered')::int AS courier_no_awb
+          FROM parcels
+          WHERE COALESCE(is_archived, FALSE) = FALSE AND gift_status <> 'none'
+        `),
+        db.query(
+          `SELECT
+             COUNT(*)::int AS total,
+             COUNT(*) FILTER (WHERE is_completed = TRUE)::int AS completed,
+             COUNT(*) FILTER (WHERE is_completed = FALSE)::int AS pending,
+             COUNT(*) FILTER (WHERE is_completed = FALSE AND follow_up_date IS NOT NULL)::int AS followup
+           FROM devotee_calling_assignments
+           WHERE 1=1 ${callerScopeDevotee}`,
+          callerParams
+        ),
+        db.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling')::int AS pre_total,
+             COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling' AND is_completed = TRUE)::int AS pre_completed,
+             COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling' AND is_completed = FALSE)::int AS pre_pending,
+             COUNT(*) FILTER (WHERE calling_type = 'Post-Calling')::int AS post_total,
+             COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = TRUE)::int AS post_completed,
+             COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = FALSE)::int AS post_pending
+           FROM parcel_calling_entries
+           WHERE 1=1 ${callerScopeDevotee}`,
+          callerParams
+        ),
+        db.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE (assigned_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date)::int AS today_assigned,
+             COUNT(*) FILTER (WHERE assigned_to IS NULL AND status NOT IN ('Completed', 'Cancelled'))::int AS unassigned,
+             COUNT(*) FILTER (WHERE due_date IS NOT NULL AND due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed', 'Rejected', 'Cancelled'))::int AS overdue,
+             COUNT(*) FILTER (WHERE status NOT IN ('Completed', 'Rejected', 'Cancelled'))::int AS active
+           FROM seva_assignments
+           ${isAdmin ? '' : 'WHERE assigned_to = $1'}`,
+          isAdmin ? [] : [user.id]
+        ),
+        db.query(`SELECT COUNT(*)::int AS count FROM devotee_removals`),
+        isAdmin
+          ? db.query(`
+              SELECT u.id, u.name, u.role,
+                     COUNT(a.id)::int AS assigned,
+                     COUNT(a.id) FILTER (WHERE a.is_completed = TRUE)::int AS completed,
+                     COUNT(a.id) FILTER (WHERE a.is_completed = FALSE)::int AS pending
+              FROM users u
+              LEFT JOIN devotee_calling_assignments a ON a.assigned_to = u.id
+              WHERE u.is_active = TRUE
+              GROUP BY u.id, u.name, u.role
+              HAVING COUNT(a.id) > 0
+              ORDER BY assigned DESC
+              LIMIT 8
+            `)
+          : Promise.resolve({ rows: [] }),
+        isAdmin
+          ? db.query(`SELECT id, name, role FROM users WHERE is_active = TRUE ORDER BY name ASC`)
+          : Promise.resolve({ rows: [] }),
+        db.query(
+          `SELECT ${growthBucketExpr} AS label,
+                  ${growthOrderExpr} AS sort_key,
+                  COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
+                  COUNT(*) FILTER (WHERE status = 'pending')::int AS pending
+           FROM devotee_applications
+           ${growthSqlWhere}
+           GROUP BY label, sort_key
+           ORDER BY sort_key ASC`,
+          growthParams
+        ),
+        db.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending,
+             COUNT(*) FILTER (WHERE workflow_status IN ('Dispatched', 'Handed Over'))::int AS dispatched,
+             COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery'))::int AS in_transit,
+             COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int AS delivered,
+             COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int AS returned
+           FROM parcels
+           WHERE ${pChartConds.join(' AND ')}`,
+          pChartParams
+        ),
+        db.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE is_completed = TRUE)::int AS completed,
+             COUNT(*) FILTER (WHERE is_completed = FALSE AND status <> 'Follow-up Pending' AND follow_up_date IS NULL)::int AS pending,
+             COUNT(*) FILTER (WHERE is_completed = FALSE AND (status = 'Follow-up Pending' OR follow_up_date IS NOT NULL))::int AS callback,
+             COUNT(*) FILTER (WHERE is_completed = FALSE AND status = 'Not Called')::int AS not_answered
+           FROM devotee_calling_assignments
+           WHERE ${cDevConds.join(' AND ')}`,
+          cParams
+        ),
+        db.query(
+          `SELECT
+             calling_type,
+             COUNT(*) FILTER (WHERE is_completed = TRUE)::int AS completed,
+             COUNT(*) FILTER (WHERE is_completed = FALSE AND status NOT IN ('Call Back Required', 'Not Reachable', 'Switched Off', 'Busy', 'Not Called'))::int AS pending,
+             COUNT(*) FILTER (WHERE is_completed = FALSE AND status = 'Call Back Required')::int AS callback,
+             COUNT(*) FILTER (WHERE is_completed = FALSE AND status IN ('Not Called', 'Not Reachable', 'Switched Off', 'Busy'))::int AS not_answered
+           FROM parcel_calling_entries
+           WHERE ${cParConds.join(' AND ')}
+           GROUP BY calling_type`,
+          cParams
+        ),
+        db.query(
+          `SELECT COUNT(*)::int AS unread FROM seva_notifications WHERE recipient_user_id = $1 AND is_read = FALSE`,
+          [user.id]
+        ),
+        db.query(
+          `SELECT id, user_name, action, entity_type, entity_id, details, created_at
+             FROM audit_logs
+            ${isAdmin ? '' : 'WHERE user_id = $1'}
+            ORDER BY id DESC
+            LIMIT $${isAdmin ? 1 : 2} OFFSET $${isAdmin ? 2 : 3}`,
+          isAdmin ? [activityLimit, activityOffset] : [user.id, activityLimit, activityOffset]
+        ),
+        db.query(
+          `SELECT COUNT(*)::int AS total FROM audit_logs ${isAdmin ? '' : 'WHERE user_id = $1'}`,
+          isAdmin ? [] : [user.id]
+        ),
+      ]);
+
+      const val = (r, fallback) => (r.status === 'fulfilled' ? r.value : fallback);
+      const appStats = val(appStatsRes, { rows: [{}] }).rows[0] || {};
+      const pOv = val(parcelOverviewRes, { rows: [{}] }).rows[0] || {};
+      const devCall = val(devCallRes, { rows: [{}] }).rows[0] || {};
+      const parCall = val(parCallRes, { rows: [{}] }).rows[0] || {};
+      const sevaTasks = val(sevaTasksRes, { rows: [{}] }).rows[0] || {};
+      const removalsCount = val(removalsRes, { rows: [{ count: 0 }] }).rows[0]?.count || 0;
+      const staffWorkload = val(staffWorkloadRes, { rows: [] }).rows || [];
+      const staffOptions = val(staffListRes, { rows: [] }).rows || [];
+      const growthSeries = val(growthTrendRes, { rows: [] }).rows || [];
+      const parcelChart = val(parcelChartRes, { rows: [{}] }).rows[0] || {};
+      const cDev = val(callingChartDevRes, { rows: [{}] }).rows[0] || {};
+      const cParRows = val(callingChartParRes, { rows: [] }).rows || [];
+      const unreadNotifs = val(notifRes, { rows: [{ unread: 0 }] }).rows[0]?.unread || 0;
+      const auditRows = val(auditRes, { rows: [] }).rows || [];
+      const auditTotal = val(auditCountRes, { rows: [{ total: 0 }] }).rows[0]?.total || 0;
+
+      const cPre = cParRows.find((r) => r.calling_type === 'Pre-Calling') || {};
+      const cPost = cParRows.find((r) => r.calling_type === 'Post-Calling') || {};
+
+      let callingPerf = { completed: 0, pending: 0, callback: 0, notAnswered: 0 };
+      if (callingCategory === 'sambandha') {
+        callingPerf = {
+          completed: cDev.completed || 0,
+          pending: cDev.pending || 0,
+          callback: cDev.callback || 0,
+          notAnswered: cDev.not_answered || 0,
+        };
+      } else if (callingCategory === 'prasthana') {
+        callingPerf = {
+          completed: cPre.completed || 0,
+          pending: cPre.pending || 0,
+          callback: cPre.callback || 0,
+          notAnswered: cPre.not_answered || 0,
+        };
+      } else if (callingCategory === 'prapti') {
+        callingPerf = {
+          completed: cPost.completed || 0,
+          pending: cPost.pending || 0,
+          callback: cPost.callback || 0,
+          notAnswered: cPost.not_answered || 0,
+        };
+      } else {
+        callingPerf = {
+          completed: (cDev.completed || 0) + (cPre.completed || 0) + (cPost.completed || 0),
+          pending: (cDev.pending || 0) + (cPre.pending || 0) + (cPost.pending || 0),
+          callback: (cDev.callback || 0) + (cPre.callback || 0) + (cPost.callback || 0),
+          notAnswered: (cDev.not_answered || 0) + (cPre.not_answered || 0) + (cPost.not_answered || 0),
+        };
+      }
+
+      const [monthlyDevCallRes, monthlyParCallRes] = await Promise.allSettled([
+        db.query(
+          `SELECT EXTRACT(MONTH FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int AS month,
+                  COUNT(*)::int AS count
+             FROM devotee_calling_assignments
+            WHERE EXTRACT(YEAR FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int = $1
+            GROUP BY month`,
+          [currentYear]
+        ),
+        db.query(
+          `SELECT EXTRACT(MONTH FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int AS month,
+                  COUNT(*)::int AS count
+             FROM parcel_calling_entries
+            WHERE EXTRACT(YEAR FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int = $1
+            GROUP BY month`,
+          [currentYear]
+        ),
+      ]);
+      const monthlyCalling = Array.from({ length: 12 }, (_, idx) => ({
+        month: idx + 1,
+        shortName: MONTH_NAMES[idx].slice(0, 3),
+        name: MONTH_NAMES[idx],
+        count: 0,
+      }));
+      for (const r of (monthlyDevCallRes.status === 'fulfilled' ? monthlyDevCallRes.value.rows : [])) {
+        if (r.month >= 1 && r.month <= 12) monthlyCalling[r.month - 1].count += r.count;
+      }
+      for (const r of (monthlyParCallRes.status === 'fulfilled' ? monthlyParCallRes.value.rows : [])) {
+        if (r.month >= 1 && r.month <= 12) monthlyCalling[r.month - 1].count += r.count;
+      }
+
+      const pct = (done, total) => (total > 0 ? Math.round((done / total) * 100) : 0);
+
+      res.json({
+        generatedAt: new Date().toISOString(),
+        kpi: {
+          totalDevotees: can('devotees') ? rows.length : null,
+          activeDevotees: can('devotees') ? verifiedCount : null,
+          newRegistrations: can('applications') ? (appStats.pending ?? 0) : null,
+          callingPending:
+            (can('devotee_calling') ? (devCall.pending || 0) : 0) +
+            (can('parcel_calling') ? ((parCall.pre_pending || 0) + (parCall.post_pending || 0)) : 0),
+          parcelPending: can('parcels') ? (pOv.pending ?? 0) : null,
+          parcelsInTransit: can('parcels') ? ((pOv.in_transit || 0) + (pOv.dispatched || 0)) : null,
+          todayBirthdays: can('birthdays') || can('devotees') ? todayBirthdaysCount : null,
+          todayAnniversaries: can('anniversaries') || can('devotees') ? todayAnniversariesCount : null,
+        },
+        dailySeva: {
+          sambandha: can('devotee_calling')
+            ? {
+                total: devCall.total || 0,
+                completed: devCall.completed || 0,
+                pending: devCall.pending || 0,
+                followUp: devCall.followup || 0,
+                pct: pct(devCall.completed || 0, devCall.total || 0),
+              }
+            : null,
+          prasthana: can('parcel_calling')
+            ? {
+                total: parCall.pre_total || 0,
+                completed: parCall.pre_completed || 0,
+                pending: parCall.pre_pending || 0,
+                pct: pct(parCall.pre_completed || 0, parCall.pre_total || 0),
+              }
+            : null,
+          prapti: can('parcel_calling')
+            ? {
+                total: parCall.post_total || 0,
+                completed: parCall.post_completed || 0,
+                pending: parCall.post_pending || 0,
+                pct: pct(parCall.post_completed || 0, parCall.post_total || 0),
+              }
+            : null,
+          tasks: {
+            todayAssigned: sevaTasks.today_assigned || 0,
+            unassigned: sevaTasks.unassigned || 0,
+            overdue: sevaTasks.overdue || 0,
+            active: sevaTasks.active || 0,
+          },
+          staffWorkload,
+        },
+        parcelOverview: can('parcels')
+          ? {
+              total: pOv.total || 0,
+              localDelivery: pOv.local_delivery || 0,
+              courier: pOv.courier || 0,
+              pending: pOv.pending || 0,
+              dispatched: pOv.dispatched || 0,
+              inTransit: pOv.in_transit || 0,
+              delivered: pOv.delivered || 0,
+              returnedFailed: pOv.returned_failed || 0,
+            }
+          : null,
+        celebrations: {
+          todayBirthdaysCount,
+          todayAnniversariesCount,
+          upcomingBirthdaysCount,
+          upcomingAnniversariesCount,
+          wishesPending,
+          wishesSent,
+        },
+        alerts: {
+          pendingApplications: can('applications') ? (appStats.pending || 0) : null,
+          pendingRemovals: can('removals') ? removalsCount : null,
+          unverifiedAddresses: can('devotees_edit') || can('devotees') ? unverifiedCount : null,
+          unassignedSeva: can('seva_manage') ? (sevaTasks.unassigned || 0) : null,
+          overdueTasks: can('seva_manage') || can('seva_view') ? (sevaTasks.overdue || 0) : null,
+          courierUpdatesNeeded: can('parcels_dispatch') || can('parcels') ? (pOv.courier_no_awb || 0) : null,
+          unreadNotifications: unreadNotifs,
+        },
+        charts: {
+          monthlyBirthdays,
+          monthlyAnniversaries,
+          monthlyCalling,
+          devoteeGrowth: can('applications') || can('devotees') ? growthSeries : [],
+          callingPerformance: callingPerf,
+          staffOptions,
+          parcelPerformance: can('parcels')
+            ? {
+                pending: parcelChart.pending || 0,
+                dispatched: parcelChart.dispatched || 0,
+                inTransit: parcelChart.in_transit || 0,
+                delivered: parcelChart.delivered || 0,
+                returned: parcelChart.returned || 0,
+              }
+            : null,
+        },
+        recentActivity: {
+          items: auditRows,
+          total: auditTotal,
+          page: activityPage,
+          totalPages: Math.max(1, Math.ceil(auditTotal / activityLimit)),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 
