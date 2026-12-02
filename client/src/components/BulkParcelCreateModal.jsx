@@ -45,7 +45,12 @@ export default function BulkParcelCreateModal({
   sourceLabel = 'Celebration',
   onCompleted,
 }) {
-  const [category, setCategory] = useState(CATEGORIES[0].value);
+  const defaultCategory = String(sourceLabel || '')
+    .toLowerCase()
+    .includes('anniversary')
+    ? 'Anniversary Parcel'
+    : CATEGORIES[0].value;
+  const [category, setCategory] = useState(defaultCategory);
   const [method, setMethod] = useState('self_delivery');
   const [occasion, setOccasion] = useState(defaultOccasion);
   const [deliveryDate, setDeliveryDate] = useState('');
@@ -56,7 +61,7 @@ export default function BulkParcelCreateModal({
 
   useEffect(() => {
     if (!open) return;
-    setCategory(CATEGORIES[0].value);
+    setCategory(defaultCategory);
     setMethod('self_delivery');
     setOccasion(defaultOccasion);
     setDeliveryDate('');
@@ -64,7 +69,7 @@ export default function BulkParcelCreateModal({
     setBusy(false);
     setError('');
     setResult(null);
-  }, [open, defaultOccasion]);
+  }, [open, defaultOccasion, defaultCategory]);
 
   useEffect(() => {
     if (!open) return;

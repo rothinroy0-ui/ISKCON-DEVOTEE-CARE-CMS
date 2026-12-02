@@ -101,6 +101,8 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     wish_gift_status,
     wish_wished_at,
     parcel_gift_status,
+    birthday_parcel_created,
+    anniversary_parcel_created,
     removed_categories: _joinedRemoved,
     deleted_at: _deletedAt,
     deleted_by_name: _deletedBy,
@@ -134,6 +136,8 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     // the real delivery month instead of the report generation month.
     wished_at: wish_wished_at || null,
     gift_status: parcelMap.get(row.id) || wishRow?.gift_status || 'none',
+    birthday_parcel_created: Boolean(birthday_parcel_created),
+    anniversary_parcel_created: Boolean(anniversary_parcel_created),
     removed_categories: removedMap.get(row.id) || [],
   };
 }
