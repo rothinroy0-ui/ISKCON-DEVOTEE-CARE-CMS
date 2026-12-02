@@ -212,7 +212,7 @@ export default function App() {
                       : activePage
                   }
                   items={[
-                    { id: 'calling-devotee', label: t.navDevoteeCalling || 'Devotee Calling', icon: Phone, perm: 'devotee_calling', color: 'sky' },
+                    { id: 'calling-devotee', label: 'Devotee Calling Seva', icon: Phone, perm: 'devotee_calling', color: 'sky' },
                     { id: 'calling-parcel-pre', label: 'Pre-Calling', icon: PhoneCall, perm: 'parcel_calling', color: 'amber' },
                     { id: 'calling-parcel-post', label: 'Post-Calling', icon: PhoneCall, perm: 'parcel_calling', color: 'emerald' },
                   ]}

@@ -137,7 +137,7 @@ export default function Layout({
   ].filter((item) => hasPermission(user, item.perm));
 
   const callingItems = [
-    { id: 'calling-devotee', label: t.navDevoteeCalling || 'Devotee Calling', icon: Phone, perm: 'devotee_calling' },
+    { id: 'calling-devotee', label: 'Devotee Calling Seva', icon: Phone, perm: 'devotee_calling' },
     { id: 'calling-parcel', label: t.navParcelCalling || 'Parcel Calling', icon: PhoneCall, perm: 'parcel_calling' },
   ].filter((item) => hasPermission(user, item.perm));
 
