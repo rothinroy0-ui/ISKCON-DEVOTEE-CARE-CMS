@@ -608,16 +608,32 @@ export default function Anniversaries({ user, t }) {
       </div>
 
       {/* Filters Panel */}
-      <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              🗓️ Month View:
+      <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+        <div className="divide-y divide-slate-100">
+          <div className="flex flex-col gap-1.5 py-2.5 first:pt-0 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
+              Search Devotees
+            </label>
+            <div className="relative w-full sm:max-w-xl">
+              <Search className="absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Name, spouse, phone, city..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 py-1.5 pr-2.5 pl-8 text-xs focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
+              Month View
             </label>
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Months</option>
               {monthlyCounts.map((m) => (
@@ -628,162 +644,14 @@ export default function Anniversaries({ user, t }) {
             </select>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              📮 PIN Code Filter:
-            </label>
-            <select
-              value={selectedPin}
-              onChange={(e) => setSelectedPin(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="all">All PIN Codes</option>
-              {pinOptions.map((p) => (
-                <option key={p.pin} value={p.pin}>
-                  {p.pin} ({p.count})
-                </option>
-              ))}
-              {noPinCount > 0 && (
-                <option value="none">PIN not available ({noPinCount})</option>
-              )}
-            </select>
-          </div>
-
-          <div className="relative" ref={cityDropdownRef}>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              📍 City Filter:
-            </label>
-            <button
-              type="button"
-              onClick={() => setCityDropdownOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-800 hover:border-slate-400 focus:border-indigo-500 focus:outline-none"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
-                <span className="truncate">
-                  {selectedCities.length === 0
-                    ? 'All Cities'
-                    : selectedCities.length <= 2
-                    ? selectedCities.join(', ')
-                    : `${selectedCities.length} cities selected`}
-                </span>
-              </span>
-              <ChevronDown
-                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
-                  cityDropdownOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {cityDropdownOpen && (
-              <div className="absolute left-0 z-40 mt-2 w-full min-w-[280px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
-                <div className="border-b border-slate-100 p-2.5">
-                  <input
-                    type="text"
-                    value={citySearch}
-                    onChange={(e) => setCitySearch(e.target.value)}
-                    placeholder="Search city (e.g. dur, ban)..."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedCities(filteredCityOptions.map((c) => c.name))
-                    }
-                    className="text-rose-600 hover:text-rose-700"
-                  >
-                    Select all
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCities([])}
-                    className="text-slate-500 hover:text-slate-700"
-                  >
-                    Clear
-                  </button>
-                </div>
-
-                <div className="max-h-60 overflow-y-auto py-1">
-                  {filteredCityOptions.length === 0 ? (
-                    <div className="px-3.5 py-4 text-center text-xs text-slate-400">
-                      No matching cities
-                    </div>
-                  ) : (
-                    filteredCityOptions.map((city) => {
-                      const checked = selectedCities.includes(city.name);
-                      return (
-                        <label
-                          key={city.name}
-                          className="flex cursor-pointer items-center justify-between px-3.5 py-2 text-sm hover:bg-slate-50"
-                        >
-                          <span className="flex items-center gap-2.5 text-slate-800">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleCity(city.name)}
-                              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                            />
-                            <span>{city.name}</span>
-                          </span>
-                          <span className="text-xs font-medium text-slate-400">
-                            {city.count}
-                          </span>
-                        </label>
-                      );
-                    })
-                  )}
-                </div>
-
-                <div className="border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-500">
-                  {cityOptions.length} cities — click a city to add or remove it
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Search Anniversary Devotees:
-            </label>
-            <div className="relative">
-              <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search by name, spouse, phone, city, or PIN..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              🔎 Area Search:
-            </label>
-            <div className="relative">
-              <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search area / locality..."
-                value={areaSearch}
-                onChange={(e) => setAreaSearch(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Verification:
+          <div className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
+              Verification
             </label>
             <select
               value={verifiedFilter}
               onChange={(e) => setVerifiedFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Verification</option>
               <option value="verified">Verified</option>
@@ -791,14 +659,14 @@ export default function Anniversaries({ user, t }) {
             </select>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              📦 Parcel Status:
+          <div className="flex flex-col gap-1.5 py-2.5 last:pb-0 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
+              Parcel Stage
             </label>
             <select
               value={parcelFilter}
               onChange={(e) => setParcelFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Parcels</option>
               <option value="created">Parcel Created</option>

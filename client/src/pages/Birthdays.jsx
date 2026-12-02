@@ -641,12 +641,12 @@ export default function Birthdays({ user, t }) {
 
       {/* Filters Panel */}
       <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+        <div className="divide-y divide-slate-100">
+          <div className="flex flex-col gap-1.5 py-2.5 first:pt-0 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
               Search Devotees
             </label>
-            <div className="relative">
+            <div className="relative w-full sm:max-w-xl">
               <Search className="absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
@@ -658,14 +658,14 @@ export default function Birthdays({ user, t }) {
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+          <div className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
               Month View
             </label>
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Months</option>
               {monthlyCounts.map((m) => (
@@ -676,14 +676,14 @@ export default function Birthdays({ user, t }) {
             </select>
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+          <div className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
               Verification
             </label>
             <select
               value={verifiedFilter}
               onChange={(e) => setVerifiedFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Verification</option>
               <option value="verified">Verified</option>
@@ -691,14 +691,14 @@ export default function Birthdays({ user, t }) {
             </select>
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+          <div className="flex flex-col gap-1.5 py-2.5 last:pb-0 sm:flex-row sm:items-center sm:gap-4">
+            <label className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44">
               Parcel Stage
             </label>
             <select
               value={parcelFilter}
               onChange={(e) => setParcelFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Parcels</option>
               <option value="created">Parcel Created</option>
