@@ -584,7 +584,21 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                  dl.latitude,
                  dl.longitude,
                  pt.trip_code,
-                 pt.trip_name
+                 pt.trip_name,
+                 COALESCE(
+                   (SELECT MAX(ph.created_at) FROM parcel_history ph
+                     WHERE ph.parcel_id = p.id
+                       AND (ph.to_status IN ('Volunteer Assigned', 'Out for Delivery', 'Dispatched', 'Handed Over')
+                            OR ph.action ILIKE '%ASSIGN%')),
+                   p.dispatch_date::timestamptz,
+                   CASE WHEN p.assigned_volunteer_id IS NOT NULL THEN p.updated_at ELSE NULL END
+                 ) AS assigned_at,
+                 COALESCE(
+                   (SELECT MAX(ph.created_at) FROM parcel_history ph
+                     WHERE ph.parcel_id = p.id AND ph.to_status = 'Delivered'),
+                   p.delivery_date::timestamptz,
+                   CASE WHEN p.workflow_status = 'Delivered' OR p.gift_status = 'delivered' THEN p.updated_at ELSE NULL END
+                 ) AS delivered_at
           FROM parcels p
           LEFT JOIN devotee_data d ON d.id = p.devotee_id
           LEFT JOIN devotee_locations dl ON dl.devotee_id = p.devotee_id AND dl.failed = FALSE

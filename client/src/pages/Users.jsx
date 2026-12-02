@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { UserPlus, Pencil, Trash2, ShieldCheck } from 'lucide-react';
+import { UserPlus, Pencil, Trash2, ShieldCheck, MessageCircle, Phone } from 'lucide-react';
 import { apiRequest } from '../api';
 import UserModal from '../components/UserModal';
 import { useToast } from '../components/Toast';
@@ -44,6 +44,49 @@ export default function Users({ currentUser, t }) {
       toast.success('New user saved successfully!');
     }
     await loadUsers();
+  };
+
+  const handleSendSevaWhatsApp = async (u) => {
+    const digitsOnly = String(u.phone || '').replace(/\D/g, '');
+    if (digitsOnly.length < 10) {
+      setEditing(u);
+      setModalOpen(true);
+      toast.info(`Please add a mobile number for ${u.name} first.`);
+      return;
+    }
+    const normalized =
+      digitsOnly.length === 10
+        ? `91${digitsOnly}`
+        : digitsOnly.startsWith('0')
+        ? `91${digitsOnly.slice(1)}`
+        : digitsOnly;
+    try {
+      const res = await apiRequest(`/api/users/${u.id}/sevas`, { cache: false });
+      const sevas = res?.sevas || [];
+      const mySevaUrl = `${window.location.origin}/?page=seva-requests`;
+      const sevaLines = sevas.length
+        ? sevas
+            .map(
+              (s, idx) =>
+                `${idx + 1}. ${s.seva_title}${s.due_date ? ` (Due: ${String(s.due_date).slice(0, 10)})` : ''} [${s.status}]`
+            )
+            .join('\n')
+        : 'Your Seva portal is ready.';
+      const msg = [
+        `Hare Krishna ${u.name} Ji!`,
+        '',
+        sevas.length ? 'Your Assigned Seva(s):' : '',
+        sevaLines,
+        '',
+        `Open My Seva directly: ${mySevaUrl}`,
+      ]
+        .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+        .join('\n');
+      window.open(`https://wa.me/${normalized}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+      toast.success(`Opening WhatsApp for ${u.name}...`);
+    } catch (err) {
+      toast.error(err.message || 'Failed to load assigned sevas');
+    }
   };
 
   const handleDelete = async (u) => {
@@ -99,6 +142,7 @@ export default function Users({ currentUser, t }) {
                 <th className="px-4 py-3.5">SL NO</th>
                 <th className="px-5 py-3.5">{t.fullName}</th>
                 <th className="px-5 py-3.5">{t.username}</th>
+                <th className="px-5 py-3.5">Mobile / WhatsApp</th>
                 <th className="px-5 py-3.5">{t.role}</th>
                 <th className="px-5 py-3.5">{t.status}</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
@@ -107,7 +151,7 @@ export default function Users({ currentUser, t }) {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-slate-500">
+                  <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
                     Loading...
                   </td>
                 </tr>
@@ -122,6 +166,36 @@ export default function Users({ currentUser, t }) {
                       {u.email && <div className="text-xs text-slate-400">{u.email}</div>}
                     </td>
                     <td className="px-5 py-4 text-slate-600">@{u.username}</td>
+                    <td className="px-5 py-4">
+                      {u.phone ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-slate-700">
+                            <Phone className="h-3 w-3 text-slate-400" />
+                            {u.phone}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleSendSevaWhatsApp(u)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                            title="Send assigned Seva & portal link on WhatsApp"
+                          >
+                            <MessageCircle className="h-3 w-3" />
+                            WhatsApp Seva
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(u);
+                            setModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-dashed border-indigo-300 bg-indigo-50/50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          <Phone className="h-3 w-3" />+ Add Mobile
+                        </button>
+                      )}
+                    </td>
                     <td className="px-5 py-4">
                       <span
                         className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${

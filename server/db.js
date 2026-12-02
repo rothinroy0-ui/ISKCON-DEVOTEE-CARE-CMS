@@ -168,6 +168,7 @@ async function initDb() {
     );
 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
     ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS devotee_id TEXT;
     ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS sl_no INTEGER;
     ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE;

@@ -109,7 +109,16 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                   WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_outcome,
                 (SELECT l.called_at FROM devotee_call_logs l
                   WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_called_at,
-                (SELECT COUNT(*)::int FROM devotee_call_logs l WHERE l.devotee_id = d.id) AS call_count
+                (SELECT COUNT(*)::int FROM devotee_call_logs l WHERE l.devotee_id = d.id) AS call_count,
+                (SELECT p2.parcel_category FROM parcels p2
+                  WHERE p2.devotee_id = d.id AND COALESCE(p2.is_archived, FALSE) = FALSE
+                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date, p2.created_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_category,
+                (SELECT p2.occasion FROM parcels p2
+                  WHERE p2.devotee_id = d.id AND COALESCE(p2.is_archived, FALSE) = FALSE
+                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date, p2.created_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_occasion,
+                (SELECT COALESCE(p2.delivery_date, p2.created_at::date) FROM parcels p2
+                  WHERE p2.devotee_id = d.id AND COALESCE(p2.is_archived, FALSE) = FALSE
+                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date, p2.created_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_date
            FROM devotee_calling_assignments a
            JOIN devotee_data d ON d.id = a.devotee_id
            LEFT JOIN users u ON u.id = a.assigned_to
@@ -590,6 +599,9 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 p.town_city,
                 p.full_address,
                 p.parcel_category,
+                p.occasion,
+                p.parcel_year,
+                p.delivery_date,
                 p.workflow_status,
                 p.gift_status,
                 p.delivery_method,

@@ -945,10 +945,10 @@ export default function SevaManagement({ user, t }) {
   };
 
   const handleSendSevaReminder = (row) => {
-    const rawPhone = row.contact_no || row.whatsapp_no || row.phone || '';
+    const rawPhone = row.assigned_to_phone || row.contact_no || row.whatsapp_no || row.phone || '';
     const digitsOnly = String(rawPhone || '').replace(/\D/g, '');
     if (digitsOnly.length < 10) {
-      toast.error(`No WhatsApp number found for seva "${row.seva_title || ''}". Please add the number first.`);
+      toast.error(`No WhatsApp number found for "${row.user_name || row.seva_title || ''}". Please add mobile number in User Care or Profile.`);
       return;
     }
     const normalized =
@@ -957,11 +957,12 @@ export default function SevaManagement({ user, t }) {
         : digitsOnly.startsWith('0')
         ? `91${digitsOnly.slice(1)}`
         : digitsOnly;
-    const message = `Hare Krishna, this is a friendly reminder for your seva: "${row.seva_title || 'this seva'}"${
-      row.due_date ? ` due on ${row.due_date}` : ''
-    }. Please do the needful.`;
+    const mySevaUrl = `${window.location.origin}/?page=seva-requests`;
+    const message = `Hare Krishna${row.user_name ? ` ${row.user_name} Ji` : ''}, you have been assigned Seva: "${row.seva_title || 'this seva'}"${
+      row.due_date ? ` (Due: ${row.due_date})` : ''
+    }.\n\nOpen My Seva directly: ${mySevaUrl}`;
     window.open(`https://wa.me/${normalized}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
-    toast.success(`Opening WhatsApp reminder chat for "${row.seva_title || 'this seva'}"...`);
+    toast.success(`Opening WhatsApp chat for "${row.seva_title || 'this seva'}"...`);
   };
 
   const handleCancelSeva = async () => {

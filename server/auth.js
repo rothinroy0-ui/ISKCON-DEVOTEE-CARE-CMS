@@ -209,7 +209,7 @@ function createAuthMiddleware(db) {
       }
 
       const result = await db.query(
-        'SELECT id, name, username, email, role, permissions, is_active FROM users WHERE id = $1',
+        'SELECT id, name, username, email, phone, role, permissions, is_active FROM users WHERE id = $1',
         [payload.id]
       );
       const user = result.rows[0];

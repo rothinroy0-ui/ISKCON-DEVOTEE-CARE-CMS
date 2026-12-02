@@ -18,11 +18,18 @@ function sanitizePermissions(perms, role) {
 function createUserRoutes(db, { requireAuth, requirePermission }) {
   const router = express.Router();
   router.use(requireAuth, requirePermission('users'));
+  let phoneColReady = false;
+  const ensurePhoneCol = async () => {
+    if (phoneColReady) return;
+    await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT');
+    phoneColReady = true;
+  };
 
   router.get('/', async (_req, res, next) => {
     try {
+      await ensurePhoneCol();
       const result = await db.query(
-        'SELECT id, name, username, email, role, permissions, is_active, created_at, updated_at FROM users ORDER BY id ASC'
+        'SELECT id, name, username, email, phone, role, permissions, is_active, created_at, updated_at FROM users ORDER BY id ASC'
       );
       res.json({
         users: result.rows.map((u) => ({
@@ -35,9 +42,30 @@ function createUserRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  router.get('/:id/sevas', async (req, res, next) => {
+    try {
+      const userId = Number(req.params.id);
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: 'Invalid user id' });
+      }
+      const result = await db.query(
+        `SELECT id, seva_code, seva_title, status, due_date, priority
+           FROM seva_assignments
+          WHERE assigned_to = $1
+            AND status IN ('Assigned', 'Accepted', 'In Progress')
+          ORDER BY due_date ASC NULLS LAST, id DESC`,
+        [userId]
+      );
+      res.json({ sevas: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post('/', async (req, res, next) => {
     try {
-      const { name, username, email, password, role, permissions } = req.body || {};
+      await ensurePhoneCol();
+      const { name, username, email, phone, password, role, permissions } = req.body || {};
       if (!name || !username || !password) {
         return res.status(400).json({ error: 'Name, username, and password are required' });
       }
@@ -55,13 +83,14 @@ function createUserRoutes(db, { requireAuth, requirePermission }) {
       }
 
       const inserted = await db.query(
-        `INSERT INTO users (name, username, email, password_hash, role, permissions, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-         RETURNING id, name, username, email, role, permissions, is_active, created_at, updated_at`,
+        `INSERT INTO users (name, username, email, phone, password_hash, role, permissions, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+         RETURNING id, name, username, email, phone, role, permissions, is_active, created_at, updated_at`,
         [
           String(name).trim(),
           cleanUsername,
           email ? String(email).trim() : null,
+          phone ? String(phone).trim() : null,
           hashPassword(String(password)),
           validRole,
           permsJson,
@@ -81,6 +110,7 @@ function createUserRoutes(db, { requireAuth, requirePermission }) {
 
   router.put('/:id', async (req, res, next) => {
     try {
+      await ensurePhoneCol();
       const userId = Number(req.params.id);
       const existingRes = await db.query('SELECT * FROM users WHERE id = $1', [userId]);
       const existing = existingRes.rows[0];
@@ -88,9 +118,10 @@ function createUserRoutes(db, { requireAuth, requirePermission }) {
         return res.status(404).json({ error: 'User not found' });
       }
 
-      const { name, email, role, permissions, is_active, password } = req.body || {};
+      const { name, email, phone, role, permissions, is_active, password } = req.body || {};
       const nextName = name !== undefined ? String(name).trim() : existing.name;
       const nextEmail = email !== undefined ? (email ? String(email).trim() : null) : existing.email;
+      const nextPhone = phone !== undefined ? (phone ? String(phone).trim() : null) : existing.phone;
       const nextRole = role && ['admin', 'staff', 'editor', 'data_operator', 'viewer'].includes(role) ? role : existing.role;
       const nextActive = is_active !== undefined ? Boolean(is_active) : existing.is_active;
       const nextPerms =
@@ -115,10 +146,10 @@ function createUserRoutes(db, { requireAuth, requirePermission }) {
 
       const updatedRes = await db.query(
         `UPDATE users
-         SET name = $1, email = $2, role = $3, permissions = $4, is_active = $5, password_hash = $6, updated_at = NOW()
-         WHERE id = $7
-         RETURNING id, name, username, email, role, permissions, is_active, created_at, updated_at`,
-        [nextName, nextEmail, nextRole, nextPerms, nextActive, nextHash, userId]
+         SET name = $1, email = $2, phone = $3, role = $4, permissions = $5, is_active = $6, password_hash = $7, updated_at = NOW()
+         WHERE id = $8
+         RETURNING id, name, username, email, phone, role, permissions, is_active, created_at, updated_at`,
+        [nextName, nextEmail, nextPhone, nextRole, nextPerms, nextActive, nextHash, userId]
       );
       const updated = {
         ...updatedRes.rows[0],

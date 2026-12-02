@@ -367,7 +367,7 @@ export async function exportParcelsPdf(
   ]);
   const watermarkLogo = await getWatermarkLogoDataUrl().catch(() => null);
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 24;
@@ -410,6 +410,22 @@ export async function exportParcelsPdf(
   doc.line(margin, headerLineY, pageWidth - margin, headerLineY);
 
   const cell = (value) => String(value ?? '').replace(/\r?\n/g, ' ').trim();
+  const formatPdfTime = (raw) => {
+    if (!raw) return '—';
+    const s = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return formatReadableDate(s) || s;
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return s;
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata',
+    });
+  };
 
   autoTable(doc, {
     startY: tableStartY,
@@ -420,6 +436,8 @@ export async function exportParcelsPdf(
       'MOBILE NUMBER',
       'CITY',
       'ADDRESS',
+      'ASSIGNMENT TIME',
+      'DELIVERY TIME',
     ]],
     body: rows.map((p, idx) => [
       String(idx + 1),
@@ -428,6 +446,8 @@ export async function exportParcelsPdf(
       cell(p.contact_no || p.whatsapp_no),
       cell(p.town_city),
       cell([p.full_address, p.town_city].filter(Boolean).join(', ')),
+      cell(formatPdfTime(p.assigned_at || p.dispatch_date)),
+      cell(formatPdfTime(p.delivered_at || p.delivery_date)),
     ]),
     theme: 'grid',
     styles: {
@@ -455,11 +475,13 @@ export async function exportParcelsPdf(
     tableWidth: 'auto',
     columnStyles: {
       0: { halign: 'center' },
-      1: { minCellWidth: 95 },
-      2: { halign: 'center', minCellWidth: 75 },
-      3: { halign: 'center', minCellWidth: 80 },
-      4: { minCellWidth: 70 },
+      1: { minCellWidth: 90 },
+      2: { halign: 'center', minCellWidth: 68 },
+      3: { halign: 'center', minCellWidth: 74 },
+      4: { minCellWidth: 65 },
       5: { minCellWidth: 130 },
+      6: { halign: 'center', minCellWidth: 82 },
+      7: { halign: 'center', minCellWidth: 82 },
     },
     margin: { left: margin, right: margin, bottom: 36 },
     didDrawPage: () => {

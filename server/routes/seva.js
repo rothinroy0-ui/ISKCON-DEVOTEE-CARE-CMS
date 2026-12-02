@@ -7,7 +7,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TERMINAL_STATUSES = ['Completed', 'Rejected', 'Cancelled'];
 
 const ASSIGNMENT_SELECT = `
-  SELECT s.*, u.name AS user_name, a.name AS assigned_by_name
+  SELECT s.*, u.name AS user_name, u.phone AS assigned_to_phone, a.name AS assigned_by_name
     FROM seva_assignments s
     LEFT JOIN users u ON u.id = s.assigned_to
     LEFT JOIN users a ON a.id = s.assigned_by
@@ -397,7 +397,7 @@ function createSevaRoutes(db, { requireAuth, requirePermission } = {}) {
   router.get('/admin/users', adminOnly, async (_req, res, next) => {
     try {
       const result = await db.query(
-        `SELECT id, name, username, role, is_active
+        `SELECT id, name, username, phone, role, is_active
            FROM users
           WHERE is_active = TRUE
           ORDER BY name ASC`

@@ -19,6 +19,20 @@ import VerifiedBadge from '../components/VerifiedBadge';
 import { exportStandardReportPdf } from '../utils/pdfExport';
 
 const TABS = ['Pre-Calling', 'Post-Calling'];
+
+const getParcelMonthInfo = (p) => {
+  const raw = p.entry_created_at || p.pre_created_at || p.delivery_date || p.completed_at;
+  if (!raw) return { key: '', label: '—', shortLabel: '—' };
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return { key: '', label: '—', shortLabel: '—' };
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  return {
+    key: `${year}-${month}`,
+    label: d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+    shortLabel: d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+  };
+};
 const PARCEL_OUTCOMES = [
   'Not Called',
   'Reached',
@@ -53,7 +67,8 @@ export default function CallingParcel({ user, fixedTab }) {
   const setTab = (next) => {
     if (!fixedTab) setInternalTab(next);
   };
-  const [completionFilter, setCompletionFilter] = useState('all');
+  const [completionFilter, setCompletionFilter] = useState('pending');
+  const [monthFilter, setMonthFilter] = useState('all');
   const [callerFilter, setCallerFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
 
@@ -117,10 +132,22 @@ export default function CallingParcel({ user, fixedTab }) {
     load();
   }, []);
 
+  const monthOptions = useMemo(() => {
+    const map = new Map();
+    parcels.forEach((p) => {
+      if (p.calling_type !== tab) return;
+      const info = getParcelMonthInfo(p);
+      if (info.key && !map.has(info.key)) map.set(info.key, info.label);
+    });
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [parcels, tab]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return parcels.filter((p) => {
       if (p.calling_type !== tab) return false;
+      const monthInfo = getParcelMonthInfo(p);
+      if (monthFilter !== 'all' && monthInfo.key !== monthFilter) return false;
       if (completionFilter === 'pending' && p.is_completed) return false;
       if (completionFilter === 'completed' && !p.is_completed) return false;
       if (callerFilter !== 'all') {
@@ -138,15 +165,18 @@ export default function CallingParcel({ user, fixedTab }) {
         p.town_city,
         p.full_address,
         p.parcel_category,
+        p.occasion,
         p.workflow_status,
         p.assigned_to_name,
+        monthInfo.label,
+        monthInfo.shortLabel,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [parcels, tab, search, completionFilter, callerFilter]);
+  }, [parcels, tab, search, monthFilter, completionFilter, callerFilter]);
 
   const submitLog = async (e) => {
     e.preventDefault();
@@ -465,22 +495,74 @@ export default function CallingParcel({ user, fixedTab }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+        <button
+          type="button"
+          onClick={() => {
+            if (!fixedTab) setTab('Pre-Calling');
+            setCompletionFilter('pending');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl p-4 text-left shadow-sm transition ${
+            tab === 'Pre-Calling' && completionFilter === 'pending'
+              ? 'bg-amber-50/70 ring-2 ring-amber-500'
+              : 'bg-white ring-1 ring-slate-200/80 hover:ring-amber-300'
+          }`}
+        >
           <p className="text-xs font-semibold text-slate-500">Pre-Calling Pending</p>
           <p className="mt-1 text-2xl font-bold text-amber-700">{summary?.pre_pending ?? 0}</p>
-        </div>
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!fixedTab) setTab('Pre-Calling');
+            setCompletionFilter('completed');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl p-4 text-left shadow-sm transition ${
+            tab === 'Pre-Calling' && completionFilter === 'completed'
+              ? 'bg-indigo-50/70 ring-2 ring-indigo-500'
+              : 'bg-white ring-1 ring-slate-200/80 hover:ring-indigo-300'
+          }`}
+        >
           <p className="text-xs font-semibold text-slate-500">Pre-Calling Completed</p>
           <p className="mt-1 text-2xl font-bold text-indigo-700">{summary?.pre_called ?? 0}</p>
-        </div>
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!fixedTab) setTab('Post-Calling');
+            setCompletionFilter('pending');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl p-4 text-left shadow-sm transition ${
+            tab === 'Post-Calling' && completionFilter === 'pending'
+              ? 'bg-rose-50/70 ring-2 ring-rose-500'
+              : 'bg-white ring-1 ring-slate-200/80 hover:ring-rose-300'
+          }`}
+        >
           <p className="text-xs font-semibold text-slate-500">Post-Calling Pending</p>
           <p className="mt-1 text-2xl font-bold text-rose-700">{summary?.post_pending ?? 0}</p>
-        </div>
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!fixedTab) setTab('Post-Calling');
+            setCompletionFilter('completed');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl p-4 text-left shadow-sm transition ${
+            tab === 'Post-Calling' && completionFilter === 'completed'
+              ? 'bg-emerald-50/70 ring-2 ring-emerald-500'
+              : 'bg-white ring-1 ring-slate-200/80 hover:ring-emerald-300'
+          }`}
+        >
           <p className="text-xs font-semibold text-slate-500">Post-Calling Completed</p>
           <p className="mt-1 text-2xl font-bold text-emerald-700">{summary?.post_called ?? 0}</p>
-        </div>
+        </button>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
@@ -515,13 +597,18 @@ export default function CallingParcel({ user, fixedTab }) {
           />
         </div>
         <select
-          value={completionFilter}
-          onChange={(e) => setCompletionFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+          value={monthFilter}
+          onChange={(e) => {
+            setMonthFilter(e.target.value);
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className="rounded-xl border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-xs font-semibold text-indigo-800"
         >
-          <option value="all">All Progress</option>
-          <option value="pending">Pending Completion</option>
-          <option value="completed">Completed</option>
+          <option value="all">All Months</option>
+          {monthOptions.map(([key, label]) => (
+            <option key={key} value={key}>{label}</option>
+          ))}
         </select>
         {isAdmin && (
           <select
@@ -598,6 +685,7 @@ export default function CallingParcel({ user, fixedTab }) {
                     />
                   </th>
                   <th className="px-3 py-3">Name</th>
+                  <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
                   <th className="px-3 py-3">Outcome / Status</th>
@@ -637,6 +725,15 @@ export default function CallingParcel({ user, fixedTab }) {
                           showUnverified={false}
                         />
                       </div>
+                    </td>
+                    <td className="px-3 py-3 text-xs">
+                      <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                        {getParcelMonthInfo(p).shortLabel}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] font-medium text-slate-600">
+                        {p.parcel_category || tab}
+                        {p.occasion ? ` · ${p.occasion}` : ''}
+                      </span>
                     </td>
                     <td className="px-3 py-3">
                       {p.contact_no ? (

@@ -32,6 +32,50 @@ const OUTCOMES = [
   'Wrong Number',
 ];
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const parseMonthNum = (val) => {
+  if (!val) return null;
+  const s = String(val).trim();
+  if (/^\d{1,2}$/.test(s)) {
+    const n = Number(s);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  const iso = s.match(/^(\d{4})-(\d{1,2})/);
+  if (iso) {
+    const n = Number(iso[2]);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  if (dmy) {
+    const n = Number(dmy[2]);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  const lower = s.toLowerCase();
+  const idx = MONTH_NAMES.findIndex((m) => lower.includes(m.toLowerCase()) || lower.includes(m.slice(0, 3).toLowerCase()));
+  if (idx >= 0) return idx + 1;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.getMonth() + 1;
+};
+
+const getDevoteeCallingMonth = (d, celebrationFilter) => {
+  const num =
+    parseMonthNum(d.birthday_month) ||
+    parseMonthNum(celebrationFilter === 'anniversary' ? d.anniversary_date : d.dob) ||
+    parseMonthNum(d.sent_at);
+  return num ? { monthNum: num, monthName: MONTH_NAMES[num - 1] } : { monthNum: null, monthName: '—' };
+};
+
+const formatShortMonthYear = (val) => {
+  if (!val) return '';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+};
+
 function formatDateTime(raw) {
   if (!raw) return '—';
   const d = new Date(raw);
@@ -93,7 +137,8 @@ export default function CallingDevotee({ user, t }) {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [celebrationFilter, setCelebrationFilter] = useState('birthday');
   const [cityFilter, setCityFilter] = useState('all');
-  const [completionFilter, setCompletionFilter] = useState('all');
+  const [monthFilter, setMonthFilter] = useState('all');
+  const [completionFilter, setCompletionFilter] = useState('pending');
   const [callerFilter, setCallerFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -201,6 +246,8 @@ export default function CallingDevotee({ user, t }) {
       if (statusFilter !== 'all' && outcome !== statusFilter) return false;
       if (sourceFilter !== 'all' && d.source_module !== sourceFilter) return false;
       if (cityFilter !== 'all' && String(d.town_city || '').trim() !== cityFilter) return false;
+      const { monthNum, monthName } = getDevoteeCallingMonth(d, celebrationFilter);
+      if (monthFilter !== 'all' && String(monthNum) !== String(monthFilter)) return false;
       if (completionFilter === 'pending' && d.is_completed) return false;
       if (completionFilter === 'completed' && !d.is_completed) return false;
       if (callerFilter !== 'all') {
@@ -211,6 +258,7 @@ export default function CallingDevotee({ user, t }) {
         }
       }
       if (!q) return true;
+      const sevaMonth = formatShortMonthYear(d.last_seva_date);
       const haystack = [
         d.devotee_id,
         d.full_name,
@@ -220,14 +268,19 @@ export default function CallingDevotee({ user, t }) {
         d.town_city,
         d.full_address,
         d.source_module,
+        d.calling_type,
         d.assigned_to_name,
+        monthName,
+        d.last_seva_category,
+        d.last_seva_occasion,
+        sevaMonth,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [birthdayDevotees, anniversaryDevotees, search, appliedSearch, statusFilter, sourceFilter, celebrationFilter, cityFilter, completionFilter, callerFilter]);
+  }, [birthdayDevotees, anniversaryDevotees, search, appliedSearch, statusFilter, sourceFilter, celebrationFilter, cityFilter, monthFilter, completionFilter, callerFilter]);
 
   const openLog = (d) => {
     setLogModal(d);
@@ -504,14 +557,38 @@ export default function CallingDevotee({ user, t }) {
           <p className="text-xs font-semibold text-slate-500">Selected in Queue</p>
           <p className="mt-1 text-2xl font-bold text-slate-900">{summary?.total ?? devotees.length}</p>
         </div>
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-          <p className="text-xs font-semibold text-slate-500">Completed</p>
+        <button
+          type="button"
+          onClick={() => {
+            setCompletionFilter('completed');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl p-4 text-left shadow-sm transition ${
+            completionFilter === 'completed'
+              ? 'bg-emerald-50/70 ring-2 ring-emerald-500'
+              : 'bg-white ring-1 ring-slate-200/80 hover:ring-emerald-300'
+          }`}
+        >
+          <p className="text-xs font-semibold text-slate-500">Completed (Click to View)</p>
           <p className="mt-1 text-2xl font-bold text-emerald-700">{summary?.called ?? 0}</p>
-        </div>
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-          <p className="text-xs font-semibold text-slate-500">Pending</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCompletionFilter('pending');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl p-4 text-left shadow-sm transition ${
+            completionFilter === 'pending'
+              ? 'bg-rose-50/70 ring-2 ring-rose-500'
+              : 'bg-white ring-1 ring-slate-200/80 hover:ring-rose-300'
+          }`}
+        >
+          <p className="text-xs font-semibold text-slate-500">Pending (Active List)</p>
           <p className="mt-1 text-2xl font-bold text-rose-700">{summary?.not_called ?? 0}</p>
-        </div>
+        </button>
         <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
           <p className="text-xs font-semibold text-slate-500">Follow-ups Pending</p>
           <p className="mt-1 text-2xl font-bold text-amber-700">{summary?.followups_pending ?? 0}</p>
@@ -639,6 +716,20 @@ export default function CallingDevotee({ user, t }) {
           </button>
         </form>
         <select
+          value={monthFilter}
+          onChange={(e) => {
+            setMonthFilter(e.target.value);
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className="rounded-xl border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-xs font-semibold text-indigo-800"
+        >
+          <option value="all">All Months</option>
+          {MONTH_NAMES.map((m, idx) => (
+            <option key={m} value={idx + 1}>{m}</option>
+          ))}
+        </select>
+        <select
           value={cityFilter}
           onChange={(e) => {
             setCityFilter(e.target.value);
@@ -650,15 +741,6 @@ export default function CallingDevotee({ user, t }) {
           {cities.map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
-        </select>
-        <select
-          value={completionFilter}
-          onChange={(e) => setCompletionFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="all">All Progress</option>
-          <option value="pending">Pending</option>
-          <option value="completed">Completed</option>
         </select>
         <select
           value={statusFilter}
@@ -727,6 +809,7 @@ export default function CallingDevotee({ user, t }) {
                   <th className="px-3 py-3">Name</th>
                   {celebrationFilter !== 'anniversary' && <th className="px-3 py-3">Date of Birth</th>}
                   {celebrationFilter !== 'birthday' && <th className="px-3 py-3">Anniversary</th>}
+                  <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
                   <th className="px-3 py-3">Outcome</th>
@@ -796,6 +879,15 @@ export default function CallingDevotee({ user, t }) {
                         {d.anniversary_date || '—'}
                       </td>
                     )}
+                    <td className="px-3 py-3 text-xs">
+                      <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                        {getDevoteeCallingMonth(d, celebrationFilter).monthName}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] font-medium text-slate-600">
+                        {d.last_seva_category || d.calling_type || d.source_module || 'Calling'}
+                        {d.last_seva_date ? ` · ${formatShortMonthYear(d.last_seva_date)}` : ''}
+                      </span>
+                    </td>
                     <td className="px-3 py-3">
                       {d.contact_no || d.whatsapp_no ? (
                         <a

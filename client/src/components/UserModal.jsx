@@ -10,6 +10,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
     name: '',
     username: '',
     email: '',
+    phone: '',
     password: '',
     role: 'editor',
     permissions: DEFAULT_PERMISSIONS_BY_ROLE.editor,
@@ -25,6 +26,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
         name: user.name || '',
         username: user.username || '',
         email: user.email || '',
+        phone: user.phone || '',
         password: '',
         role,
         permissions: Array.isArray(user.permissions)
@@ -37,6 +39,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
         name: '',
         username: '',
         email: '',
+        phone: '',
         password: '',
         role: 'editor',
         permissions: DEFAULT_PERMISSIONS_BY_ROLE.editor,
@@ -152,6 +155,19 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Mobile / WhatsApp Number
+            </label>
+            <input
+              type="tel"
+              placeholder="e.g. 9876543210"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
             />
           </div>

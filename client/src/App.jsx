@@ -82,10 +82,21 @@ class PageErrorBoundary extends React.Component {
   }
 }
 
+function getInitialPageFromUrl() {
+  try {
+    const p = new URLSearchParams(window.location.search).get('page');
+    if (!p) return 'dashboard';
+    if (p === 'my-seva') return 'seva-requests';
+    return p;
+  } catch {
+    return 'dashboard';
+  }
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [activePage, setActivePage] = useState('dashboard');
+  const [activePage, setActivePage] = useState(getInitialPageFromUrl);
   const [marquee, setMarquee] = useState({
     enabled: true,
     text: 'Hare Krishna! Welcome to ISKCON Durgapur (RADHAPUR Devotee Care) — Devotee Management System Portal.',
@@ -153,6 +164,7 @@ export default function App() {
         <ImagePreviewProvider>
           <Layout
           user={user}
+          onUpdateUser={setUser}
           activePage={activePage}
           onNavigate={setActivePage}
           onLogout={handleLogout}

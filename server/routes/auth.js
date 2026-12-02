@@ -4,16 +4,23 @@ const { logAudit } = require('../db');
 
 function createAuthRoutes(db, { requireAuth }) {
   const router = express.Router();
+  let phoneColReady = false;
+  const ensurePhoneCol = async () => {
+    if (phoneColReady) return;
+    await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT');
+    phoneColReady = true;
+  };
 
   router.post('/login', async (req, res, next) => {
     try {
+      await ensurePhoneCol();
       const { username, password } = req.body || {};
       if (!username || !password) {
         return res.status(400).json({ error: 'Username and password are required' });
       }
 
       const result = await db.query(
-        'SELECT id, name, username, email, password_hash, role, permissions, is_active FROM users WHERE username = $1',
+        'SELECT id, name, username, email, phone, password_hash, role, permissions, is_active FROM users WHERE username = $1',
         [String(username).trim().toLowerCase()]
       );
       const user = result.rows[0];
@@ -36,6 +43,7 @@ function createAuthRoutes(db, { requireAuth }) {
           name: user.name,
           username: user.username,
           email: user.email,
+          phone: user.phone || null,
           role: user.role,
           permissions: resolvePermissions(user),
         },
@@ -47,6 +55,37 @@ function createAuthRoutes(db, { requireAuth }) {
 
   router.get('/me', requireAuth, (req, res) => {
     res.json({ user: req.user });
+  });
+
+  router.put('/profile', requireAuth, async (req, res, next) => {
+    try {
+      await ensurePhoneCol();
+      const { name, email, phone } = req.body || {};
+      const nextName = name !== undefined ? String(name).trim() : req.user.name;
+      if (!nextName) {
+        return res.status(400).json({ error: 'Name is required' });
+      }
+      const nextEmail = email !== undefined ? (email ? String(email).trim() : null) : req.user.email;
+      const nextPhone = phone !== undefined ? (phone ? String(phone).trim() : null) : req.user.phone;
+
+      const updated = await db.query(
+        `UPDATE users
+            SET name = $1, email = $2, phone = $3, updated_at = NOW()
+          WHERE id = $4
+          RETURNING id, name, username, email, phone, role, permissions, is_active`,
+        [nextName, nextEmail, nextPhone, req.user.id]
+      );
+      const u = updated.rows[0];
+      await logAudit(db, req.user, 'UPDATE_PROFILE', 'user', req.user.id, `Updated profile${nextPhone ? ` (phone: ${nextPhone})` : ''}`);
+      res.json({
+        user: {
+          ...u,
+          permissions: resolvePermissions(u),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post('/change-password', requireAuth, async (req, res, next) => {
