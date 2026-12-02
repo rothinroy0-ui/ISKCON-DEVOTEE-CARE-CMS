@@ -30,6 +30,9 @@ const EMPTY_FORM = {
   blood_group: '',
   town_city: '',
   full_address: '',
+  area: '',
+  sub_area: '',
+  pin_code: '',
   teacher_name: '',
   spiritual_master: '',
   initiated_name: '',
@@ -98,6 +101,9 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
         blood_group: devotee.blood_group || '',
         town_city: devotee.town_city || devotee.city || '',
         full_address: devotee.full_address || devotee.address || '',
+        area: devotee.area || '',
+        sub_area: devotee.sub_area || '',
+        pin_code: devotee.pin_code || '',
         teacher_name: devotee.teacher_name || '',
         spiritual_master: devotee.spiritual_master || '',
         initiated_name: devotee.initiated_name || devotee.spiritual_name || '',
@@ -497,6 +503,52 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
                 value={form.anniversary_date}
                 onChange={(e) => setForm({ ...form, anniversary_date: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Area / Locality
+              </label>
+              <input
+                type="text"
+                value={form.area}
+                onChange={(e) => setForm({ ...form, area: e.target.value })}
+                placeholder="e.g. Bidhannagar"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Sub-Area
+              </label>
+              <input
+                type="text"
+                value={form.sub_area}
+                onChange={(e) => setForm({ ...form, sub_area: e.target.value })}
+                placeholder="e.g. Sector 2"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                PIN Code
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={form.pin_code}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    pin_code: e.target.value.replace(/\D/g, '').slice(0, 6),
+                  })
+                }
+                placeholder="713212"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>

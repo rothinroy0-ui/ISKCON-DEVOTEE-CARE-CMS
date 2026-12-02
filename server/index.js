@@ -13,6 +13,7 @@ const { ensureMaritalStatusSchema } = require('./maritalStatusMigration');
 const { ensureSpousePhotoSchema } = require('./spousePhotoMigration');
 const { ensureCallingSchema } = require('./callingMigration');
 const { ensureSevaSchema } = require('./sevaMigration');
+const { ensureLocationSchema } = require('./locationMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -57,6 +58,9 @@ async function createApp() {
       ),
       ensureCallingSchema(db).catch((err) =>
         console.error('Calling migration warning:', err?.message)
+      ),
+      ensureLocationSchema(db).catch((err) =>
+        console.error('Location migration warning:', err?.message)
       ),
     ]);
   }

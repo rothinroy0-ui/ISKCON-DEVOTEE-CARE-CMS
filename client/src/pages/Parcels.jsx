@@ -48,6 +48,12 @@ import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsRouteUrl,
 } from '../utils/geo';
+import {
+  getParcelLocation,
+  buildLocationIndex,
+  pinsForSelection,
+  subAreasForSelection,
+} from '../utils/location';
 
 function Field({ label, children }) {
   return (
@@ -226,6 +232,81 @@ function parcelStatusGroup(status) {
   return 'Pending';
 }
 
+// Local Delivery work buckets shown as cards/chips above the table.
+const LOCAL_BUCKETS = [
+  { key: 'all', label: 'All Local', tone: 'indigo' },
+  { key: 'ready', label: 'Ready', tone: 'sky' },
+  { key: 'assigned', label: 'Assigned', tone: 'violet' },
+  { key: 'pre_call_pending', label: 'Pre-Call Pending', tone: 'amber' },
+  { key: 'out_for_delivery', label: 'Out for Delivery', tone: 'orange' },
+  { key: 'delivered', label: 'Delivered', tone: 'emerald' },
+  { key: 'failed', label: 'Failed', tone: 'rose' },
+  { key: 'returned', label: 'Returned', tone: 'slate' },
+];
+
+const LOCAL_BUCKET_CLASSES = {
+  indigo: 'bg-indigo-600 text-white ring-indigo-600 shadow-md',
+  sky: 'bg-sky-600 text-white ring-sky-600 shadow-md',
+  violet: 'bg-violet-600 text-white ring-violet-600 shadow-md',
+  amber: 'bg-amber-500 text-white ring-amber-500 shadow-md',
+  orange: 'bg-orange-600 text-white ring-orange-600 shadow-md',
+  emerald: 'bg-emerald-600 text-white ring-emerald-600 shadow-md',
+  rose: 'bg-rose-600 text-white ring-rose-600 shadow-md',
+  slate: 'bg-slate-700 text-white ring-slate-700 shadow-md',
+};
+
+// Exact self-delivery statuses that can be set from the Local Delivery table.
+const LOCAL_TABLE_STATUSES = [
+  'Registered',
+  'Ready for Delivery',
+  'Volunteer Assigned',
+  'Out for Delivery',
+  'Delivered',
+  'Failed',
+  'Rescheduled',
+  'Returned',
+];
+
+function localParcelFlags(parcel) {
+  const status = String(parcel.workflow_status || '').trim().toLowerCase();
+  const group = parcelStatusGroup(parcel.workflow_status);
+  const delivered = group === 'Delivered' || parcel.gift_status === 'delivered';
+  const failed = status === 'failed';
+  const returned = status === 'returned';
+  const outForDelivery = status === 'out for delivery';
+  const assigned = Boolean(
+    parcel.assigned_volunteer_id ||
+      (parcel.assigned_volunteer_name && String(parcel.assigned_volunteer_name).trim())
+  );
+  const terminal = delivered || failed || returned;
+  const preCallPending = !terminal && !parcel.pre_call_completed;
+  const ready = !terminal && !outForDelivery && !assigned;
+
+  return {
+    delivered,
+    failed,
+    returned,
+    outForDelivery,
+    assigned,
+    preCallPending,
+    ready,
+    terminal,
+  };
+}
+
+function matchesLocalBucket(parcel, bucket) {
+  if (bucket === 'all') return true;
+  const flags = localParcelFlags(parcel);
+  if (bucket === 'delivered') return flags.delivered;
+  if (bucket === 'failed') return flags.failed;
+  if (bucket === 'returned') return flags.returned;
+  if (bucket === 'out_for_delivery') return flags.outForDelivery && !flags.terminal;
+  if (bucket === 'assigned') return flags.assigned && !flags.terminal && !flags.outForDelivery;
+  if (bucket === 'ready') return flags.ready;
+  if (bucket === 'pre_call_pending') return flags.preCallPending;
+  return true;
+}
+
 export default function Parcels({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -262,7 +343,20 @@ export default function Parcels({ user }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState(defaultMethodFilter);
   const [verifiedFilter, setVerifiedFilter] = useState('all');
+  const [cityFilter, setCityFilter] = useState('all');
+  const [parcelSevaTab, setParcelSevaTab] = useState('pending');
   const [actionMenuId, setActionMenuId] = useState(null);
+
+  // Local Delivery hierarchy filters
+  const [localBucket, setLocalBucket] = useState('all');
+  const [areaFilter, setAreaFilter] = useState('all');
+  const [subAreaFilter, setSubAreaFilter] = useState('all');
+  const [pinFilter, setPinFilter] = useState('all');
+  const [sevakFilter, setSevakFilter] = useState('all');
+  const [preCallFilter, setPreCallFilter] = useState('all');
+  const [locationRows, setLocationRows] = useState([]);
+
+  const localMode = methodFilter === 'self_delivery';
 
   // Selection & Bulk Assignment
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -305,13 +399,15 @@ export default function Parcels({ user }) {
   const loadAll = async (year = monthlyYear) => {
     setLoading(true);
     try {
-      const [parcelsOut, dashOut, volOut, tripsOut, monthlyOut] = await Promise.allSettled([
-        apiRequest('/api/parcels', { cache: false }),
-        apiRequest('/api/parcels/dashboard', { cache: false }),
-        apiRequest('/api/parcels/volunteers', { cache: true }),
-        apiRequest('/api/parcels/trips', { cache: false }),
-        apiRequest(`/api/analytics/monthly-parcels?year=${year}`, { cache: false }),
-      ]);
+      const [parcelsOut, dashOut, volOut, tripsOut, monthlyOut, locationsOut] =
+        await Promise.allSettled([
+          apiRequest('/api/parcels', { cache: false }),
+          apiRequest('/api/parcels/dashboard', { cache: false }),
+          apiRequest('/api/parcels/volunteers', { cache: true }),
+          apiRequest('/api/parcels/trips', { cache: false }),
+          apiRequest(`/api/analytics/monthly-parcels?year=${year}`, { cache: false }),
+          apiRequest('/api/parcels/local-locations', { cache: false }),
+        ]);
 
       let loadedParcels =
         parcelsOut.status === 'fulfilled' ? parcelsOut.value?.parcels || [] : [];
@@ -362,6 +458,9 @@ export default function Parcels({ user }) {
       if (volOut.status === 'fulfilled') setVolunteers(volOut.value?.volunteers || []);
       if (tripsOut.status === 'fulfilled') setTrips(tripsOut.value?.trips || []);
       if (monthlyOut.status === 'fulfilled') setMonthlyData(monthlyOut.value);
+      if (locationsOut.status === 'fulfilled') {
+        setLocationRows(locationsOut.value?.locations || []);
+      }
     } finally {
       setLoading(false);
     }
@@ -441,7 +540,34 @@ export default function Parcels({ user }) {
     };
   }, [parcels]);
 
-  const filteredParcels = useMemo(() => {
+  const locationIndex = useMemo(
+    () => buildLocationIndex(parcels, locationRows),
+    [parcels, locationRows]
+  );
+
+  const areaOptions = useMemo(
+    () => locationIndex.map((entry) => entry.area),
+    [locationIndex]
+  );
+
+  const subAreaOptions = useMemo(
+    () => subAreasForSelection(locationIndex, areaFilter !== 'all' ? areaFilter : ''),
+    [locationIndex, areaFilter]
+  );
+
+  const pinOptions = useMemo(
+    () =>
+      pinsForSelection(
+        locationIndex,
+        areaFilter !== 'all' ? areaFilter : '',
+        subAreaFilter !== 'all' ? subAreaFilter : ''
+      ),
+    [locationIndex, areaFilter, subAreaFilter]
+  );
+
+  // Filters that apply to every tab, plus the Local Delivery hierarchy filters.
+  // The status chip itself is applied afterwards so counts stay stable.
+  const baseFilteredParcels = useMemo(() => {
     let list = parcels;
     if (monthFilter !== 'all') {
       const targetMonth = Number(monthFilter);
@@ -472,12 +598,58 @@ export default function Parcels({ user }) {
       list = list.filter((p) => p.delivery_method !== 'delhivery');
     } else if (methodFilter === 'parcel_seva') {
       list = list.filter((p) => Boolean(p.is_parcel_seva));
+      if (parcelSevaTab === 'pending') {
+        list = list.filter((p) => parcelStatusGroup(p.workflow_status) !== 'Delivered');
+      } else if (parcelSevaTab === 'completed') {
+        list = list.filter((p) => parcelStatusGroup(p.workflow_status) === 'Delivered');
+      }
+    }
+    if (cityFilter !== 'all') {
+      list = list.filter((p) => String(p.town_city || '').trim() === cityFilter);
     }
     if (verifiedFilter === 'verified') {
       list = list.filter((p) => Boolean(p.is_verified));
     } else if (verifiedFilter === 'unverified') {
       list = list.filter((p) => !p.is_verified);
     }
+
+    if (localMode) {
+      if (areaFilter !== 'all') {
+        list = list.filter(
+          (p) =>
+            getParcelLocation(p).area.toLowerCase() === areaFilter.toLowerCase()
+        );
+      }
+      if (subAreaFilter !== 'all') {
+        list = list.filter(
+          (p) =>
+            getParcelLocation(p).subArea.toLowerCase() ===
+            subAreaFilter.toLowerCase()
+        );
+      }
+      if (pinFilter !== 'all') {
+        list = list.filter((p) => getParcelLocation(p).pin === pinFilter);
+      }
+      if (sevakFilter !== 'all') {
+        list = list.filter(
+          (p) =>
+            String(p.assigned_volunteer_id || '') === sevakFilter ||
+            String(p.assigned_volunteer_name || '') === sevakFilter
+        );
+      }
+      if (preCallFilter !== 'all') {
+        list = list.filter((p) => {
+          const flags = localParcelFlags(p);
+          if (preCallFilter === 'completed') return Boolean(p.pre_call_completed);
+          if (preCallFilter === 'not_started') return !p.pre_call_status && !p.pre_call_completed;
+          if (preCallFilter === 'pending') {
+            return !flags.terminal && !p.pre_call_completed;
+          }
+          return true;
+        });
+      }
+    }
+
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -490,11 +662,72 @@ export default function Parcels({ user }) {
           (p.town_city && p.town_city.toLowerCase().includes(q)) ||
           (p.awb_number && p.awb_number.toLowerCase().includes(q)) ||
           (p.assigned_volunteer_name &&
-            p.assigned_volunteer_name.toLowerCase().includes(q))
+            p.assigned_volunteer_name.toLowerCase().includes(q)) ||
+          getParcelLocation(p).pin.includes(q) ||
+          getParcelLocation(p).area.toLowerCase().includes(q)
       );
     }
     return list;
-  }, [parcels, monthFilter, dateFrom, dateTo, statusFilter, methodFilter, verifiedFilter, search]);
+  }, [
+    parcels,
+    monthFilter,
+    dateFrom,
+    dateTo,
+    statusFilter,
+    methodFilter,
+    parcelSevaTab,
+    cityFilter,
+    verifiedFilter,
+    localMode,
+    areaFilter,
+    subAreaFilter,
+    pinFilter,
+    sevakFilter,
+    preCallFilter,
+    search,
+  ]);
+
+  const cityOptions = useMemo(() => {
+    const s = new Set();
+    parcels.forEach((p) => {
+      const c = String(p.town_city || '').trim();
+      if (c) s.add(c);
+    });
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [parcels]);
+
+  const parcelSevaPendingCount = useMemo(
+    () =>
+      parcels.filter(
+        (p) => Boolean(p.is_parcel_seva) && parcelStatusGroup(p.workflow_status) !== 'Delivered'
+      ).length,
+    [parcels]
+  );
+
+  const parcelSevaCompletedCount = useMemo(
+    () =>
+      parcels.filter(
+        (p) => Boolean(p.is_parcel_seva) && parcelStatusGroup(p.workflow_status) === 'Delivered'
+      ).length,
+    [parcels]
+  );
+
+  const filteredParcels = useMemo(() => {
+    if (!localMode || localBucket === 'all') return baseFilteredParcels;
+    return baseFilteredParcels.filter((p) => matchesLocalBucket(p, localBucket));
+  }, [baseFilteredParcels, localMode, localBucket]);
+
+  const localCounts = useMemo(() => {
+    const counts = Object.fromEntries(LOCAL_BUCKETS.map((b) => [b.key, 0]));
+    counts.all = baseFilteredParcels.length;
+    for (const parcel of baseFilteredParcels) {
+      for (const bucket of LOCAL_BUCKETS) {
+        if (bucket.key === 'all') continue;
+        if (matchesLocalBucket(parcel, bucket.key)) counts[bucket.key] += 1;
+      }
+    }
+    return counts;
+  }, [baseFilteredParcels]);
 
   const allSelected =
     filteredParcels.length > 0 &&
@@ -523,8 +756,8 @@ export default function Parcels({ user }) {
     });
   };
 
-  const openWaModal = (parcel) => {
-    const key = templateKeyForStatus(parcel.workflow_status);
+  const openWaModal = (parcel, preferredKey) => {
+    const key = preferredKey || templateKeyForStatus(parcel.workflow_status);
     const tpl = PARCEL_WA_TEMPLATES.find((t) => t.key === key) || PARCEL_WA_TEMPLATES[0];
     setWaModalParcel(parcel);
     setWaTemplateKey(key);
@@ -768,6 +1001,9 @@ export default function Parcels({ user }) {
       'Full Name',
       'Contact',
       'City',
+      'Area / Locality',
+      'Sub-Area',
+      'PIN Code',
       'Address',
       'Distance (km)',
       'Category',
@@ -787,6 +1023,9 @@ export default function Parcels({ user }) {
         p.full_name || '',
         p.contact_no || '',
         p.town_city || '',
+        getParcelLocation(p).area,
+        getParcelLocation(p).subArea,
+        getParcelLocation(p).pin,
         [p.full_address, p.town_city].filter(Boolean).join(', '),
         dist ?? '',
         p.parcel_category || '',
@@ -964,6 +1203,7 @@ export default function Parcels({ user }) {
             type="button"
             onClick={() => {
               setMethodFilter('self_delivery');
+              setStatusFilter('all');
               setSelectedIds(new Set());
             }}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
@@ -973,7 +1213,7 @@ export default function Parcels({ user }) {
             }`}
           >
             <Bike className="h-3.5 w-3.5" />
-            Durgapur Care (Home Delivery) ({durgapurCareCount})
+            Local Delivery (Home) ({durgapurCareCount})
           </button>
         )}
         {canCourierCare && (
@@ -1012,11 +1252,55 @@ export default function Parcels({ user }) {
         )}
       </div>
 
-      {/* 2. ALL PARCELS / DURGAPUR CARE / COURIER CARE LIST */}
+      {/* Local Delivery status cards / chips */}
+      {localMode && (
+        <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
+          <div className="mb-2 flex items-center gap-2 px-1">
+            <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+              Local Delivery Status
+            </span>
+            <span className="text-[11px] text-slate-400">
+              One area can hold many PIN codes; one PIN can serve many areas
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {LOCAL_BUCKETS.map((bucket) => {
+              const active = localBucket === bucket.key;
+              return (
+                <button
+                  key={bucket.key}
+                  type="button"
+                  onClick={() => {
+                    setLocalBucket(bucket.key);
+                    setSelectedIds(new Set());
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold ring-1 transition active:scale-95 ${
+                    active
+                      ? LOCAL_BUCKET_CLASSES[bucket.tone]
+                      : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{bucket.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {localCounts[bucket.key] || 0}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 2. ALL PARCELS / LOCAL DELIVERY / COURIER CARE LIST */}
       <div className="space-y-4">
           {/* Filters & Reports */}
           <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
               <div className="relative sm:col-span-2 lg:col-span-2">
                 <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                 <input
@@ -1039,18 +1323,20 @@ export default function Parcels({ user }) {
                   </option>
                 ))}
               </select>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="all">All Statuses</option>
-                {PARCEL_STATUS_GROUPS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+              {!localMode && (
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="all">All Statuses</option>
+                  {PARCEL_STATUS_GROUPS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              )}
               <select
                 value={verifiedFilter}
                 onChange={(e) => setVerifiedFilter(e.target.value)}
@@ -1060,6 +1346,132 @@ export default function Parcels({ user }) {
                 <option value="verified">Verified</option>
                 <option value="unverified">Unverified</option>
               </select>
+
+              <select
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="all">All Cities</option>
+                {cityOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              {localMode && (
+                <>
+                  <select
+                    value={areaFilter}
+                    onChange={(e) => {
+                      setAreaFilter(e.target.value);
+                      setSubAreaFilter('all');
+                      setPinFilter('all');
+                    }}
+                    title="Filter by Area / Locality"
+                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="all">All Areas / Localities</option>
+                    {areaOptions.map((area) => (
+                      <option key={area} value={area}>
+                        {area}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={subAreaFilter}
+                    onChange={(e) => {
+                      setSubAreaFilter(e.target.value);
+                      setPinFilter('all');
+                    }}
+                    disabled={subAreaOptions.length === 0}
+                    title="Filter by Sub-Area"
+                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+                  >
+                    <option value="all">All Sub-Areas</option>
+                    {subAreaOptions.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={pinFilter}
+                    onChange={(e) => setPinFilter(e.target.value)}
+                    disabled={pinOptions.length === 0}
+                    title="Filter by PIN Code"
+                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+                  >
+                    <option value="all">All PIN Codes</option>
+                    {pinOptions.map((pin) => (
+                      <option key={pin} value={pin}>
+                        {pin}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={sevakFilter}
+                    onChange={(e) => setSevakFilter(e.target.value)}
+                    title="Filter by Assigned Sevak"
+                    className="w-full rounded-xl border border-violet-300 bg-violet-50/40 px-3 py-2 text-xs font-medium text-violet-900 focus:border-violet-500 focus:outline-none"
+                  >
+                    <option value="all">All Assigned Sevaks</option>
+                    {volunteers.map((vol) => (
+                      <option key={vol.id} value={String(vol.id)}>
+                        {vol.name || vol.username}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={preCallFilter}
+                    onChange={(e) => setPreCallFilter(e.target.value)}
+                    title="Filter by Pre-Delivery Calling Status"
+                    className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2 text-xs font-medium text-amber-900 focus:border-amber-500 focus:outline-none"
+                  >
+                    <option value="all">All Pre-Call Statuses</option>
+                    <option value="pending">Pre-Call Pending</option>
+                    <option value="completed">Pre-Call Completed</option>
+                    <option value="not_started">Pre-Call Not Started</option>
+                  </select>
+                  <select
+                    value={localBucket}
+                    onChange={(e) => {
+                      setLocalBucket(e.target.value);
+                      setSelectedIds(new Set());
+                    }}
+                    title="Filter by Delivery Status"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="all">All Delivery Statuses</option>
+                    {LOCAL_BUCKETS.filter((b) => b.key !== 'all').map((b) => (
+                      <option key={b.key} value={b.key}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </select>
+                  {(areaFilter !== 'all' ||
+                    subAreaFilter !== 'all' ||
+                    pinFilter !== 'all' ||
+                    sevakFilter !== 'all' ||
+                    preCallFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAreaFilter('all');
+                        setSubAreaFilter('all');
+                        setPinFilter('all');
+                        setSevakFilter('all');
+                        setPreCallFilter('all');
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      <X className="h-3.5 w-3.5" /> Clear Local Filters
+                    </button>
+                  )}
+                </>
+              )}
+
               <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-600 sm:col-span-2 lg:col-span-2">
                 <span className="shrink-0 font-medium">Date</span>
                 <input
@@ -1268,6 +1680,40 @@ export default function Parcels({ user }) {
             </div>
           )}
 
+          {/* Parcel Seva Pending / Completed Toggle */}
+          {methodFilter === 'parcel_seva' && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setParcelSevaTab('pending');
+                  setSelectedIds(new Set());
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold ring-1 transition ${
+                  parcelSevaTab === 'pending'
+                    ? 'border-amber-600 bg-amber-50 text-amber-900 ring-2 ring-amber-600'
+                    : 'border-slate-200 bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Pending ({parcelSevaPendingCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setParcelSevaTab('completed');
+                  setSelectedIds(new Set());
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold ring-1 transition ${
+                  parcelSevaTab === 'completed'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-600'
+                    : 'border-slate-200 bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Completed ({parcelSevaCompletedCount})
+              </button>
+            </div>
+          )}
+
           {/* Parcel Rows */}
           <div className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
             {loading ? (
@@ -1278,6 +1724,177 @@ export default function Parcels({ user }) {
             ) : filteredParcels.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-500">
                 No parcels match your filters. Click <strong>Parcel</strong> on a devotee in Birthdays or Anniversaries to add them here.
+              </div>
+            ) : methodFilter === 'parcel_seva' ? (
+              <div className="max-h-[70vh] overflow-auto">
+                <table className="w-full table-auto text-left text-sm">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      {canEdit && (
+                        <th className="w-9 px-3 py-2.5">
+                          <span className="sr-only">Select</span>
+                        </th>
+                      )}
+                      <th className="w-10 px-2 py-2.5 text-center">SL</th>
+                      <th className="px-3 py-2.5">Name</th>
+                      <th className="px-3 py-2.5">Phone</th>
+                      <th className="px-3 py-2.5">DOB / Anniversary</th>
+                      <th className="px-3 py-2.5">Address (Click for Map)</th>
+                      <th className="px-3 py-2.5 text-center">Actions</th>
+                      <th className="px-3 py-2.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredParcels.map((p, idx) => {
+                      const geo = locationMap.get(p.devotee_id);
+                      const navUrl = buildGoogleMapsDirectionsUrl(
+                        geo ? { ...p, latitude: geo.latitude, longitude: geo.longitude } : p
+                      );
+                      const hasPhone = Boolean(getParcelDigits(p));
+                      const photo = p.photo_url || p.photo_raw || '';
+                      const isAnniversary = /anniv/i.test(
+                        `${p.occasion || ''} ${p.parcel_category || ''}`
+                      );
+                      const occasionDate = formatOccasionDate(
+                        isAnniversary
+                          ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date
+                          : p.dob_iso || p.dob_raw || p.dob
+                      );
+                      const isDelivered = parcelStatusGroup(p.workflow_status) === 'Delivered';
+                      const fullAddr = [p.full_address, p.town_city].filter(Boolean).join(', ');
+                      return (
+                        <tr key={p.id} className="hover:bg-slate-50/80">
+                          {canEdit && (
+                            <td className="px-3 py-2.5">
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(p.id)}
+                                onChange={() => toggleSelectOne(p.id)}
+                                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                              />
+                            </td>
+                          )}
+                          <td className="px-2 py-2.5 text-center font-mono text-xs text-slate-500">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex items-center gap-2.5">
+                              {photo ? (
+                                <img
+                                  src={photo}
+                                  alt={p.full_name}
+                                  loading="lazy"
+                                  className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                                />
+                              ) : (
+                                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[10px] font-bold text-amber-800">
+                                  {(p.full_name || 'D').slice(0, 2).toUpperCase()}
+                                </span>
+                              )}
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-slate-900">{p.full_name}</span>
+                                <VerifiedBadge verified={p.is_verified} showUnverified={false} />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-xs">
+                            {p.contact_no ? (
+                              <a href={`tel:${p.contact_no}`} className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline">
+                                <Phone className="h-3.5 w-3.5" />
+                                {p.contact_no}
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-xs text-slate-700">
+                            {occasionDate ? (
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                    isAnniversary
+                                      ? 'bg-rose-50 text-rose-700'
+                                      : 'bg-indigo-50 text-indigo-700'
+                                  }`}
+                                >
+                                  {isAnniversary ? 'Anniv' : 'DOB'}
+                                </span>
+                                <span>{occasionDate}</span>
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="max-w-[280px] px-3 py-2.5 text-xs">
+                            {navUrl && fullAddr ? (
+                              <a
+                                href={navUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-start gap-1.5 font-medium text-indigo-700 hover:underline"
+                                title="Open address in Google Maps"
+                              >
+                                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+                                <span className="break-words">{fullAddr}</span>
+                              </a>
+                            ) : (
+                              <span className="text-slate-500">{fullAddr || '—'}</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-center">
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              {navUrl && (
+                                <a
+                                  href={navUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                                  title="Open Google Maps Directions"
+                                >
+                                  <Navigation className="h-3.5 w-3.5" />
+                                  Navigate
+                                </a>
+                              )}
+                              {hasPhone && (
+                                <button
+                                  type="button"
+                                  onClick={() => openWaModal(p, 'out_for_delivery')}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                                  title="Send WhatsApp reminder that we are coming"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  WhatsApp
+                                </button>
+                              )}
+                              {!navUrl && !hasPhone && (
+                                <span className="text-xs text-slate-400">—</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                            {!isDelivered ? (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(p, 'Delivered')}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                              >
+                                Delivered
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(p, 'Ready for Dispatch')}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                              >
+                                Move to Pending
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             ) : (
               <div className="max-h-[70vh] overflow-auto">
@@ -1292,7 +1909,9 @@ export default function Parcels({ user }) {
                       <th className="w-10 px-2 py-2.5 text-center">SL</th>
                       <th className="w-14 px-2 py-2.5">PHOTO</th>
                       <th className="px-2 py-2.5">DEVOTEE</th>
-                      <th className="hidden w-[90px] px-2 py-2.5 lg:table-cell">CITY</th>
+                      <th className="hidden w-[110px] px-2 py-2.5 lg:table-cell">
+                        {localMode ? 'AREA / PIN' : 'CITY'}
+                      </th>
                       <th className="w-[128px] px-2 py-2.5">DELIVERY</th>
                       <th className="w-[130px] px-2 py-2.5">PARCEL</th>
                       <th className="w-[110px] px-2 py-2.5">STATUS</th>
@@ -1323,6 +1942,18 @@ export default function Parcels({ user }) {
                           ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date
                           : p.dob_iso || p.dob_raw || p.dob
                       );
+                      const parcelLocation = getParcelLocation(p);
+                      const statusValue = localMode
+                        ? p.workflow_status || 'Registered'
+                        : parcelStatusGroup(p.workflow_status);
+                      const statusOptions =
+                        localMode &&
+                        p.workflow_status &&
+                        !LOCAL_TABLE_STATUSES.includes(p.workflow_status)
+                          ? [p.workflow_status, ...LOCAL_TABLE_STATUSES]
+                          : localMode
+                          ? LOCAL_TABLE_STATUSES
+                          : PARCEL_TABLE_STATUSES;
 
                       return (
                         <tr
@@ -1385,8 +2016,27 @@ export default function Parcels({ user }) {
                               </div>
                             </div>
                           </td>
-                          <td className="hidden max-w-[90px] truncate px-2 py-2.5 text-slate-700 lg:table-cell">
-                            {p.town_city || '—'}
+                          <td className="hidden max-w-[120px] px-2 py-2.5 lg:table-cell">
+                            {localMode ? (
+                              <div className="min-w-0">
+                                <div
+                                  className="truncate text-slate-700"
+                                  title={parcelLocation.area || p.town_city || ''}
+                                >
+                                  {parcelLocation.area || p.town_city || '—'}
+                                </div>
+                                <div className="truncate font-mono text-[11px] text-slate-500">
+                                  {parcelLocation.subArea
+                                    ? `${parcelLocation.subArea} · `
+                                    : ''}
+                                  {parcelLocation.pin || 'No PIN'}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="truncate text-slate-700">
+                                {p.town_city || '—'}
+                              </div>
+                            )}
                           </td>
                           <td className="px-2 py-2.5">
                             <div className="flex flex-col gap-1">
@@ -1439,11 +2089,13 @@ export default function Parcels({ user }) {
                           <td className="whitespace-nowrap px-2 py-2.5">
                             {canEdit ? (
                               <select
-                                value={parcelStatusGroup(p.workflow_status)}
+                                value={statusValue}
                                 onChange={(e) =>
                                   handleQuickStatusChange(
                                     p,
-                                    statusForStorage(e.target.value)
+                                    localMode
+                                      ? e.target.value
+                                      : statusForStorage(e.target.value)
                                   )
                                 }
                                 title="Update parcel status"
@@ -1451,7 +2103,7 @@ export default function Parcels({ user }) {
                                   parcelStatusGroup(p.workflow_status)
                                 )}`}
                               >
-                                {PARCEL_TABLE_STATUSES.map((s) => (
+                                {statusOptions.map((s) => (
                                   <option key={s} value={s}>
                                     {s}
                                   </option>

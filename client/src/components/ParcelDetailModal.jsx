@@ -29,6 +29,7 @@ export const SELF_DELIVERY_STATUSES = [
   'Out for Delivery',
   'Delivered',
   'Failed',
+  'Returned',
   'Rescheduled',
 ];
 
@@ -44,6 +45,9 @@ export default function ParcelDetailModal({
   const [contactNo, setContactNo] = useState('');
   const [townCity, setTownCity] = useState('');
   const [fullAddress, setFullAddress] = useState('');
+  const [area, setArea] = useState('');
+  const [subArea, setSubArea] = useState('');
+  const [pinCode, setPinCode] = useState('');
   const [method, setMethod] = useState('self_delivery');
   const [category, setCategory] = useState('Birthday Parcel');
   const [status, setStatus] = useState('Registered');
@@ -74,6 +78,9 @@ export default function ParcelDetailModal({
     setContactNo(parcel.contact_no || '');
     setTownCity(parcel.town_city || '');
     setFullAddress(parcel.full_address || '');
+    setArea(parcel.area || parcel.devotee_area || '');
+    setSubArea(parcel.sub_area || parcel.devotee_sub_area || '');
+    setPinCode(parcel.pin_code || parcel.devotee_pin_code || '');
     setMethod(parcel.delivery_method || 'self_delivery');
     setCategory(parcel.parcel_category || 'Birthday Parcel');
     setStatus(parcel.workflow_status || 'Registered');
@@ -123,6 +130,9 @@ export default function ParcelDetailModal({
           contact_no: contactNo,
           town_city: townCity,
           full_address: fullAddress,
+          area,
+          sub_area: subArea,
+          pin_code: pinCode,
           delivery_method: method,
           parcel_category: category,
           workflow_status: status,
@@ -236,6 +246,47 @@ export default function ParcelDetailModal({
                 value={fullAddress}
                 onChange={(e) => setFullAddress(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Area / Locality
+              </label>
+              <input
+                disabled={!canEdit}
+                type="text"
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                placeholder="e.g. Bidhannagar"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Sub-Area
+              </label>
+              <input
+                disabled={!canEdit}
+                type="text"
+                value={subArea}
+                onChange={(e) => setSubArea(e.target.value)}
+                placeholder="e.g. Sector 2"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                PIN Code
+              </label>
+              <input
+                disabled={!canEdit}
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={pinCode}
+                onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="713212"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>

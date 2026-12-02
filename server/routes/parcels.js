@@ -5,6 +5,39 @@ const { invalidateDevoteeCache } = require('../devoteeCache');
 const { getLocalToday, parseDob } = require('../utils/birthday');
 const { ensureParcelManagementSchema } = require('../parcelManagementMigration');
 const { ensureCallingSchema } = require('../callingMigration');
+const { ensureLocationSchema } = require('../locationMigration');
+
+// Run the additive Local Delivery location migration once per server process.
+// The migration itself has a fast-path check, so this is safe on serverless.
+let locationSchemaPromise = null;
+function ensureLocationSchemaOnce(db) {
+  if (!locationSchemaPromise) {
+    locationSchemaPromise = ensureLocationSchema(db).catch((err) => {
+      locationSchemaPromise = null;
+      throw err;
+    });
+  }
+  return locationSchemaPromise;
+}
+
+function cleanLocationValue(value) {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+async function rememberAreaPin(db, area, subArea, pinCode) {
+  const cleanArea = cleanLocationValue(area);
+  const cleanPin = cleanLocationValue(pinCode);
+  if (!cleanArea || !cleanPin) return;
+  await db
+    .query(
+      `INSERT INTO area_pin_codes (area, sub_area, pin_code)
+       VALUES ($1, $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [cleanArea, cleanLocationValue(subArea) || '', cleanPin]
+    )
+    .catch((err) => console.error('Area/PIN mapping warning:', err?.message));
+}
 
 function extractTextFromPdfBuffer(buffer) {
   try {
@@ -565,6 +598,9 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
+        await ensureLocationSchemaOnce(db).catch((err) =>
+          console.error('Location schema warning:', err?.message)
+        );
         await syncLegacyBirthdayParcels(db);
         const {
           delivery_method = 'all',
@@ -602,7 +638,16 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                      WHERE ph.parcel_id = p.id AND ph.to_status = 'Delivered'),
                    p.delivery_date::timestamptz,
                    CASE WHEN p.workflow_status = 'Delivered' OR p.gift_status = 'delivered' THEN p.updated_at ELSE NULL END
-                 ) AS delivered_at
+                 ) AS delivered_at,
+                 (SELECT e.status FROM parcel_calling_entries e
+                   WHERE e.parcel_id = p.id AND e.calling_type = 'Pre-Calling'
+                   ORDER BY e.id DESC LIMIT 1) AS pre_call_status,
+                 (SELECT e.is_completed FROM parcel_calling_entries e
+                   WHERE e.parcel_id = p.id AND e.calling_type = 'Pre-Calling'
+                   ORDER BY e.id DESC LIMIT 1) AS pre_call_completed,
+                 (SELECT l.outcome FROM parcel_call_logs l
+                   WHERE l.parcel_id = p.id AND l.call_type = 'Pre-Calling'
+                   ORDER BY l.called_at DESC NULLS LAST, l.id DESC LIMIT 1) AS pre_call_outcome
           FROM parcels p
           LEFT JOIN devotee_data d ON d.id = p.devotee_id
           LEFT JOIN devotee_locations dl ON dl.devotee_id = p.devotee_id AND dl.failed = FALSE
@@ -634,6 +679,12 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             photo_url: normalizePhotoUrl(r.photo_raw),
             dob_iso: parcelDateIso(r.dob_raw),
             anniversary_iso: parcelDateIso(r.anniversary_raw),
+            pin_code: r.pin_code || r.devotee_pin_code || '',
+            area: r.area || r.devotee_area || '',
+            sub_area: r.sub_area || r.devotee_sub_area || '',
+            pre_call_status: r.pre_call_status || '',
+            pre_call_completed: Boolean(r.pre_call_completed),
+            pre_call_outcome: r.pre_call_outcome || '',
           };
         });
 
@@ -668,6 +719,53 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         }
 
         res.json({ parcels: list });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Area / Sub-Area / PIN hierarchy used by the Local Delivery filters.
+  // The same area may hold many PIN codes and one PIN code may serve many
+  // areas, so rows are returned as (area, sub_area, pin_code) triples.
+  router.get(
+    '/local-locations',
+    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
+    async (_req, res, next) => {
+      try {
+        await ensureLocationSchemaOnce(db).catch((err) =>
+          console.error('Location schema warning:', err?.message)
+        );
+        const result = await db.query(`
+          SELECT DISTINCT area, sub_area, pin_code
+            FROM (
+              SELECT TRIM(area) AS area,
+                     COALESCE(TRIM(sub_area), '') AS sub_area,
+                     TRIM(pin_code) AS pin_code
+                FROM area_pin_codes
+               WHERE TRIM(COALESCE(area, '')) <> ''
+                 AND TRIM(COALESCE(pin_code, '')) <> ''
+              UNION
+              SELECT TRIM(area) AS area,
+                     COALESCE(TRIM(sub_area), '') AS sub_area,
+                     TRIM(pin_code) AS pin_code
+                FROM parcels
+               WHERE COALESCE(is_archived, FALSE) = FALSE
+                 AND TRIM(COALESCE(area, '')) <> ''
+                 AND TRIM(COALESCE(pin_code, '')) <> ''
+              UNION
+              SELECT TRIM(area) AS area,
+                     COALESCE(TRIM(sub_area), '') AS sub_area,
+                     TRIM(pin_code) AS pin_code
+                FROM devotee_data
+               WHERE deleted_at IS NULL
+                 AND TRIM(COALESCE(area, '')) <> ''
+                 AND TRIM(COALESCE(pin_code, '')) <> ''
+            ) t
+           WHERE area IS NOT NULL AND TRIM(area) <> ''
+           ORDER BY area ASC, sub_area ASC, pin_code ASC
+        `);
+        res.json({ locations: result.rows });
       } catch (err) {
         next(err);
       }
@@ -742,6 +840,9 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
+        await ensureLocationSchemaOnce(db).catch((err) =>
+          console.error('Location schema warning:', err?.message)
+        );
         const body = req.body || {};
         const devoteeId = Number(body.devotee_id);
         const deliveryMethod = DELIVERY_METHODS.includes(body.delivery_method)
@@ -819,7 +920,8 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
              occasion, distance_km, suggested_method,
              awb_number, courier_partner, tracking_url, dispatch_date,
              assigned_volunteer_id, assigned_volunteer_name, delivery_date, remarks,
-             created_by, created_by_name, updated_by, updated_by_name, updated_at
+             created_by, created_by_name, updated_by, updated_by_name, updated_at,
+             area, sub_area, pin_code
            )
            VALUES (
              $1, $2, $3, $4, $5, $6,
@@ -827,7 +929,8 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
              $11, $12, $13,
              $14, $15, $16, $17,
              $18, $19, $20, $21,
-             $22, $23, $22, $23, NOW()
+             $22, $23, $22, $23, NOW(),
+             $24, $25, $26
            )
            RETURNING *`,
           [
@@ -854,10 +957,14 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             String(body.remarks || '').trim() || null,
             req.user.id,
             req.user.name || req.user.username,
+            cleanLocationValue(body.area) || cleanLocationValue(dev.area),
+            cleanLocationValue(body.sub_area) || cleanLocationValue(dev.sub_area),
+            cleanLocationValue(body.pin_code) || cleanLocationValue(dev.pin_code),
           ]
         );
 
         const parcel = ins.rows[0];
+        await rememberAreaPin(db, parcel.area, parcel.sub_area, parcel.pin_code);
         const parcelCode = `PCL-${year}-${String(parcel.id).padStart(4, '0')}`;
         await db.query('UPDATE parcels SET parcel_code = $1 WHERE id = $2', [
           parcelCode,
@@ -1226,6 +1333,9 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
     requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
     async (req, res, next) => {
       try {
+        await ensureLocationSchemaOnce(db).catch((err) =>
+          console.error('Location schema warning:', err?.message)
+        );
         const parcelId = Number(req.params.id);
         const existingRes = await db.query(
           'SELECT * FROM parcels WHERE id = $1 AND is_archived = FALSE',
@@ -1300,6 +1410,9 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                   pod_url = $16,
                   updated_by = $17,
                   updated_by_name = $18,
+                  area = $24,
+                  sub_area = $25,
+                  pin_code = $26,
                   updated_at = NOW()
             WHERE id = $19
             RETURNING *`,
@@ -1327,7 +1440,20 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             body.contact_no !== undefined ? String(body.contact_no || '').trim() : existing.contact_no,
             body.town_city !== undefined ? String(body.town_city || '').trim() : existing.town_city,
             body.full_address !== undefined ? String(body.full_address || '').trim() : existing.full_address,
+            body.area !== undefined ? cleanLocationValue(body.area) : existing.area,
+            body.sub_area !== undefined ? cleanLocationValue(body.sub_area) : existing.sub_area,
+            body.pin_code !== undefined ? cleanLocationValue(body.pin_code) : existing.pin_code,
           ]
+        );
+
+        // Keep the Area ↔ PIN mapping in sync when a parcel is edited. One area
+        // may store several PINs and a PIN may be reused by several areas.
+        const savedLocation = upd.rows[0];
+        await rememberAreaPin(
+          db,
+          body.area !== undefined ? body.area : savedLocation.area,
+          body.sub_area !== undefined ? body.sub_area : savedLocation.sub_area,
+          body.pin_code !== undefined ? body.pin_code : savedLocation.pin_code
         );
 
         await recordParcelHistory(db, {

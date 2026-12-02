@@ -9,6 +9,23 @@ const {
 } = require('../utils/addressDerive');
 const { ensureMaritalStatusSchema } = require('../maritalStatusMigration');
 const { ensureSpousePhotoSchema } = require('../spousePhotoMigration');
+const { ensureLocationSchema } = require('../locationMigration');
+
+let locationSchemaPromise = null;
+function ensureLocationSchemaOnce(db) {
+  if (!locationSchemaPromise) {
+    locationSchemaPromise = ensureLocationSchema(db).catch((err) => {
+      locationSchemaPromise = null;
+      throw err;
+    });
+  }
+  return locationSchemaPromise;
+}
+
+function cleanText(value) {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
 
 function normalizePhotoUrl(raw) {
   if (!raw) return '';
@@ -693,6 +710,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
 
   router.post('/', requirePermission('devotees_edit'), async (req, res, next) => {
     try {
+      await ensureLocationSchemaOnce(db).catch((err) =>
+        console.error('Location schema warning:', err?.message)
+      );
       const {
         devotee_id,
         full_name,
@@ -708,6 +728,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         city,
         full_address,
         address,
+        area,
+        sub_area,
+        pin_code,
         teacher_name,
         spiritual_master,
         initiated_name,
@@ -804,13 +827,15 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           contact_no, whatsapp_no, blood_group, town_city, full_address,
           teacher_name, spiritual_master, initiated_name,
           first_initiation_date, second_initiation_date, anniversary_date,
-          upload_your_passport_size_photo, marital_status, spouse_photo
+          upload_your_passport_size_photo, marital_status, spouse_photo,
+          area, sub_area, pin_code
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
           $8, $9, $10, $11, $12,
           $13, $14, $15,
           $16, $17, $18,
-          $19, $20, $21
+          $19, $20, $21,
+          $22, $23, $24
         )
         RETURNING *`,
         [
@@ -835,10 +860,23 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           upload_your_passport_size_photo || photo_url || null,
           marital_status ? String(marital_status).trim() : null,
           spouse_photo || null,
+          cleanText(area),
+          cleanText(sub_area),
+          cleanText(pin_code),
         ]
       );
 
       const created = inserted.rows[0];
+      if (created.area && created.pin_code) {
+        await db
+          .query(
+            `INSERT INTO area_pin_codes (area, sub_area, pin_code)
+             VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING`,
+            [created.area, created.sub_area || '', created.pin_code]
+          )
+          .catch((err) => console.error('Area/PIN mapping warning:', err?.message));
+      }
       const refDate = getLocalToday();
       const wishedSet = await getWishedSet(refDate.getFullYear());
 
@@ -860,6 +898,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     ),
     async (req, res, next) => {
     try {
+      await ensureLocationSchemaOnce(db).catch((err) =>
+        console.error('Location schema warning:', err?.message)
+      );
       const targetId = Number(req.params.id);
       const existingRes = await db.query(
         'SELECT * FROM devotee_data WHERE id = $1 AND deleted_at IS NULL',
@@ -885,6 +926,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         city,
         full_address,
         address,
+        area,
+        sub_area,
+        pin_code,
         teacher_name,
         spiritual_master,
         initiated_name,
@@ -961,7 +1005,10 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           verified_by = CASE WHEN $20::boolean THEN $21::integer ELSE NULL END,
           verified_by_name = CASE WHEN $20::boolean THEN $22::text ELSE NULL END,
           marital_status = $23,
-          spouse_photo = $24
+          spouse_photo = $24,
+          area = $25,
+          sub_area = $26,
+          pin_code = $27
         WHERE id = $19
         RETURNING *`,
         [
@@ -995,10 +1042,45 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           spouse_photo !== undefined
             ? spouse_photo || null
             : existing.spouse_photo,
+          area !== undefined ? cleanText(area) : existing.area,
+          sub_area !== undefined ? cleanText(sub_area) : existing.sub_area,
+          pin_code !== undefined ? cleanText(pin_code) : existing.pin_code,
         ]
       );
 
       const updated = updatedRes.rows[0];
+
+      // Keep active parcels aligned with the devotee's location. Explicit
+      // parcel-level values are preserved when already present.
+      if (area !== undefined || sub_area !== undefined || pin_code !== undefined) {
+        await db
+          .query(
+            `UPDATE parcels
+                SET area = CASE WHEN TRIM(COALESCE(area, '')) = '' THEN $1 ELSE area END,
+                    sub_area = CASE WHEN TRIM(COALESCE(sub_area, '')) = '' THEN $2 ELSE sub_area END,
+                    pin_code = CASE WHEN TRIM(COALESCE(pin_code, '')) = '' THEN $3 ELSE pin_code END,
+                    updated_at = NOW()
+              WHERE devotee_id = $4 AND COALESCE(is_archived, FALSE) = FALSE`,
+            [
+              updated.area,
+              updated.sub_area,
+              updated.pin_code,
+              targetId,
+            ]
+          )
+          .catch((err) => console.error('Parcel location sync warning:', err?.message));
+      }
+
+      if (updated.area && updated.pin_code) {
+        await db
+          .query(
+            `INSERT INTO area_pin_codes (area, sub_area, pin_code)
+             VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING`,
+            [updated.area, updated.sub_area || '', updated.pin_code]
+          )
+          .catch((err) => console.error('Area/PIN mapping warning:', err?.message));
+      }
       const refDate = getLocalToday();
       const wishedSet = await getWishedSet(refDate.getFullYear());
 
