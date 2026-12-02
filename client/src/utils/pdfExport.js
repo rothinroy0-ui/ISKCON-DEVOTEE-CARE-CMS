@@ -416,18 +416,18 @@ export async function exportParcelsPdf(
     head: [[
       'NO',
       'DEVOTEE NAME',
+      'DATE OF BIRTH',
       'MOBILE NUMBER',
       'CITY',
       'ADDRESS',
-      'CATEGORY',
     ]],
     body: rows.map((p, idx) => [
       String(idx + 1),
       cell(p.full_name),
+      cell(formatReadableDate(p.dob_iso || p.dob_raw || p.dob)),
       cell(p.contact_no || p.whatsapp_no),
       cell(p.town_city),
       cell([p.full_address, p.town_city].filter(Boolean).join(', ')),
-      cell(p.parcel_category),
     ]),
     theme: 'grid',
     styles: {
@@ -451,14 +451,15 @@ export async function exportParcelsPdf(
     },
     alternateRowStyles: { fillColor: SLATE_50 },
     // No fixed cell widths: AutoTable sizes columns from the content and fits
-    // them to the page, so long names or categories wrap instead of overflowing.
+    // them to the page, so long names or addresses wrap instead of overflowing.
     tableWidth: 'auto',
     columnStyles: {
       0: { halign: 'center' },
       1: { minCellWidth: 95 },
-      2: { halign: 'center', minCellWidth: 85 },
-      4: { minCellWidth: 120 },
-      5: { minCellWidth: 85 },
+      2: { halign: 'center', minCellWidth: 75 },
+      3: { halign: 'center', minCellWidth: 80 },
+      4: { minCellWidth: 70 },
+      5: { minCellWidth: 130 },
     },
     margin: { left: margin, right: margin, bottom: 36 },
     didDrawPage: () => {

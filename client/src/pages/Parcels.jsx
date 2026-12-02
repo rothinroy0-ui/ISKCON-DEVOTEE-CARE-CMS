@@ -796,12 +796,17 @@ export default function Parcels({ user }) {
         monthFilter !== 'all' ? MONTHS[Number(monthFilter) - 1] : 'All Months';
       const tabName = 'All';
       const monthToken = monthName.replace(/\s+/g, '');
+      const uniqueCats = [
+        ...new Set(filteredParcels.map((p) => p.parcel_category).filter(Boolean)),
+      ];
+      const reportTitle =
+        uniqueCats.length === 1 ? uniqueCats[0] : 'Birthday Parcel';
       await exportParcelsPdf(filteredParcels, {
         subtitle: `${filteredParcels.length} parcel(s) · Tab: ${tabName}${
           search ? ` · Search: ${search}` : ''
         }`,
         monthLabel: `Birthday Month: ${monthName}`,
-        reportTitle: 'Parcel List',
+        reportTitle,
         accent: 'green',
         filename: `ISKCON_Parcels_${tabName}_${monthToken}.pdf`,
       });

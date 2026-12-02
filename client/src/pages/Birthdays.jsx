@@ -13,12 +13,15 @@ import {
   PhoneCall,
   Pencil,
   X,
+  Home,
+  Globe,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { useConfirm } from '../components/ConfirmModal';
 import { exportCelebrationPdf } from '../utils/pdfExport';
+import { extractArea } from '../utils/area';
 import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
@@ -40,13 +43,22 @@ const MONTH_NAMES = [
   'December',
 ];
 
+function isDurgapurDevotee(d) {
+  const city = String(d.town_city || d.city || '').trim().toLowerCase();
+  const addr = String(d.full_address || d.address || '').trim().toLowerCase();
+  return city.includes('durgapur') || addr.includes('durgapur') || city === 'dgp';
+}
+
 export default function Birthdays({ user, t }) {
   const toast = useToast();
   const { openImage } = useImagePreview();
   const confirm = useConfirm();
   const [allDevotees, setAllDevotees] = useState([]);
+  const [locationTab, setLocationTab] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedPin, setSelectedPin] = useState('all');
+  const [selectedArea, setSelectedArea] = useState('all');
+  const [areaSearch, setAreaSearch] = useState('');
   const [selectedCities, setSelectedCities] = useState([]);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
   const [citySearch, setCitySearch] = useState('');
@@ -192,16 +204,59 @@ export default function Birthdays({ user, t }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const durgapurCount = useMemo(
+    () => allDevotees.filter(isDurgapurDevotee).length,
+    [allDevotees]
+  );
+
+  const outsideCount = useMemo(
+    () => allDevotees.filter((d) => !isDurgapurDevotee(d)).length,
+    [allDevotees]
+  );
+
+  const tabDevotees = useMemo(() => {
+    if (locationTab === 'durgapur') return allDevotees.filter(isDurgapurDevotee);
+    if (locationTab === 'outside')
+      return allDevotees.filter((d) => !isDurgapurDevotee(d));
+    return allDevotees;
+  }, [allDevotees, locationTab]);
+
+  const areaOptions = useMemo(() => {
+    const counts = new Map();
+    for (const d of tabDevotees) {
+      const a = extractArea(
+        d.full_address || d.address,
+        d.town_city || d.city
+      ).trim();
+      if (a) counts.set(a, (counts.get(a) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [tabDevotees]);
+
+  const noAreaCount = useMemo(
+    () =>
+      tabDevotees.filter(
+        (d) =>
+          !extractArea(
+            d.full_address || d.address,
+            d.town_city || d.city
+          ).trim()
+      ).length,
+    [tabDevotees]
+  );
+
   const cityOptions = useMemo(() => {
     const counts = new Map();
-    for (const d of allDevotees) {
+    for (const d of tabDevotees) {
       const c = (d.town_city || d.city || '').trim();
       if (c) counts.set(c, (counts.get(c) || 0) + 1);
     }
     return Array.from(counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [allDevotees]);
+  }, [tabDevotees]);
 
   const filteredCityOptions = useMemo(() => {
     const q = citySearch.trim().toLowerCase();
@@ -211,21 +266,21 @@ export default function Birthdays({ user, t }) {
 
   const pinOptions = useMemo(() => {
     const counts = new Map();
-    for (const d of allDevotees) {
+    for (const d of tabDevotees) {
       const pin = extractPinCode(d.full_address || d.address);
       if (pin) counts.set(pin, (counts.get(pin) || 0) + 1);
     }
     return Array.from(counts.entries())
       .map(([pin, count]) => ({ pin, count }))
       .sort((a, b) => a.pin.localeCompare(b.pin));
-  }, [allDevotees]);
+  }, [tabDevotees]);
 
   const noPinCount = useMemo(
     () =>
-      allDevotees.filter(
+      tabDevotees.filter(
         (d) => !extractPinCode(d.full_address || d.address)
       ).length,
-    [allDevotees]
+    [tabDevotees]
   );
 
   const toggleCity = (cityName) => {
@@ -236,8 +291,18 @@ export default function Birthdays({ user, t }) {
     );
   };
 
+  const handleSelectLocationTab = (nextTab) => {
+    setLocationTab(nextTab);
+    setSelectedArea('all');
+    setAreaSearch('');
+    setSelectedCities([]);
+    setCitySearch('');
+    setSelectedPin('all');
+    setCityDropdownOpen(false);
+  };
+
   const filteredDevotees = useMemo(() => {
-    let list = allDevotees;
+    let list = tabDevotees;
 
     if (selectedMonth !== 'all') {
       const m = Number(selectedMonth);
@@ -251,7 +316,25 @@ export default function Birthdays({ user, t }) {
       });
     }
 
-    if (selectedCities.length > 0) {
+    if (locationTab === 'durgapur') {
+      if (selectedArea !== 'all') {
+        list = list.filter((d) => {
+          const area = extractArea(
+            d.full_address || d.address,
+            d.town_city || d.city
+          ).trim();
+          return selectedArea === 'none' ? !area : area === selectedArea;
+        });
+      }
+      if (areaSearch.trim()) {
+        const q = areaSearch.trim().toLowerCase();
+        list = list.filter((d) =>
+          extractArea(d.full_address || d.address, d.town_city || d.city)
+            .toLowerCase()
+            .includes(q)
+        );
+      }
+    } else if (selectedCities.length > 0) {
       const citySet = new Set(selectedCities);
       list = list.filter((d) =>
         citySet.has((d.town_city || d.city || '').trim())
@@ -286,9 +369,12 @@ export default function Birthdays({ user, t }) {
 
     return list;
   }, [
-    allDevotees,
+    tabDevotees,
+    locationTab,
     selectedMonth,
     selectedPin,
+    selectedArea,
+    areaSearch,
     selectedCities,
     search,
     verifiedFilter,
@@ -297,7 +383,7 @@ export default function Birthdays({ user, t }) {
 
   const monthlyCounts = useMemo(() => {
     const counts = new Array(12).fill(0);
-    for (const d of allDevotees) {
+    for (const d of tabDevotees) {
       const m = Number(d.birth_month);
       if (m >= 1 && m <= 12) counts[m - 1] += 1;
     }
@@ -307,13 +393,16 @@ export default function Birthdays({ user, t }) {
       shortName: MONTH_NAMES[idx].slice(0, 3),
       count,
     }));
-  }, [allDevotees]);
+  }, [tabDevotees]);
 
   useEffect(() => {
     setVisibleCount(60);
   }, [
+    locationTab,
     selectedMonth,
     selectedPin,
+    selectedArea,
+    areaSearch,
     selectedCities,
     search,
     verifiedFilter,
@@ -323,8 +412,11 @@ export default function Birthdays({ user, t }) {
   useEffect(() => {
     setSelectedIds(new Set());
   }, [
+    locationTab,
     selectedMonth,
     selectedPin,
+    selectedArea,
+    areaSearch,
     selectedCities,
     search,
     verifiedFilter,
@@ -507,6 +599,46 @@ export default function Birthdays({ user, t }) {
         </div>
       </div>
 
+      {/* Location Tabs: All | Durgapur | Outside Durgapur */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => handleSelectLocationTab('all')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            locationTab === 'all'
+              ? 'bg-slate-900 text-white ring-slate-900 shadow-md'
+              : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Cake className="h-3.5 w-3.5" />
+          All Birthdays ({allDevotees.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectLocationTab('durgapur')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            locationTab === 'durgapur'
+              ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white ring-indigo-600 shadow-md'
+              : 'bg-indigo-50/80 text-indigo-800 ring-indigo-200 hover:bg-indigo-100'
+          }`}
+        >
+          <Home className="h-3.5 w-3.5" />
+          Durgapur ({durgapurCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectLocationTab('outside')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            locationTab === 'outside'
+              ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white ring-sky-600 shadow-md'
+              : 'bg-sky-50/80 text-sky-800 ring-sky-200 hover:bg-sky-100'
+          }`}
+        >
+          <Globe className="h-3.5 w-3.5" />
+          Outside Durgapur ({outsideCount})
+        </button>
+      </div>
+
       {/* Filters Panel */}
       <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -565,100 +697,145 @@ export default function Birthdays({ user, t }) {
             </select>
           </div>
 
-          <div className="relative" ref={cityDropdownRef}>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              📍 City Filter:
-            </label>
-            <button
-              type="button"
-              onClick={() => setCityDropdownOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-800 hover:border-slate-400 focus:border-indigo-500 focus:outline-none"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
-                <span className="truncate">
-                  {selectedCities.length === 0
-                    ? 'All Cities'
-                    : selectedCities.length <= 2
-                    ? selectedCities.join(', ')
-                    : `${selectedCities.length} cities selected`}
-                </span>
-              </span>
-              <ChevronDown
-                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
-                  cityDropdownOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
+          {locationTab === 'durgapur' ? (
+            <>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  🏘️ Area Filter (Durgapur):
+                </label>
+                <select
+                  value={selectedArea}
+                  onChange={(e) => setSelectedArea(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="all">All Areas ({tabDevotees.length})</option>
+                  {areaOptions.map((a) => (
+                    <option key={a.name} value={a.name}>
+                      {a.name} ({a.count})
+                    </option>
+                  ))}
+                  {noAreaCount > 0 && (
+                    <option value="none">Area not available ({noAreaCount})</option>
+                  )}
+                </select>
+              </div>
 
-            {cityDropdownOpen && (
-              <div className="absolute left-0 z-40 mt-2 w-full min-w-[280px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
-                <div className="border-b border-slate-100 p-2.5">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  🔎 Area Search:
+                </label>
+                <div className="relative">
+                  <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                   <input
                     type="text"
-                    value={citySearch}
-                    onChange={(e) => setCitySearch(e.target.value)}
-                    placeholder="Search city (e.g. dur, ban)..."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                    placeholder="Search Durgapur area / locality..."
+                    value={areaSearch}
+                    onChange={(e) => setAreaSearch(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
-
-                <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedCities(filteredCityOptions.map((c) => c.name))
-                    }
-                    className="text-rose-600 hover:text-rose-700"
-                  >
-                    Select all
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCities([])}
-                    className="text-slate-500 hover:text-slate-700"
-                  >
-                    Clear
-                  </button>
-                </div>
-
-                <div className="max-h-60 overflow-y-auto py-1">
-                  {filteredCityOptions.length === 0 ? (
-                    <div className="px-3.5 py-4 text-center text-xs text-slate-400">
-                      No matching cities
-                    </div>
-                  ) : (
-                    filteredCityOptions.map((city) => {
-                      const checked = selectedCities.includes(city.name);
-                      return (
-                        <label
-                          key={city.name}
-                          className="flex cursor-pointer items-center justify-between px-3.5 py-2 text-sm hover:bg-slate-50"
-                        >
-                          <span className="flex items-center gap-2.5 text-slate-800">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleCity(city.name)}
-                              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                            />
-                            <span>{city.name}</span>
-                          </span>
-                          <span className="text-xs font-medium text-slate-400">
-                            {city.count}
-                          </span>
-                        </label>
-                      );
-                    })
-                  )}
-                </div>
-
-                <div className="border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-500">
-                  {cityOptions.length} cities — click a city to add or remove it
-                </div>
               </div>
-            )}
-          </div>
+            </>
+          ) : (
+            <div className="relative" ref={cityDropdownRef}>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                {locationTab === 'outside'
+                  ? '📍 City Filter (Outside Durgapur):'
+                  : '📍 City Filter:'}
+              </label>
+              <button
+                type="button"
+                onClick={() => setCityDropdownOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-800 hover:border-slate-400 focus:border-indigo-500 focus:outline-none"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
+                  <span className="truncate">
+                    {selectedCities.length === 0
+                      ? locationTab === 'outside'
+                        ? 'All Outside Cities'
+                        : 'All Cities'
+                      : selectedCities.length <= 2
+                      ? selectedCities.join(', ')
+                      : `${selectedCities.length} cities selected`}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                    cityDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {cityDropdownOpen && (
+                <div className="absolute left-0 z-40 mt-2 w-full min-w-[280px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                  <div className="border-b border-slate-100 p-2.5">
+                    <input
+                      type="text"
+                      value={citySearch}
+                      onChange={(e) => setCitySearch(e.target.value)}
+                      placeholder="Search city (e.g. ban, kol, asansol)..."
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedCities(filteredCityOptions.map((c) => c.name))
+                      }
+                      className="text-rose-600 hover:text-rose-700"
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCities([])}
+                      className="text-slate-500 hover:text-slate-700"
+                    >
+                      Clear
+                    </button>
+                  </div>
+
+                  <div className="max-h-60 overflow-y-auto py-1">
+                    {filteredCityOptions.length === 0 ? (
+                      <div className="px-3.5 py-4 text-center text-xs text-slate-400">
+                        No matching cities
+                      </div>
+                    ) : (
+                      filteredCityOptions.map((city) => {
+                        const checked = selectedCities.includes(city.name);
+                        return (
+                          <label
+                            key={city.name}
+                            className="flex cursor-pointer items-center justify-between px-3.5 py-2 text-sm hover:bg-slate-50"
+                          >
+                            <span className="flex items-center gap-2.5 text-slate-800">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleCity(city.name)}
+                                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                              />
+                              <span>{city.name}</span>
+                            </span>
+                            <span className="text-xs font-medium text-slate-400">
+                              {city.count}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-500">
+                    {cityOptions.length} cities — click a city to add or remove it
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
@@ -854,6 +1031,9 @@ export default function Birthdays({ user, t }) {
                     </th>
                     <th className="px-3 py-3">ADDRESS</th>
                     <th className="px-3 py-3">CITY</th>
+                    {locationTab === 'durgapur' && (
+                      <th className="px-3 py-3">AREA</th>
+                    )}
                     <th className="whitespace-nowrap px-3 py-3">PIN CODE</th>
                     {(canEdit || canBulkParcel) && (
                       <th className="px-3 py-3 text-right">ACTION</th>
@@ -943,6 +1123,14 @@ export default function Birthdays({ user, t }) {
                         <td className="px-3 py-3 text-slate-700">
                           {d.town_city || d.city || '—'}
                         </td>
+                        {locationTab === 'durgapur' && (
+                          <td className="px-3 py-3 text-slate-700">
+                            {extractArea(
+                              d.full_address || d.address,
+                              d.town_city || d.city
+                            ) || '—'}
+                          </td>
+                        )}
                         <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
                           {pin || '—'}
                         </td>
