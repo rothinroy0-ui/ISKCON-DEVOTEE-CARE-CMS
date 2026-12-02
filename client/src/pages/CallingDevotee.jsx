@@ -98,6 +98,7 @@ export default function CallingDevotee({ user, t }) {
   const [visibleCount, setVisibleCount] = useState(60);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [deleting, setDeleting] = useState(false);
+  const [bulkCompleting, setBulkCompleting] = useState(false);
 
   const [logModal, setLogModal] = useState(null);
   const [logForm, setLogForm] = useState({ outcome: 'Call Completed', remarks: '', follow_up_date: '' });
@@ -395,6 +396,30 @@ export default function CallingDevotee({ user, t }) {
     }
   };
 
+  const handleBulkComplete = async () => {
+    if (selectedIds.size === 0) return;
+    const ok = await confirm({
+      title: 'Mark Selected as Completed?',
+      message: `Mark ${selectedIds.size} selected devotee calling entry(ies) as Completed?`,
+      confirmText: 'Mark Completed',
+    });
+    if (!ok) return;
+    setBulkCompleting(true);
+    try {
+      const res = await apiRequest('/api/calling/devotee/complete-bulk', {
+        method: 'POST',
+        body: JSON.stringify({ assignment_ids: Array.from(selectedIds) }),
+      });
+      toast.success(`Marked ${res.completed || 0} entry(ies) as Completed.`);
+      setSelectedIds(new Set());
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to complete selected entries');
+    } finally {
+      setBulkCompleting(false);
+    }
+  };
+
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
     const ok = await confirm({
@@ -657,6 +682,16 @@ export default function CallingDevotee({ user, t }) {
         >
           <Download className="h-3.5 w-3.5" /> PDF
         </button>
+        {selectedIds.size > 0 && (
+          <button
+            onClick={handleBulkComplete}
+            disabled={bulkCompleting}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {bulkCompleting ? 'Completing...' : `Mark Completed (${selectedIds.size})`}
+          </button>
+        )}
         {isAdmin && selectedIds.size > 0 && (
           <button
             onClick={handleBulkDelete}

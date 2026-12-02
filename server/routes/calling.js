@@ -378,6 +378,38 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     }
   });
 
+  router.post('/devotee/complete-bulk', async (req, res, next) => {
+    try {
+      const ids = Array.isArray(req.body?.assignment_ids)
+        ? [...new Set(req.body.assignment_ids.map(toId).filter(Boolean))]
+        : [];
+      if (!ids.length) return res.status(400).json({ error: 'Select at least one calling entry' });
+      const upd = await db.query(
+        `UPDATE devotee_calling_assignments
+            SET is_completed = TRUE,
+                status = 'Called',
+                completed_at = COALESCE(completed_at, NOW()),
+                completed_by = COALESCE(completed_by, $2),
+                updated_at = NOW()
+          WHERE id = ANY($1::int[])
+            AND is_completed = FALSE
+          RETURNING id`,
+        [ids, req.user.id]
+      );
+      await logAudit(
+        db,
+        req.user,
+        'BULK_COMPLETE_DEVOTEE_CALLING',
+        'devotee_calling_assignments',
+        null,
+        `Bulk marked ${upd.rowCount || 0} devotee calling entry(ies) as completed`
+      );
+      res.json({ completed: upd.rowCount || 0 });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post('/devotee/reopen/:id', async (req, res, next) => {
     try {
       const id = toId(req.params.id);
@@ -715,17 +747,36 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         ]
       );
 
-      await db.query(
+      const autoCompletePre =
+        callType === 'Pre-Calling' && ['Call Completed', 'Completed'].includes(outcome);
+
+      const updEntry = await db.query(
         `UPDATE parcel_calling_entries
-            SET status = $2,
+            SET status = CASE WHEN $3 THEN 'Completed' ELSE $2 END,
+                is_completed = CASE WHEN $3 THEN TRUE ELSE is_completed END,
+                completed_at = CASE WHEN $3 THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
+                completed_by = CASE WHEN $3 THEN COALESCE(completed_by, $4) ELSE completed_by END,
                 updated_at = NOW()
-          WHERE id = $1`,
-        [entryId, outcome]
+          WHERE id = $1
+          RETURNING *`,
+        [entryId, outcome, autoCompletePre, req.user.id]
       );
 
+      let transferred = false;
+      if (autoCompletePre && updEntry.rows[0]) {
+        transferred = await transferPreToPostCalling(updEntry.rows[0], req.user.id);
+      }
+
       const log = result.rows[0];
-      await logAudit(db, req.user, 'PARCEL_CALL_LOG', 'parcels', parcelId, `${callType}: ${outcome}`);
-      res.status(201).json({ log });
+      await logAudit(
+        db,
+        req.user,
+        'PARCEL_CALL_LOG',
+        'parcels',
+        parcelId,
+        `${callType}: ${outcome}${transferred ? ' (auto-transferred to Post-Calling)' : ''}`
+      );
+      res.status(201).json({ log, transferred_to_post: transferred });
     } catch (err) {
       next(err);
     }
@@ -771,6 +822,44 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         `Marked ${upd.rows[0].calling_type} #${id} as completed${transferred ? ' (auto-transferred to Post-Calling)' : ''}`
       );
       res.json({ entry: upd.rows[0], transferred_to_post: transferred });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Bulk completion for parcel calling (Pre-Calling or Post-Calling)
+  router.post('/parcel/complete-bulk', async (req, res, next) => {
+    try {
+      const ids = Array.isArray(req.body?.entry_ids)
+        ? [...new Set(req.body.entry_ids.map(toId).filter(Boolean))]
+        : [];
+      if (!ids.length) return res.status(400).json({ error: 'Select at least one parcel calling entry' });
+      const upd = await db.query(
+        `UPDATE parcel_calling_entries
+            SET is_completed = TRUE,
+                status = 'Completed',
+                completed_at = COALESCE(completed_at, NOW()),
+                completed_by = COALESCE(completed_by, $2),
+                updated_at = NOW()
+          WHERE id = ANY($1::int[])
+            AND is_completed = FALSE
+          RETURNING *`,
+        [ids, req.user.id]
+      );
+      let transferredCount = 0;
+      for (const row of upd.rows) {
+        const transferred = await transferPreToPostCalling(row, req.user.id);
+        if (transferred) transferredCount += 1;
+      }
+      await logAudit(
+        db,
+        req.user,
+        'BULK_COMPLETE_PARCEL_CALLING',
+        'parcel_calling_entries',
+        null,
+        `Bulk marked ${upd.rowCount || 0} parcel calling entry(ies) as completed${transferredCount ? ` (${transferredCount} auto-transferred to Post-Calling)` : ''}`
+      );
+      res.json({ completed: upd.rowCount || 0, transferred_to_post: transferredCount });
     } catch (err) {
       next(err);
     }
