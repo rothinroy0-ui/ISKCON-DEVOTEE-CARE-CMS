@@ -112,13 +112,13 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 (SELECT COUNT(*)::int FROM devotee_call_logs l WHERE l.devotee_id = d.id) AS call_count,
                 (SELECT p2.parcel_category FROM parcels p2
                   WHERE p2.devotee_id = d.id AND COALESCE(p2.is_archived, FALSE) = FALSE
-                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date, p2.created_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_category,
+                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_category,
                 (SELECT p2.occasion FROM parcels p2
                   WHERE p2.devotee_id = d.id AND COALESCE(p2.is_archived, FALSE) = FALSE
-                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date, p2.created_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_occasion,
-                (SELECT COALESCE(p2.delivery_date, p2.created_at::date) FROM parcels p2
+                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_occasion,
+                (SELECT COALESCE(p2.delivery_date, p2.updated_at::date) FROM parcels p2
                   WHERE p2.devotee_id = d.id AND COALESCE(p2.is_archived, FALSE) = FALSE
-                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date, p2.created_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_date
+                  ORDER BY COALESCE(p2.delivery_date, p2.updated_at::date) DESC, p2.id DESC LIMIT 1) AS last_seva_date
            FROM devotee_calling_assignments a
            JOIN devotee_data d ON d.id = a.devotee_id
            LEFT JOIN users u ON u.id = a.assigned_to

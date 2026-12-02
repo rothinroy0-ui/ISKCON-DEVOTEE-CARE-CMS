@@ -719,6 +719,7 @@ export default function SevaManagement({ user, t }) {
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [cancelRow, setCancelRow] = useState(null);
+  const [waConfirmData, setWaConfirmData] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [actionMenuRow, setActionMenuRow] = useState(null);
   const [writeBusy, setWriteBusy] = useState(false);
@@ -923,6 +924,42 @@ export default function SevaManagement({ user, t }) {
           ? res.created.length
           : res?.created ?? payload.assigned_to.length;
         toast.success(`Seva assigned to ${count} user${count === 1 ? '' : 's'}!`);
+
+        const mySevaUrl = `${window.location.origin}/?page=seva-requests`;
+        const recipients = (payload.assigned_to || []).map((uid) => {
+          const u = users.find((x) => String(x.id) === String(uid));
+          const digits = String(u?.phone || '').replace(/\D/g, '');
+          const normalized =
+            digits.length === 10
+              ? `91${digits}`
+              : digits.startsWith('0')
+              ? `91${digits.slice(1)}`
+              : digits;
+          const msg = [
+            `Hare Krishna${u?.name ? ` ${u.name} Ji` : ''}!`,
+            '',
+            `You have been assigned a new Seva: "${payload.seva_title}"`,
+            payload.department ? `Department: ${payload.department}` : '',
+            payload.due_date ? `Due Date: ${payload.due_date}` : '',
+            '',
+            `Please click below to view & confirm your Seva:`,
+            mySevaUrl,
+          ]
+            .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+            .join('\n');
+          return {
+            id: uid,
+            name: u?.name || u?.username || `User #${uid}`,
+            phone: u?.phone || '',
+            waUrl: normalized.length >= 10 ? `https://wa.me/${normalized}?text=${encodeURIComponent(msg)}` : null,
+          };
+        });
+        if (recipients.length === 1 && recipients[0].waUrl) {
+          window.open(recipients[0].waUrl, '_blank', 'noopener,noreferrer');
+        }
+        if (recipients.length > 0) {
+          setWaConfirmData({ title: payload.seva_title, recipients });
+        }
       }
       await loadAll({ quiet: true });
     } finally {
@@ -1782,6 +1819,59 @@ export default function SevaManagement({ user, t }) {
               </table>
             </div>
           )}
+        </Modal>
+      )}
+
+      {/* WhatsApp Confirmation Modal after Assign Seva */}
+      {waConfirmData && (
+        <Modal
+          title="Seva Assigned — WhatsApp Confirmation"
+          subtitle={`Seva: ${waConfirmData.title}`}
+          onClose={() => setWaConfirmData(null)}
+          size="sm"
+          footer={
+            <button
+              type="button"
+              onClick={() => setWaConfirmData(null)}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              Done
+            </button>
+          }
+        >
+          <p className="mb-3 text-xs text-slate-600">
+            Click below to send the WhatsApp confirmation message with the direct <strong>My Seva</strong> link:
+          </p>
+          <div className="space-y-2">
+            {waConfirmData.recipients.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-slate-900">{r.name}</p>
+                  <p className="font-mono text-[11px] text-slate-500">
+                    {r.phone || 'No mobile number added'}
+                  </p>
+                </div>
+                {r.waUrl ? (
+                  <a
+                    href={r.waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Send WhatsApp
+                  </a>
+                ) : (
+                  <span className="shrink-0 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700">
+                    Add mobile in User Care
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
         </Modal>
       )}
 
