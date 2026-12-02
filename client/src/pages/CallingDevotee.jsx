@@ -745,12 +745,6 @@ export default function CallingDevotee({ user, t }) {
               className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-          >
-            <Search className="h-3.5 w-3.5" /> Search
-          </button>
         </form>
         <select
           value={monthFilter}

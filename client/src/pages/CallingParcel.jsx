@@ -347,8 +347,7 @@ export default function CallingParcel({ user, fixedTab }) {
       'Phone',
       'City',
       'Parcel Status',
-      'Calling Status',
-      'Completed',
+      'Outcome',
       'Caller',
       'Calls',
     ];
@@ -363,7 +362,6 @@ export default function CallingParcel({ user, fixedTab }) {
           p.town_city,
           p.workflow_status,
           p.last_outcome || p.status || 'Not Called',
-          p.is_completed ? 'Yes' : 'No',
           p.assigned_to_name || 'Unassigned',
           p.call_count || 0,
         ]
@@ -457,7 +455,7 @@ export default function CallingParcel({ user, fixedTab }) {
         subtitle: `Parcel ${tab} List · ${filtered.length} parcel(s)`,
         leftMeta: `CALLING TAB: ${tab.toUpperCase()}`,
         rightMeta: `RECORDS: ${filtered.length}`,
-        head: ['S.NO.', 'NAME', 'PHONE', 'CITY', 'PARCEL STATUS', 'CALLING STATUS', 'COMPLETED', 'CALLS'],
+        head: ['S.NO.', 'NAME', 'PHONE', 'CITY', 'PARCEL STATUS', 'OUTCOME', 'CALLS'],
         body: filtered.map((p, idx) => [
           String(idx + 1),
           p.full_name || '',
@@ -465,7 +463,6 @@ export default function CallingParcel({ user, fixedTab }) {
           p.town_city || '',
           p.workflow_status || '',
           p.last_outcome || p.status || 'Not Called',
-          p.is_completed ? 'Completed' : 'Pending',
           String(p.call_count || 0),
         ]),
         filename: `ISKCON_Parcel_${tab}_${new Date().toISOString().slice(0, 10)}.pdf`,
@@ -688,7 +685,7 @@ export default function CallingParcel({ user, fixedTab }) {
                   <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
-                  <th className="px-3 py-3">Outcome / Status</th>
+                  <th className="px-3 py-3">Outcome</th>
                   <th className="px-3 py-3">Calls</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
@@ -764,15 +761,6 @@ export default function CallingParcel({ user, fixedTab }) {
                             <option key={o} value={o}>{o}</option>
                           ))}
                         </select>
-                        <span
-                          className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${
-                            p.is_completed
-                              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                              : 'bg-rose-50 text-rose-700 ring-rose-200'
-                          }`}
-                        >
-                          {p.is_completed ? 'Completed' : 'Pending'}
-                        </span>
                       </div>
                       {(() => {
                         const fromRaw =
