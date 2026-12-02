@@ -11,6 +11,7 @@ import {
   Trash2,
   MoreVertical,
   X,
+  CopyCheck,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -32,6 +33,31 @@ const getParcelMonthInfo = (p) => {
     label: d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
     shortLabel: d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
   };
+};
+
+const getParcelActivityTimestamp = (p) =>
+  p.completed_at || p.last_called_at || p.entry_created_at || p.pre_created_at || null;
+
+const getParcelIstDateKey = (raw) => {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+};
+
+const formatParcelIstDateTime = (raw) => {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
 };
 const PARCEL_OUTCOMES = [
   'Not Called',
@@ -69,7 +95,10 @@ export default function CallingParcel({ user, fixedTab }) {
   };
   const [completionFilter, setCompletionFilter] = useState('pending');
   const [monthFilter, setMonthFilter] = useState('all');
-  const [callerFilter, setCallerFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('');
+  const [cityFilter, setCityFilter] = useState('all');
+  const [dupModalOpen, setDupModalOpen] = useState(false);
+  const [cleaningDups, setCleaningDups] = useState(false);
   const [visibleCount, setVisibleCount] = useState(60);
 
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -132,6 +161,16 @@ export default function CallingParcel({ user, fixedTab }) {
     load();
   }, []);
 
+  const cities = useMemo(() => {
+    const c = new Set();
+    parcels.forEach((p) => {
+      if (p.calling_type !== tab) return;
+      const city = String(p.town_city || '').trim();
+      if (city) c.add(city);
+    });
+    return Array.from(c).sort((a, b) => a.localeCompare(b));
+  }, [parcels, tab]);
+
   const monthOptions = useMemo(() => {
     const map = new Map();
     parcels.forEach((p) => {
@@ -142,21 +181,63 @@ export default function CallingParcel({ user, fixedTab }) {
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [parcels, tab]);
 
+  const duplicateGroups = useMemo(() => {
+    const map = new Map();
+    for (const p of parcels) {
+      if (p.calling_type !== tab) continue;
+      const digits = String(p.contact_no || '').replace(/\D/g, '');
+      const phoneKey = digits.length >= 10 ? digits.slice(-10) : '';
+      const nameKey = String(p.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const key = phoneKey ? `p:${phoneKey}` : p.parcel_code ? `c:${p.parcel_code}` : nameKey ? `n:${nameKey}` : '';
+      if (!key) continue;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(p);
+    }
+    return Array.from(map.entries())
+      .filter(([, items]) => items.length > 1)
+      .map(([key, items]) => ({ key, items }));
+  }, [parcels, tab]);
+
+  const totalDuplicateExtras = useMemo(
+    () => duplicateGroups.reduce((sum, g) => sum + (g.items.length - 1), 0),
+    [duplicateGroups]
+  );
+
+  const handleCleanDuplicates = async (entryIds) => {
+    if (!entryIds.length) return;
+    setCleaningDups(true);
+    try {
+      const res = await apiRequest('/api/calling/parcel/entries/delete', {
+        method: 'POST',
+        body: JSON.stringify({ entry_ids: entryIds }),
+      });
+      toast.success(`Removed ${res.removed || entryIds.length} duplicate entry(ies).`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to remove duplicates');
+    } finally {
+      setCleaningDups(false);
+    }
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return parcels.filter((p) => {
       if (p.calling_type !== tab) return false;
       const monthInfo = getParcelMonthInfo(p);
       if (monthFilter !== 'all' && monthInfo.key !== monthFilter) return false;
+      const actRaw = getParcelActivityTimestamp(p);
+      const actDateKey = getParcelIstDateKey(actRaw);
+      if (dateFilter) {
+        const matchesDate =
+          getParcelIstDateKey(p.completed_at) === dateFilter ||
+          getParcelIstDateKey(p.last_called_at) === dateFilter ||
+          getParcelIstDateKey(p.entry_created_at) === dateFilter;
+        if (!matchesDate) return false;
+      }
       if (completionFilter === 'pending' && p.is_completed) return false;
       if (completionFilter === 'completed' && !p.is_completed) return false;
-      if (callerFilter !== 'all') {
-        if (callerFilter === 'unassigned') {
-          if (p.assigned_to) return false;
-        } else if (String(p.assigned_to) !== String(callerFilter)) {
-          return false;
-        }
-      }
+      if (cityFilter !== 'all' && String(p.town_city || '').trim() !== cityFilter) return false;
       if (!q) return true;
       const haystack = [
         p.parcel_code,
@@ -168,15 +249,18 @@ export default function CallingParcel({ user, fixedTab }) {
         p.occasion,
         p.workflow_status,
         p.assigned_to_name,
+        p.completed_by_name,
         monthInfo.label,
         monthInfo.shortLabel,
+        actDateKey,
+        formatParcelIstDateTime(actRaw),
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [parcels, tab, search, monthFilter, completionFilter, callerFilter]);
+  }, [parcels, tab, search, monthFilter, dateFilter, completionFilter, cityFilter]);
 
   const submitLog = async (e) => {
     e.preventDefault();
@@ -491,74 +575,66 @@ export default function CallingParcel({ user, fixedTab }) {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-3">
         <button
           type="button"
           onClick={() => {
-            if (!fixedTab) setTab('Pre-Calling');
             setCompletionFilter('pending');
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
-          className={`rounded-2xl p-4 text-left shadow-sm transition ${
-            tab === 'Pre-Calling' && completionFilter === 'pending'
-              ? 'bg-amber-50/70 ring-2 ring-amber-500'
-              : 'bg-white ring-1 ring-slate-200/80 hover:ring-amber-300'
+          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
+            completionFilter === 'pending'
+              ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600'
+              : 'border-slate-200 border-l-4 border-l-indigo-500 bg-white hover:bg-indigo-50/30'
           }`}
         >
-          <p className="text-xs font-semibold text-slate-500">Pre-Calling Pending</p>
-          <p className="mt-1 text-2xl font-bold text-amber-700">{summary?.pre_pending ?? 0}</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">
+            {tab === 'Post-Calling' ? 'Post-Calling Assigned' : 'Pre-Calling Assigned'}
+          </p>
+          <p className="mt-1 text-3xl font-extrabold text-indigo-800">
+            {tab === 'Post-Calling' ? (summary?.post_pending ?? 0) : (summary?.pre_pending ?? 0)}
+          </p>
         </button>
         <button
           type="button"
           onClick={() => {
-            if (!fixedTab) setTab('Pre-Calling');
             setCompletionFilter('completed');
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
-          className={`rounded-2xl p-4 text-left shadow-sm transition ${
-            tab === 'Pre-Calling' && completionFilter === 'completed'
-              ? 'bg-indigo-50/70 ring-2 ring-indigo-500'
-              : 'bg-white ring-1 ring-slate-200/80 hover:ring-indigo-300'
+          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
+            completionFilter === 'completed'
+              ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-600'
+              : 'border-slate-200 border-l-4 border-l-emerald-500 bg-white hover:bg-emerald-50/30'
           }`}
         >
-          <p className="text-xs font-semibold text-slate-500">Pre-Calling Completed</p>
-          <p className="mt-1 text-2xl font-bold text-indigo-700">{summary?.pre_called ?? 0}</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+            {tab === 'Post-Calling' ? 'Post-Calling Completed' : 'Pre-Calling Completed'}
+          </p>
+          <p className="mt-1 text-3xl font-extrabold text-emerald-700">
+            {tab === 'Post-Calling' ? (summary?.post_called ?? 0) : (summary?.pre_called ?? 0)}
+          </p>
         </button>
         <button
           type="button"
           onClick={() => {
-            if (!fixedTab) setTab('Post-Calling');
             setCompletionFilter('pending');
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
-          className={`rounded-2xl p-4 text-left shadow-sm transition ${
-            tab === 'Post-Calling' && completionFilter === 'pending'
-              ? 'bg-rose-50/70 ring-2 ring-rose-500'
-              : 'bg-white ring-1 ring-slate-200/80 hover:ring-rose-300'
+          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
+            completionFilter === 'pending'
+              ? 'border-rose-600 bg-rose-50/70 ring-2 ring-rose-600'
+              : 'border-slate-200 border-l-4 border-l-rose-500 bg-white hover:bg-rose-50/30'
           }`}
         >
-          <p className="text-xs font-semibold text-slate-500">Post-Calling Pending</p>
-          <p className="mt-1 text-2xl font-bold text-rose-700">{summary?.post_pending ?? 0}</p>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (!fixedTab) setTab('Post-Calling');
-            setCompletionFilter('completed');
-            setSelectedIds(new Set());
-            setVisibleCount(60);
-          }}
-          className={`rounded-2xl p-4 text-left shadow-sm transition ${
-            tab === 'Post-Calling' && completionFilter === 'completed'
-              ? 'bg-emerald-50/70 ring-2 ring-emerald-500'
-              : 'bg-white ring-1 ring-slate-200/80 hover:ring-emerald-300'
-          }`}
-        >
-          <p className="text-xs font-semibold text-slate-500">Post-Calling Completed</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-700">{summary?.post_called ?? 0}</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-rose-700">
+            {tab === 'Post-Calling' ? 'Post-Calling Pending' : 'Pre-Calling Pending'}
+          </p>
+          <p className="mt-1 text-3xl font-extrabold text-rose-700">
+            {tab === 'Post-Calling' ? (summary?.post_pending ?? 0) : (summary?.pre_pending ?? 0)}
+          </p>
         </button>
       </div>
 
@@ -607,19 +683,56 @@ export default function CallingParcel({ user, fixedTab }) {
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
-        {isAdmin && (
-          <select
-            value={callerFilter}
-            onChange={(e) => setCallerFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-          >
-            <option value="all">All Callers</option>
-            <option value="unassigned">Unassigned</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
-            ))}
-          </select>
-        )}
+        <div className="flex items-center gap-1">
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => {
+              setDateFilter(e.target.value);
+              setSelectedIds(new Set());
+              setVisibleCount(60);
+            }}
+            title="Filter by activity date"
+            className="rounded-xl border border-indigo-200 bg-indigo-50/50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800"
+          />
+          {dateFilter && (
+            <button
+              type="button"
+              onClick={() => setDateFilter('')}
+              className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+              title="Clear date filter"
+            >
+              ×
+            </button>
+          )}
+        </div>
+        <select
+          value={cityFilter}
+          onChange={(e) => {
+            setCityFilter(e.target.value);
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="all">All Cities</option>
+          {cities.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <select
+          value={completionFilter}
+          onChange={(e) => {
+            setCompletionFilter(e.target.value);
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="pending">Incomplete</option>
+          <option value="completed">Completed</option>
+          <option value="all">All Status</option>
+        </select>
         <button
           onClick={exportCsv}
           className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
@@ -632,6 +745,18 @@ export default function CallingParcel({ user, fixedTab }) {
         >
           <Download className="h-3.5 w-3.5" /> PDF
         </button>
+        <button
+          type="button"
+          onClick={() => setDupModalOpen(true)}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+            totalDuplicateExtras > 0
+              ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+              : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <CopyCheck className="h-3.5 w-3.5" />
+          {totalDuplicateExtras > 0 ? `Duplicates (${totalDuplicateExtras})` : 'Check Duplicates'}
+        </button>
         {selectedIds.size > 0 && (
           <button
             onClick={handleBulkComplete}
@@ -642,31 +767,24 @@ export default function CallingParcel({ user, fixedTab }) {
             {bulkCompleting ? 'Completing...' : `Mark Completed (${selectedIds.size})`}
           </button>
         )}
-        {isAdmin && selectedIds.size > 0 && (
+        {selectedIds.size > 0 && (
           <button
             onClick={handleBulkDelete}
             disabled={deleting}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
           >
-            {deleting ? 'Removing...' : `Remove (${selectedIds.size})`}
+            <Trash2 className="h-3.5 w-3.5" />
+            {deleting ? 'Deleting...' : `Delete (${selectedIds.size})`}
           </button>
         )}
       </div>
 
       <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
         {filtered.length === 0 ? (
-          <div className="py-14 text-center text-sm text-slate-500">
-            {tab === 'Pre-Calling' ? (
-              <>
-                No parcels in <strong>Pre-Calling</strong>. Select parcels in <strong>Parcels</strong> and click{' '}
-                <strong>SEND TO PRE-CALLING</strong>.
-              </>
-            ) : (
-              <>
-                No parcels in <strong>Post-Calling</strong>. Entries are automatically created when a parcel becomes{' '}
-                <strong>Delivered</strong>.
-              </>
-            )}
+          <div className="px-6 py-14 text-center">
+            <p className="text-base font-semibold italic text-amber-800">
+              “Every call is an opportunity to serve. Every service is an opportunity to remember Krishna.” 🙏
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -681,17 +799,19 @@ export default function CallingParcel({ user, fixedTab }) {
                       className="h-3.5 w-3.5 rounded border-slate-300"
                     />
                   </th>
+                  <th className="w-12 px-2 py-3">SL NO</th>
                   <th className="px-3 py-3">Name</th>
                   <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
-                  <th className="px-3 py-3">Outcome</th>
+                  <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3">Calls</th>
+                  <th className="px-3 py-3">Date & Time</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.slice(0, visibleCount).map((p) => (
+                {filtered.slice(0, visibleCount).map((p, idx) => (
                   <tr key={p.entry_id} className="hover:bg-slate-50/80">
                     <td className="px-3 py-3">
                       <input
@@ -700,6 +820,9 @@ export default function CallingParcel({ user, fixedTab }) {
                         onChange={() => toggleSelect(p.entry_id)}
                         className="h-3.5 w-3.5 rounded border-slate-300"
                       />
+                    </td>
+                    <td className="px-2 py-3 font-mono text-xs font-semibold text-slate-500">
+                      {idx + 1}
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-2.5">
@@ -747,37 +870,36 @@ export default function CallingParcel({ user, fixedTab }) {
                       <span className="block break-words text-slate-400">{p.full_address || ''}</span>
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={
-                            PARCEL_OUTCOMES.includes(p.last_outcome || p.status)
-                              ? p.last_outcome || p.status
-                              : 'Not Called'
+                      <select
+                        value={p.is_completed ? 'complete' : 'incomplete'}
+                        onChange={(e) => {
+                          if (e.target.value === 'complete' && !p.is_completed) {
+                            handleMarkCompleted(p);
+                          } else if (e.target.value === 'incomplete' && p.is_completed) {
+                            handleReopen(p);
                           }
-                          onChange={(e) => handleQuickOutcome(p, e.target.value)}
-                          className="w-fit rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-                        >
-                          {PARCEL_OUTCOMES.map((o) => (
-                            <option key={o} value={o}>{o}</option>
-                          ))}
-                        </select>
-                      </div>
-                      {(() => {
-                        const fromRaw =
-                          tab === 'Post-Calling'
-                            ? p.pre_completed_at || p.entry_created_at
-                            : p.entry_created_at;
-                        const fromStr = fmtShortDate(fromRaw);
-                        const toStr = p.completed_at ? fmtShortDate(p.completed_at) : null;
-                        if (!fromStr && !toStr) return null;
-                        return (
-                          <div className="mt-1 text-[10px] text-slate-500">
-                            {fromStr || '—'} → {toStr || 'Pending'}
-                          </div>
-                        );
-                      })()}
+                        }}
+                        className={`w-fit rounded-lg border px-2.5 py-1 text-[11px] font-bold focus:outline-none ${
+                          p.is_completed
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-rose-200 bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        <option value="incomplete">Incomplete</option>
+                        <option value="complete">Complete</option>
+                      </select>
                     </td>
                     <td className="px-3 py-3 text-center">{p.call_count || 0}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-[11px] text-slate-600">
+                      <span className="block font-medium text-slate-800">
+                        {formatParcelIstDateTime(getParcelActivityTimestamp(p))}
+                      </span>
+                      {p.completed_by_name && (
+                        <span className="block text-[10px] text-emerald-700">
+                          By {p.completed_by_name}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-right">
                       <div
                         className="relative inline-block text-left"
@@ -797,26 +919,6 @@ export default function CallingParcel({ user, fixedTab }) {
                         </button>
                         {openMenuId === p.entry_id && (
                           <div className="absolute right-0 z-50 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setLogModal(p);
-                                setLogForm({
-                                  outcome: 'Reached',
-                                  remarks: '',
-                                  address_confirmed: false,
-                                  recipient_available: false,
-                                  delivery_convenient: false,
-                                  parcel_received: false,
-                                  mahaprasad_feedback: '',
-                                  complaint: '',
-                                });
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
-                            >
-                              <PhoneCall className="h-3.5 w-3.5" /> Log Call
-                            </button>
                             {!p.is_completed ? (
                               <button
                                 type="button"
@@ -844,37 +946,12 @@ export default function CallingParcel({ user, fixedTab }) {
                               type="button"
                               onClick={() => {
                                 setOpenMenuId(null);
-                                openHistory(p);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                            >
-                              <History className="h-3.5 w-3.5" /> History
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
                                 openEditModal(p);
                               }}
                               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
                             >
                               <Pencil className="h-3.5 w-3.5" /> Edit
                             </button>
-                            {isAdmin && (
-                              <>
-                                <div className="my-1 border-t border-slate-100" />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    handleDeleteRow(p);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" /> Delete
-                                </button>
-                              </>
-                            )}
                           </div>
                         )}
                       </div>
@@ -1112,6 +1189,118 @@ export default function CallingParcel({ user, fixedTab }) {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {dupModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Duplicate Checker — {tab === 'Post-Calling' ? 'Delivery Seva' : 'Parcel Seva'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {duplicateGroups.length === 0
+                    ? 'No duplicate calling entries found!'
+                    : `Found ${duplicateGroups.length} duplicate group(s) (${totalDuplicateExtras} extra entry/ies).`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDupModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {duplicateGroups.length === 0 ? (
+              <div className="py-10 text-center text-sm font-medium text-emerald-700">
+                All entries in this list are unique. No duplicates found!
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {duplicateGroups.map((group) => {
+                  const keep =
+                    group.items.find((x) => x.is_completed) || group.items[0];
+                  const extras = group.items
+                    .filter((x) => x.entry_id !== keep.entry_id)
+                    .map((x) => x.entry_id);
+                  return (
+                    <div
+                      key={group.key}
+                      className="rounded-xl border border-amber-200 bg-amber-50/40 p-3"
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          {keep.full_name} ({group.items.length} entries)
+                        </span>
+                        <button
+                          type="button"
+                          disabled={cleaningDups}
+                          onClick={() => handleCleanDuplicates(extras)}
+                          className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          Remove {extras.length} Duplicate{extras.length > 1 ? 's' : ''}
+                        </button>
+                      </div>
+                      <div className="space-y-1 text-[11px] text-slate-600">
+                        {group.items.map((item) => (
+                          <div
+                            key={item.entry_id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-slate-200/70"
+                          >
+                            <span>
+                              <strong>{item.full_name}</strong> · {item.contact_no || 'No Phone'} ·{' '}
+                              {item.parcel_code || '—'}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                item.entry_id === keep.entry_id
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {item.entry_id === keep.entry_id ? 'Keep' : 'Duplicate'} ({item.is_completed ? 'Complete' : 'Incomplete'})
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
+              {duplicateGroups.length > 0 && (
+                <button
+                  type="button"
+                  disabled={cleaningDups}
+                  onClick={() => {
+                    const allExtras = duplicateGroups.flatMap((g) => {
+                      const keep = g.items.find((x) => x.is_completed) || g.items[0];
+                      return g.items
+                        .filter((x) => x.entry_id !== keep.entry_id)
+                        .map((x) => x.entry_id);
+                    });
+                    handleCleanDuplicates(allExtras);
+                  }}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {cleaningDups ? 'Cleaning...' : `Clean All Duplicates (${totalDuplicateExtras})`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDupModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

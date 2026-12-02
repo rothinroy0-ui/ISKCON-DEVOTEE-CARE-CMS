@@ -203,7 +203,7 @@ export default function App() {
               {['calling-care', 'calling-devotee', 'calling-parcel'].includes(activePage) && (
                 <SectionHub
                   user={user}
-                  title="Calling Care"
+                  title="Calling Seva"
                   initialTab={
                     activePage === 'calling-care'
                       ? undefined
@@ -212,9 +212,33 @@ export default function App() {
                       : activePage
                   }
                   items={[
-                    { id: 'calling-devotee', label: 'Devotee Calling Seva', icon: Phone, perm: 'devotee_calling', color: 'sky' },
-                    { id: 'calling-parcel-pre', label: 'Pre-Calling', icon: PhoneCall, perm: 'parcel_calling', color: 'amber' },
-                    { id: 'calling-parcel-post', label: 'Post-Calling', icon: PhoneCall, perm: 'parcel_calling', color: 'emerald' },
+                    {
+                      id: 'calling-devotee',
+                      label: 'Sambandha Seva',
+                      subtitle: 'Address Verification',
+                      quote: 'Every connection begins with care.',
+                      icon: Phone,
+                      perm: 'devotee_calling',
+                      color: 'sky',
+                    },
+                    {
+                      id: 'calling-parcel-pre',
+                      label: 'Prasadam Prasthana Seva',
+                      subtitle: 'Dispatch Confirmation',
+                      quote: "Sharing Krishna's Mercy.",
+                      icon: PhoneCall,
+                      perm: 'parcel_calling',
+                      color: 'amber',
+                    },
+                    {
+                      id: 'calling-parcel-post',
+                      label: 'Prasadam Prapti Seva',
+                      subtitle: 'Delivery Confirmation',
+                      quote: 'Confirming the Joy of Service.',
+                      icon: PhoneCall,
+                      perm: 'parcel_calling',
+                      color: 'emerald',
+                    },
                   ]}
                   renderTab={(tab) => {
                     if (tab === 'calling-devotee') return <CallingDevotee user={user} t={t} />;

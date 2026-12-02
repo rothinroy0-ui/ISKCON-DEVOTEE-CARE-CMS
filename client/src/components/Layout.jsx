@@ -137,8 +137,8 @@ export default function Layout({
   ].filter((item) => hasPermission(user, item.perm));
 
   const callingItems = [
-    { id: 'calling-devotee', label: 'Devotee Calling Seva', icon: Phone, perm: 'devotee_calling' },
-    { id: 'calling-parcel', label: t.navParcelCalling || 'Parcel Calling', icon: PhoneCall, perm: 'parcel_calling' },
+    { id: 'calling-devotee', label: 'Devotee Seva', icon: Phone, perm: 'devotee_calling' },
+    { id: 'calling-parcel', label: 'Parcel Seva', icon: PhoneCall, perm: 'parcel_calling' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const standaloneItems = [
@@ -192,7 +192,7 @@ export default function Layout({
     },
     callingItems.length > 0 && {
       id: 'calling-care',
-      label: 'Calling Care',
+      label: 'Calling Seva',
       icon: PhoneCall,
       matchIds: ['calling-care', ...callingItems.map((i) => i.id)],
       activeCls: 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm ring-sky-600',
@@ -235,7 +235,7 @@ export default function Layout({
   const breadcrumbSection = useMemo(() => {
     if (directoryItems.some((i) => i.id === activePage)) return 'Devotee Care';
     if (dataItems.some((i) => i.id === activePage)) return 'Data Care';
-    if (callingItems.some((i) => i.id === activePage)) return 'Calling Care';
+    if (callingItems.some((i) => i.id === activePage)) return 'Calling Seva';
     return null;
   }, [activePage, directoryItems, dataItems, callingItems]);
 
@@ -244,7 +244,7 @@ export default function Layout({
     (activePage === 'devotee-care'
       ? 'Devotee Care'
       : activePage === 'calling-care'
-      ? 'Calling Care'
+      ? 'Calling Seva'
       : activePage === 'data-care'
       ? 'Data Care'
       : '');

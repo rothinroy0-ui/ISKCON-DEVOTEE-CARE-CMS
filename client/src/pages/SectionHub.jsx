@@ -4,52 +4,52 @@ import { hasPermission } from '../utils/permissions';
 
 const COLOR_STYLES = {
   indigo: {
-    active: 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-md',
-    idle: 'border-indigo-200/80 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-indigo-600 shadow-2xs',
+    active: 'border-indigo-600 bg-indigo-50/80 text-indigo-950 ring-2 ring-indigo-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-indigo-500 bg-white text-slate-800 hover:bg-indigo-50/30',
+    iconActive: 'bg-indigo-100 text-indigo-700',
+    iconIdle: 'bg-indigo-50 text-indigo-600',
   },
   amber: {
-    active: 'border-amber-500 bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md',
-    idle: 'border-amber-200/80 bg-amber-50/70 text-amber-900 hover:bg-amber-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-amber-600 shadow-2xs',
+    active: 'border-amber-600 bg-amber-50/80 text-amber-950 ring-2 ring-amber-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-amber-500 bg-white text-slate-800 hover:bg-amber-50/30',
+    iconActive: 'bg-amber-100 text-amber-700',
+    iconIdle: 'bg-amber-50 text-amber-600',
   },
   rose: {
-    active: 'border-rose-600 bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-md',
-    idle: 'border-rose-200/80 bg-rose-50/70 text-rose-800 hover:bg-rose-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-rose-600 shadow-2xs',
+    active: 'border-rose-600 bg-rose-50/80 text-rose-950 ring-2 ring-rose-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-rose-500 bg-white text-slate-800 hover:bg-rose-50/30',
+    iconActive: 'bg-rose-100 text-rose-700',
+    iconIdle: 'bg-rose-50 text-rose-600',
   },
   orange: {
-    active: 'border-orange-600 bg-gradient-to-r from-orange-600 to-red-500 text-white shadow-md',
-    idle: 'border-orange-200/80 bg-orange-50/70 text-orange-900 hover:bg-orange-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-orange-600 shadow-2xs',
+    active: 'border-orange-600 bg-orange-50/80 text-orange-950 ring-2 ring-orange-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-orange-500 bg-white text-slate-800 hover:bg-orange-50/30',
+    iconActive: 'bg-orange-100 text-orange-700',
+    iconIdle: 'bg-orange-50 text-orange-600',
   },
   emerald: {
-    active: 'border-emerald-600 bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md',
-    idle: 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-emerald-600 shadow-2xs',
+    active: 'border-emerald-600 bg-emerald-50/80 text-emerald-950 ring-2 ring-emerald-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-emerald-500 bg-white text-slate-800 hover:bg-emerald-50/30',
+    iconActive: 'bg-emerald-100 text-emerald-700',
+    iconIdle: 'bg-emerald-50 text-emerald-600',
   },
   sky: {
-    active: 'border-sky-600 bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-md',
-    idle: 'border-sky-200/80 bg-sky-50/70 text-sky-800 hover:bg-sky-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-sky-600 shadow-2xs',
+    active: 'border-sky-600 bg-sky-50/80 text-sky-950 ring-2 ring-sky-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-sky-500 bg-white text-slate-800 hover:bg-sky-50/30',
+    iconActive: 'bg-sky-100 text-sky-700',
+    iconIdle: 'bg-sky-50 text-sky-600',
   },
   teal: {
-    active: 'border-teal-600 bg-gradient-to-r from-teal-600 to-cyan-600 text-white shadow-md',
-    idle: 'border-teal-200/80 bg-teal-50/70 text-teal-800 hover:bg-teal-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-teal-600 shadow-2xs',
+    active: 'border-teal-600 bg-teal-50/80 text-teal-950 ring-2 ring-teal-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-teal-500 bg-white text-slate-800 hover:bg-teal-50/30',
+    iconActive: 'bg-teal-100 text-teal-700',
+    iconIdle: 'bg-teal-50 text-teal-600',
   },
   purple: {
-    active: 'border-purple-600 bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow-md',
-    idle: 'border-purple-200/80 bg-purple-50/70 text-purple-800 hover:bg-purple-100/80',
-    iconActive: 'bg-white/20 text-white',
-    iconIdle: 'bg-white text-purple-600 shadow-2xs',
+    active: 'border-purple-600 bg-purple-50/80 text-purple-950 ring-2 ring-purple-600 shadow-sm',
+    idle: 'border-slate-200 border-l-4 border-l-purple-500 bg-white text-slate-800 hover:bg-purple-50/30',
+    iconActive: 'bg-purple-100 text-purple-700',
+    iconIdle: 'bg-purple-50 text-purple-600',
   },
 };
 
@@ -88,11 +88,50 @@ export default function SectionHub({
         </div>
       )}
       {/* Colorful Top Sub-Section Cards */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+      <div
+        className={
+          allowedItems.some((i) => i.quote)
+            ? 'grid grid-cols-1 gap-4 sm:grid-cols-3'
+            : 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7'
+        }
+      >
         {allowedItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           const palette = COLOR_STYLES[item.color] || COLOR_STYLES.indigo;
+          if (item.quote) {
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`group flex flex-col justify-between gap-2.5 rounded-3xl border p-5 text-left transition-all active:scale-[0.98] ${
+                  active ? `${palette.active} shadow-lg` : `${palette.idle} shadow-sm`
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-base font-extrabold tracking-tight">{item.label}</p>
+                    {item.subtitle && (
+                      <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        {item.subtitle}
+                      </p>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl transition ${
+                      active ? palette.iconActive : palette.iconIdle
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </span>
+                </div>
+                <p className="border-t border-slate-200/80 pt-2.5 text-sm font-bold italic leading-snug text-slate-700">
+                  “{item.quote}”
+                </p>
+              </button>
+            );
+          }
           return (
             <button
               key={item.id}
