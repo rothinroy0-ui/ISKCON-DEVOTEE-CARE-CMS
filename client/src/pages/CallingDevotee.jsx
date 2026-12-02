@@ -76,6 +76,30 @@ const formatShortMonthYear = (val) => {
   return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 };
 
+const getActivityTimestamp = (d) => d.completed_at || d.last_called_at || d.sent_at || null;
+
+const getIstDateKey = (raw) => {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+};
+
+const formatIstDateTime = (raw) => {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
+};
+
 function formatDateTime(raw) {
   if (!raw) return '—';
   const d = new Date(raw);
@@ -93,7 +117,6 @@ function toCsv(rows) {
     'Address',
     'Caller',
     'Last Outcome',
-    'Completed',
     'Calls',
     'Last Called',
   ];
@@ -110,7 +133,6 @@ function toCsv(rows) {
         r.full_address || '',
         r.assigned_to_name || 'Unassigned',
         r.last_outcome || 'Not Called',
-        r.is_completed ? 'Yes' : 'No',
         r.call_count || 0,
         r.last_called_at ? new Date(r.last_called_at).toISOString().slice(0, 10) : '',
       ]
@@ -133,11 +155,11 @@ export default function CallingDevotee({ user, t }) {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [celebrationFilter, setCelebrationFilter] = useState('birthday');
   const [cityFilter, setCityFilter] = useState('all');
   const [monthFilter, setMonthFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('');
   const [completionFilter, setCompletionFilter] = useState('pending');
   const [callerFilter, setCallerFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(60);
@@ -242,12 +264,23 @@ export default function CallingDevotee({ user, t }) {
     const q = (appliedSearch || search).trim().toLowerCase();
     const baseList = celebrationFilter === 'anniversary' ? anniversaryDevotees : birthdayDevotees;
     return baseList.filter((d) => {
-      const outcome = d.last_outcome || 'Not Called';
-      if (statusFilter !== 'all' && outcome !== statusFilter) return false;
       if (sourceFilter !== 'all' && d.source_module !== sourceFilter) return false;
       if (cityFilter !== 'all' && String(d.town_city || '').trim() !== cityFilter) return false;
       const { monthNum, monthName } = getDevoteeCallingMonth(d, celebrationFilter);
-      if (monthFilter !== 'all' && String(monthNum) !== String(monthFilter)) return false;
+      const actRaw = getActivityTimestamp(d);
+      const actMonthNum = parseMonthNum(actRaw);
+      const actDateKey = getIstDateKey(actRaw);
+      if (monthFilter !== 'all') {
+        const wanted = String(monthFilter);
+        if (String(monthNum) !== wanted && String(actMonthNum) !== wanted) return false;
+      }
+      if (dateFilter) {
+        const matchesDate =
+          getIstDateKey(d.completed_at) === dateFilter ||
+          getIstDateKey(d.last_called_at) === dateFilter ||
+          getIstDateKey(d.sent_at) === dateFilter;
+        if (!matchesDate) return false;
+      }
       if (completionFilter === 'pending' && d.is_completed) return false;
       if (completionFilter === 'completed' && !d.is_completed) return false;
       if (callerFilter !== 'all') {
@@ -259,6 +292,7 @@ export default function CallingDevotee({ user, t }) {
       }
       if (!q) return true;
       const sevaMonth = formatShortMonthYear(d.last_seva_date);
+      const formattedActTime = formatIstDateTime(actRaw);
       const haystack = [
         d.devotee_id,
         d.full_name,
@@ -270,17 +304,21 @@ export default function CallingDevotee({ user, t }) {
         d.source_module,
         d.calling_type,
         d.assigned_to_name,
+        d.completed_by_name,
+        d.last_outcome,
         monthName,
         d.last_seva_category,
         d.last_seva_occasion,
         sevaMonth,
+        actDateKey,
+        formattedActTime,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [birthdayDevotees, anniversaryDevotees, search, appliedSearch, statusFilter, sourceFilter, celebrationFilter, cityFilter, monthFilter, completionFilter, callerFilter]);
+  }, [birthdayDevotees, anniversaryDevotees, search, appliedSearch, sourceFilter, celebrationFilter, cityFilter, monthFilter, dateFilter, completionFilter, callerFilter]);
 
   const openLog = (d) => {
     setLogModal(d);
@@ -505,7 +543,7 @@ export default function CallingDevotee({ user, t }) {
         subtitle: `Selected Devotee Calling List · ${filtered.length} devotee(s)`,
         leftMeta: 'CALLING TYPE: DEVOTEE CALLING',
         rightMeta: `RECORDS: ${filtered.length}`,
-        head: ['S.NO.', 'DEVOTEE ID', 'NAME', 'PHONE', 'CITY / ADDRESS', 'OUTCOME', 'STATUS', 'CALLS'],
+        head: ['S.NO.', 'DEVOTEE ID', 'NAME', 'PHONE', 'CITY / ADDRESS', 'OUTCOME', 'CALLS'],
         body: filtered.map((d, idx) => [
           String(idx + 1),
           d.devotee_id || '',
@@ -513,7 +551,6 @@ export default function CallingDevotee({ user, t }) {
           d.contact_no || d.whatsapp_no || '',
           [d.town_city, d.full_address].filter(Boolean).join(', ') || '—',
           d.last_outcome || 'Not Called',
-          d.is_completed ? 'Completed' : 'Pending',
           String(d.call_count || 0),
         ]),
         filename: `ISKCON_Devotee_Calling_${new Date().toISOString().slice(0, 10)}.pdf`,
@@ -553,10 +590,22 @@ export default function CallingDevotee({ user, t }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-          <p className="text-xs font-semibold text-slate-500">Selected in Queue</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">{summary?.total ?? devotees.length}</p>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setCompletionFilter('pending');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl p-4 text-left shadow-sm transition ${
+            completionFilter === 'pending'
+              ? 'bg-indigo-50/80 ring-2 ring-indigo-500'
+              : 'bg-white ring-1 ring-slate-200/80 hover:ring-indigo-300'
+          }`}
+        >
+          <p className="text-xs font-semibold text-slate-600">My Assigned Calling</p>
+          <p className="mt-1 text-2xl font-bold text-indigo-700">{summary?.not_called ?? 0}</p>
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -573,22 +622,10 @@ export default function CallingDevotee({ user, t }) {
           <p className="text-xs font-semibold text-slate-500">Completed (Click to View)</p>
           <p className="mt-1 text-2xl font-bold text-emerald-700">{summary?.called ?? 0}</p>
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCompletionFilter('pending');
-            setSelectedIds(new Set());
-            setVisibleCount(60);
-          }}
-          className={`rounded-2xl p-4 text-left shadow-sm transition ${
-            completionFilter === 'pending'
-              ? 'bg-rose-50/70 ring-2 ring-rose-500'
-              : 'bg-white ring-1 ring-slate-200/80 hover:ring-rose-300'
-          }`}
-        >
-          <p className="text-xs font-semibold text-slate-500">Pending (Active List)</p>
-          <p className="mt-1 text-2xl font-bold text-rose-700">{summary?.not_called ?? 0}</p>
-        </button>
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+          <p className="text-xs font-semibold text-slate-500">Total Sent</p>
+          <p className="mt-1 text-2xl font-bold text-slate-900">{summary?.total ?? devotees.length}</p>
+        </div>
         <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
           <p className="text-xs font-semibold text-slate-500">Follow-ups Pending</p>
           <p className="mt-1 text-2xl font-bold text-amber-700">{summary?.followups_pending ?? 0}</p>
@@ -729,6 +766,29 @@ export default function CallingDevotee({ user, t }) {
             <option key={m} value={idx + 1}>{m}</option>
           ))}
         </select>
+        <div className="flex items-center gap-1">
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => {
+              setDateFilter(e.target.value);
+              setSelectedIds(new Set());
+              setVisibleCount(60);
+            }}
+            title="Filter by activity date"
+            className="rounded-xl border border-indigo-200 bg-indigo-50/50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800"
+          />
+          {dateFilter && (
+            <button
+              type="button"
+              onClick={() => setDateFilter('')}
+              className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+              title="Clear date filter"
+            >
+              ×
+            </button>
+          )}
+        </div>
         <select
           value={cityFilter}
           onChange={(e) => {
@@ -740,16 +800,6 @@ export default function CallingDevotee({ user, t }) {
           <option value="all">All Cities</option>
           {cities.map((c) => (
             <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="all">All Outcomes</option>
-          {OUTCOMES.map((o) => (
-            <option key={o} value={o}>{o}</option>
           ))}
         </select>
         <button
@@ -813,8 +863,8 @@ export default function CallingDevotee({ user, t }) {
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
                   <th className="px-3 py-3">Outcome</th>
-                  <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3">Calls</th>
+                  <th className="px-3 py-3">Date & Time</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
@@ -918,18 +968,17 @@ export default function CallingDevotee({ user, t }) {
                         ))}
                       </select>
                     </td>
-                    <td className="px-3 py-3">
-                      <span
-                        className={`inline-flex w-fit rounded-full px-2.5 py-0.5 text-[10px] font-bold ring-1 ${
-                          d.is_completed
-                            ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                            : 'bg-rose-50 text-rose-700 ring-rose-200'
-                        }`}
-                      >
-                        {d.is_completed ? 'Completed' : 'Pending'}
-                      </span>
-                    </td>
                     <td className="px-3 py-3 text-center">{d.call_count || 0}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-[11px] text-slate-600">
+                      <span className="block font-medium text-slate-800">
+                        {formatIstDateTime(getActivityTimestamp(d))}
+                      </span>
+                      {d.completed_by_name && (
+                        <span className="block text-[10px] text-emerald-700">
+                          By {d.completed_by_name}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-right">
                       <div
                         className="relative inline-block text-left"
