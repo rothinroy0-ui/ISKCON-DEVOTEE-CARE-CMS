@@ -712,16 +712,16 @@ export default function CallingDevotee({ user, t }) {
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
-          className={`group relative overflow-hidden rounded-3xl border p-5 text-left transition-all ${
+          className={`group relative overflow-hidden rounded-3xl border p-5 text-left transition-all active:scale-[0.99] ${
             celebrationFilter === 'birthday'
-              ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950 ring-2 ring-indigo-600 shadow-sm'
+              ? 'border-indigo-600 bg-indigo-50/75 text-indigo-950 ring-2 ring-indigo-600 shadow-sm'
               : 'border-slate-200 border-l-4 border-l-indigo-500 bg-white text-slate-800 shadow-sm hover:bg-indigo-50/30'
           }`}
         >
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <span
-                className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl transition ${
+                className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition ${
                   celebrationFilter === 'birthday'
                     ? 'bg-indigo-100 text-indigo-700 ring-1 ring-indigo-300'
                     : 'bg-amber-50 text-amber-600 ring-1 ring-amber-200'
@@ -731,19 +731,23 @@ export default function CallingDevotee({ user, t }) {
               </span>
               <div>
                 <p className="text-base font-extrabold tracking-tight text-slate-900">Birthday Calling Seva</p>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                  <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700 ring-1 ring-rose-200/70">
+                <p className="text-[11px] font-medium text-slate-500">Monthly Birthday Verification Calls</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-rose-700 ring-1 ring-rose-200/70">
                     Pending: {birthdayDevotees.filter((d) => !d.is_completed).length}
                   </span>
-                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700 ring-1 ring-emerald-200/70">
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700 ring-1 ring-emerald-200/70">
                     Completed: {birthdayDevotees.filter((d) => d.is_completed).length}
                   </span>
                 </div>
               </div>
             </div>
-            <span className="text-3xl font-black text-indigo-700">
-              {birthdayDevotees.length}
-            </span>
+            <div className="rounded-2xl bg-white/90 px-4 py-2 text-center ring-1 ring-indigo-200/80">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total</p>
+              <span className="text-2xl font-black text-indigo-700">
+                {birthdayDevotees.length}
+              </span>
+            </div>
           </div>
         </button>
 
@@ -754,16 +758,16 @@ export default function CallingDevotee({ user, t }) {
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
-          className={`group relative overflow-hidden rounded-3xl border p-5 text-left transition-all ${
+          className={`group relative overflow-hidden rounded-3xl border p-5 text-left transition-all active:scale-[0.99] ${
             celebrationFilter === 'anniversary'
-              ? 'border-rose-600 bg-rose-50/70 text-rose-950 ring-2 ring-rose-600 shadow-sm'
+              ? 'border-rose-600 bg-rose-50/75 text-rose-950 ring-2 ring-rose-600 shadow-sm'
               : 'border-slate-200 border-l-4 border-l-rose-500 bg-white text-slate-800 shadow-sm hover:bg-rose-50/30'
           }`}
         >
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <span
-                className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl transition ${
+                className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition ${
                   celebrationFilter === 'anniversary'
                     ? 'bg-rose-100 text-rose-700 ring-1 ring-rose-300'
                     : 'bg-rose-50 text-rose-600 ring-1 ring-rose-200'
@@ -773,19 +777,23 @@ export default function CallingDevotee({ user, t }) {
               </span>
               <div>
                 <p className="text-base font-extrabold tracking-tight text-slate-900">Anniversary Calling Seva</p>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                  <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700 ring-1 ring-rose-200/70">
+                <p className="text-[11px] font-medium text-slate-500">Monthly Anniversary Verification Calls</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-rose-700 ring-1 ring-rose-200/70">
                     Pending: {anniversaryDevotees.filter((d) => !d.is_completed).length}
                   </span>
-                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700 ring-1 ring-emerald-200/70">
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700 ring-1 ring-emerald-200/70">
                     Completed: {anniversaryDevotees.filter((d) => d.is_completed).length}
                   </span>
                 </div>
               </div>
             </div>
-            <span className="text-3xl font-black text-rose-700">
-              {anniversaryDevotees.length}
-            </span>
+            <div className="rounded-2xl bg-white/90 px-4 py-2 text-center ring-1 ring-rose-200/80">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total</p>
+              <span className="text-2xl font-black text-rose-700">
+                {anniversaryDevotees.length}
+              </span>
+            </div>
           </div>
         </button>
       </div>

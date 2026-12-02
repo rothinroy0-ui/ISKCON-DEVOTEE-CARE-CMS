@@ -264,6 +264,17 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
           continue;
         }
 
+        const alreadyPending = await db.query(
+          `SELECT id FROM devotee_calling_assignments
+            WHERE devotee_id = $1 AND is_completed = FALSE
+            LIMIT 1`,
+          [devoteeId]
+        );
+        if (alreadyPending.rows.length) {
+          skipped += 1;
+          continue;
+        }
+
         const inserted = await db.query(
           `INSERT INTO devotee_calling_assignments
              (devotee_id, assigned_to, assigned_by, status, source_module, source_ref, source_record_id, calling_type, birthday_month, created_by, notes, is_completed)
