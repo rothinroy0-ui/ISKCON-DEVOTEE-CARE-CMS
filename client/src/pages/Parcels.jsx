@@ -1110,8 +1110,8 @@ export default function Parcels({ user }) {
 
   return (
     <div className="space-y-6">
-      {/* Sub-Tabs: All Parcels | Durgapur Care | Courier Care | Parcel Seva */}
-      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
+      {/* 4-Way Parcel Division: All Parcels | Local Seva | Courier Seva | Delivery Seva */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {canAllParcels && (
           <button
             type="button"
@@ -1119,16 +1119,45 @@ export default function Parcels({ user }) {
               setMethodFilter('all');
               setSelectedIds(new Set());
             }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'all'
-                ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white ring-indigo-600 shadow-md'
-                : 'bg-indigo-50/80 text-indigo-800 ring-indigo-200 hover:bg-indigo-100'
+                ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-indigo-700 text-white shadow-md ring-2 ring-indigo-600/30'
+                : 'border-slate-200 border-l-4 border-l-indigo-500 bg-white text-slate-800 hover:bg-indigo-50/40'
             }`}
           >
-            <Package className="h-3.5 w-3.5" />
-            All Parcels ({parcels.length})
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  methodFilter === 'all'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-indigo-50 text-indigo-600'
+                }`}
+              >
+                <Package className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-sm font-extrabold tracking-tight">All Parcels</div>
+                <div
+                  className={`text-[11px] font-medium ${
+                    methodFilter === 'all' ? 'text-indigo-100' : 'text-slate-500'
+                  }`}
+                >
+                  Complete Parcel Overview
+                </div>
+              </div>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+                methodFilter === 'all'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-indigo-50 text-indigo-700'
+              }`}
+            >
+              {parcels.length}
+            </span>
           </button>
         )}
+
         {canDurgapurCare && (
           <button
             type="button"
@@ -1137,16 +1166,45 @@ export default function Parcels({ user }) {
               setStatusFilter('all');
               setSelectedIds(new Set());
             }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'self_delivery'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white ring-emerald-600 shadow-md'
-                : 'bg-emerald-50/80 text-emerald-800 ring-emerald-200 hover:bg-emerald-100'
+                ? 'border-emerald-600 bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-md ring-2 ring-emerald-600/30'
+                : 'border-slate-200 border-l-4 border-l-emerald-500 bg-white text-slate-800 hover:bg-emerald-50/40'
             }`}
           >
-            <Bike className="h-3.5 w-3.5" />
-            Local Delivery (Home) ({durgapurCareCount})
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  methodFilter === 'self_delivery'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-50 text-emerald-600'
+                }`}
+              >
+                <Bike className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-sm font-extrabold tracking-tight">Local Seva</div>
+                <div
+                  className={`text-[11px] font-medium ${
+                    methodFilter === 'self_delivery' ? 'text-emerald-100' : 'text-slate-500'
+                  }`}
+                >
+                  Home Delivery &amp; Trip Plan
+                </div>
+              </div>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+                methodFilter === 'self_delivery'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-emerald-50 text-emerald-700'
+              }`}
+            >
+              {durgapurCareCount}
+            </span>
           </button>
         )}
+
         {canCourierCare && (
           <button
             type="button"
@@ -1154,16 +1212,45 @@ export default function Parcels({ user }) {
               setMethodFilter('delhivery');
               setSelectedIds(new Set());
             }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'delhivery'
-                ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white ring-sky-600 shadow-md'
-                : 'bg-sky-50/80 text-sky-800 ring-sky-200 hover:bg-sky-100'
+                ? 'border-sky-600 bg-gradient-to-br from-sky-600 to-blue-600 text-white shadow-md ring-2 ring-sky-600/30'
+                : 'border-slate-200 border-l-4 border-l-sky-500 bg-white text-slate-800 hover:bg-sky-50/40'
             }`}
           >
-            <Truck className="h-3.5 w-3.5" />
-            Courier Care (Parcel Care) ({courierCareCount})
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  methodFilter === 'delhivery'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-sky-50 text-sky-600'
+                }`}
+              >
+                <Truck className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-sm font-extrabold tracking-tight">Courier Seva</div>
+                <div
+                  className={`text-[11px] font-medium ${
+                    methodFilter === 'delhivery' ? 'text-sky-100' : 'text-slate-500'
+                  }`}
+                >
+                  Delhivery &amp; Courier Dispatch
+                </div>
+              </div>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+                methodFilter === 'delhivery'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-sky-50 text-sky-700'
+              }`}
+            >
+              {courierCareCount}
+            </span>
           </button>
         )}
+
         {canParcelSeva && (
           <button
             type="button"
@@ -1171,18 +1258,104 @@ export default function Parcels({ user }) {
               setMethodFilter('parcel_seva');
               setSelectedIds(new Set());
             }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'parcel_seva'
-                ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white ring-amber-500 shadow-md'
-                : 'bg-amber-50/80 text-amber-800 ring-amber-200 hover:bg-amber-100'
+                ? 'border-amber-500 bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md ring-2 ring-amber-500/30'
+                : 'border-slate-200 border-l-4 border-l-amber-500 bg-white text-slate-800 hover:bg-amber-50/40'
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            Parcel Seva ({parcelSevaCount})
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  methodFilter === 'parcel_seva'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-amber-50 text-amber-600'
+                }`}
+              >
+                <Sparkles className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-sm font-extrabold tracking-tight">Delivery Seva</div>
+                <div
+                  className={`text-[11px] font-medium ${
+                    methodFilter === 'parcel_seva' ? 'text-amber-100' : 'text-slate-500'
+                  }`}
+                >
+                  Special Parcel Seva
+                </div>
+              </div>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+                methodFilter === 'parcel_seva'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-amber-50 text-amber-700'
+              }`}
+            >
+              {parcelSevaCount}
+            </span>
           </button>
         )}
       </div>
 
+      {/* Local Seva Sub-Navigation: Parcel List | Trip Plan */}
+      {methodFilter === 'self_delivery' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-2.5 shadow-sm ring-1 ring-emerald-200/80">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLocalSubTab('list')}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                localSubTab === 'list'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Bike className="h-3.5 w-3.5" />
+              Local Parcels ({durgapurCareCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocalSubTab('trip_plan')}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                localSubTab === 'trip_plan'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-100'
+              }`}
+            >
+              <RouteIcon className="h-3.5 w-3.5" />
+              Trip Plan ({trips.length})
+            </button>
+          </div>
+          {localSubTab === 'list' && selectedIds.size > 0 && canEdit && (
+            <button
+              type="button"
+              onClick={() => setLocalSubTab('trip_plan')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700"
+            >
+              <RouteIcon className="h-3.5 w-3.5" />
+              Build Trip Plan ({selectedIds.size} selected)
+            </button>
+          )}
+        </div>
+      )}
+
+      {methodFilter === 'self_delivery' && localSubTab === 'trip_plan' ? (
+        <LocalTripPlanner
+          parcels={parcels}
+          trips={trips}
+          volunteers={volunteers}
+          selectedIds={selectedIds}
+          locationMap={locationMap}
+          canEdit={canEdit}
+          onCreateTrip={handleCreateTripFromPlanner}
+          onUpdateTripStatus={handleUpdateTripStatus}
+          onUpdateParcelStatus={handleQuickStatusChange}
+          onCallStop={openCallModal}
+          onClearSelection={() => setSelectedIds(new Set())}
+        />
+      ) : (
+        <>
       {/* Local Delivery status cards / chips */}
       {localMode && (
         <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
@@ -1342,30 +1515,6 @@ export default function Parcels({ user }) {
                     ))}
                   </select>
                   <select
-                    value={sevakFilter}
-                    onChange={(e) => setSevakFilter(e.target.value)}
-                    title="Filter by Assigned Sevak"
-                    className="w-full rounded-xl border border-violet-300 bg-violet-50/40 px-3 py-2 text-xs font-medium text-violet-900 focus:border-violet-500 focus:outline-none"
-                  >
-                    <option value="all">All Assigned Sevaks</option>
-                    {volunteers.map((vol) => (
-                      <option key={vol.id} value={String(vol.id)}>
-                        {vol.name || vol.username}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={preCallFilter}
-                    onChange={(e) => setPreCallFilter(e.target.value)}
-                    title="Filter by Pre-Delivery Calling Status"
-                    className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2 text-xs font-medium text-amber-900 focus:border-amber-500 focus:outline-none"
-                  >
-                    <option value="all">All Pre-Call Statuses</option>
-                    <option value="pending">Pre-Call Pending</option>
-                    <option value="completed">Pre-Call Completed</option>
-                    <option value="not_started">Pre-Call Not Started</option>
-                  </select>
-                  <select
                     value={localBucket}
                     onChange={(e) => {
                       setLocalBucket(e.target.value);
@@ -1383,17 +1532,13 @@ export default function Parcels({ user }) {
                   </select>
                   {(areaFilter !== 'all' ||
                     subAreaFilter !== 'all' ||
-                    pinFilter !== 'all' ||
-                    sevakFilter !== 'all' ||
-                    preCallFilter !== 'all') && (
+                    pinFilter !== 'all') && (
                     <button
                       type="button"
                       onClick={() => {
                         setAreaFilter('all');
                         setSubAreaFilter('all');
                         setPinFilter('all');
-                        setSevakFilter('all');
-                        setPreCallFilter('all');
                       }}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                     >
@@ -1600,6 +1745,16 @@ export default function Parcels({ user }) {
                   <PhoneCall className="h-3.5 w-3.5" />
                   SEND TO PRE-CALLING
                 </button>
+                {methodFilter === 'self_delivery' && (
+                  <button
+                    type="button"
+                    onClick={() => setLocalSubTab('trip_plan')}
+                    className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    <RouteIcon className="h-3.5 w-3.5" />
+                    CREATE TRIP PLAN
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set())}
@@ -1941,7 +2096,8 @@ export default function Parcels({ user }) {
             )}
           </div>
         </div>
-
+        </>
+      )}
 
       {scanOpen && (
         <div className="fixed inset-0 z-[68] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
