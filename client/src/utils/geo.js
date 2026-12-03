@@ -60,6 +60,33 @@ export function buildGoogleMapsDirectionsUrl(devotee) {
   return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving`;
 }
 
+export function buildGoogleMapsNavigationUrl(devotee) {
+  const lat = Number(devotee?.latitude);
+  const lng = Number(devotee?.longitude);
+  const hasValidCoords =
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat !== 0 &&
+    lng !== 0 &&
+    !(Math.abs(lat - TEMPLE.lat) < 0.0008 && Math.abs(lng - TEMPLE.lng) < 0.0008);
+
+  const textAddress = [
+    devotee?.full_address || devotee?.address,
+    devotee?.town_city || devotee?.city,
+    'India',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const destination = hasValidCoords
+    ? `${lat},${lng}`
+    : textAddress
+    ? encodeURIComponent(textAddress)
+    : '';
+  if (!destination) return null;
+  return `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving`;
+}
+
 export function buildGoogleMapsRouteUrl(stops) {
   const valid = (stops || []).filter(
     (s) => Number.isFinite(Number(s?.lat)) && Number.isFinite(Number(s?.lng))

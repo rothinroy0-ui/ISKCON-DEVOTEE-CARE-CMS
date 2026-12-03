@@ -46,6 +46,8 @@ const ALL_PERMISSIONS = [
   'devotee_greetings',
   'devotee_calling',
   'parcel_calling',
+  'parcel_calling_pre',
+  'parcel_calling_post',
   'recycle_bin',
   'bulk_fix',
   'duplicate_finder',
@@ -82,6 +84,8 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'devotee_greetings',
     'devotee_calling',
     'parcel_calling',
+    'parcel_calling_pre',
+    'parcel_calling_post',
     'recycle_bin',
     'duplicate_finder',
     'recent_activity',
@@ -91,10 +95,10 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'reports',
   ],
   staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling', 'reports',
+    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling', 'parcel_calling_pre', 'parcel_calling_post', 'reports',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling',
+    'dashboard', 'devotees', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling', 'parcel_calling_pre', 'parcel_calling_post',
   ],
   viewer: [
     'dashboard',
@@ -107,6 +111,8 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     'devotee_greetings',
     'devotee_calling',
     'parcel_calling',
+    'parcel_calling_pre',
+    'parcel_calling_post',
     'seva_view',
     'calling_access',
   ],
@@ -118,6 +124,15 @@ function expandLegacyPermissions(list) {
     expanded.add('parcel_communication');
     expanded.add('devotee_greetings');
     expanded.add('devotee_calling');
+  }
+  // The single Prasadam permission used to cover both calling stages. Keep
+  // legacy grants working while allowing the two stages to be assigned alone.
+  if (expanded.has('parcel_calling')) {
+    expanded.add('parcel_calling_pre');
+    expanded.add('parcel_calling_post');
+  }
+  if (expanded.has('parcel_calling_pre') && expanded.has('parcel_calling_post')) {
+    expanded.add('parcel_calling');
   }
   return Array.from(expanded).filter((p) => ALL_PERMISSIONS.includes(p));
 }

@@ -21,7 +21,8 @@ export const PERMISSION_OPTIONS = [
 
   // Calling Seva
   { key: 'devotee_calling', group: 'Calling Seva', label: 'Sambandha Seva (Address Verification)', desc: 'View and manage devotee calling records' },
-  { key: 'parcel_calling', group: 'Calling Seva', label: 'Prasadam Prasthana Seva & Prasadam Prapti Seva', desc: 'View and manage Pre-Calling & Post-Calling records' },
+  { key: 'parcel_calling_pre', group: 'Calling Seva', label: 'Prasadam Prasthana Seva (Pre-Calling)', desc: 'View and manage Pre-Calling records' },
+  { key: 'parcel_calling_post', group: 'Calling Seva', label: 'Prasadam Prapti Seva (Post-Calling)', desc: 'View and manage Post-Calling records' },
   { key: 'calling_management', group: 'Calling Seva', label: 'Calling Admin (Assign & Remove)', desc: 'Assign callers and remove calling queue entries' },
 
   // Reports
@@ -64,17 +65,18 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcels_reports',
     'devotee_greetings',
     'devotee_calling',
-    'parcel_calling',
+    'parcel_calling_pre',
+    'parcel_calling_post',
     'recycle_bin',
     'duplicate_finder',
     'recent_activity',
     'marquee',
   ],
   staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling',
+    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling_pre', 'parcel_calling_post',
   ],
   data_operator: [
-    'dashboard', 'devotees', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling',
+    'dashboard', 'devotees', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling_pre', 'parcel_calling_post',
   ],
   viewer: [
     'dashboard',
@@ -85,7 +87,8 @@ export const DEFAULT_PERMISSIONS_BY_ROLE = {
     'parcels',
     'devotee_greetings',
     'devotee_calling',
-    'parcel_calling',
+    'parcel_calling_pre',
+    'parcel_calling_post',
     'seva_view',
   ],
 };
@@ -99,13 +102,36 @@ export function hasAnyParcelPermission(user) {
   );
 }
 
+export function hasAnyCallingPermission(user) {
+  return (
+    hasPermission(user, 'devotee_calling') ||
+    hasPermission(user, 'parcel_calling_pre') ||
+    hasPermission(user, 'parcel_calling_post') ||
+    hasPermission(user, 'calling_management')
+  );
+}
+
 export function hasPermission(user, perm) {
   if (!user) return false;
   if (user.role === 'admin') return true;
   if (perm === 'calling_access') return true;
-  if (Array.isArray(user.permissions)) {
-    return user.permissions.includes(perm);
+
+  const granted = Array.isArray(user.permissions)
+    ? user.permissions
+    : DEFAULT_PERMISSIONS_BY_ROLE[user.role] || [];
+
+  // `parcel_calling` is the legacy umbrella permission. It still grants both
+  // Prasadam sevas, while the two new keys can be granted individually.
+  if (perm === 'parcel_calling') {
+    return (
+      granted.includes('parcel_calling') ||
+      granted.includes('parcel_calling_pre') ||
+      granted.includes('parcel_calling_post')
+    );
   }
-  const fallback = DEFAULT_PERMISSIONS_BY_ROLE[user.role] || [];
-  return fallback.includes(perm);
+  if (perm === 'parcel_calling_pre' || perm === 'parcel_calling_post') {
+    return granted.includes('parcel_calling') || granted.includes(perm);
+  }
+
+  return granted.includes(perm);
 }

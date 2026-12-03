@@ -10,28 +10,17 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import VerifiedBadge from './VerifiedBadge';
+import {
+  PARCEL_DISPLAY_STATUSES,
+  PARCEL_SETTABLE_STATUSES,
+  parcelDisplayStatus,
+} from '../utils/parcelStatus';
 
-export const DELHIVERY_STATUSES = [
-  'Registered',
-  'Ready for Dispatch',
-  'Handed Over',
-  'In Transit',
-  'Out for Delivery',
-  'Delivered',
-  'Returned',
-  'Failed',
-];
-
-export const SELF_DELIVERY_STATUSES = [
-  'Registered',
-  'Ready for Delivery',
-  'Volunteer Assigned',
-  'Out for Delivery',
-  'Delivered',
-  'Failed',
-  'Returned',
-  'Rescheduled',
-];
+// Kept as exported aliases so existing imports keep working. Local Home
+// Delivery and Parcel Seva now share a single status vocabulary.
+export const DELHIVERY_STATUSES = PARCEL_SETTABLE_STATUSES;
+export const SELF_DELIVERY_STATUSES = PARCEL_SETTABLE_STATUSES;
+export { PARCEL_DISPLAY_STATUSES };
 
 export default function ParcelDetailModal({
   parcel,
@@ -50,7 +39,7 @@ export default function ParcelDetailModal({
   const [pinCode, setPinCode] = useState('');
   const [method, setMethod] = useState('self_delivery');
   const [category, setCategory] = useState('Birthday Parcel');
-  const [status, setStatus] = useState('Registered');
+  const [status, setStatus] = useState('Pending');
 
   // Delhivery fields
   const [awbNumber, setAwbNumber] = useState('');
@@ -83,7 +72,7 @@ export default function ParcelDetailModal({
     setPinCode(parcel.pin_code || parcel.devotee_pin_code || '');
     setMethod(parcel.delivery_method || 'self_delivery');
     setCategory(parcel.parcel_category || 'Birthday Parcel');
-    setStatus(parcel.workflow_status || 'Registered');
+    setStatus(parcelDisplayStatus(parcel));
     setAwbNumber(parcel.awb_number || '');
     setCourierPartner(parcel.courier_partner || 'Delhivery');
     setTrackingUrl(parcel.tracking_url || '');
@@ -106,15 +95,12 @@ export default function ParcelDetailModal({
 
   if (!isOpen || !parcel) return null;
 
-  const statusOptions =
-    method === 'delhivery' ? DELHIVERY_STATUSES : SELF_DELIVERY_STATUSES;
+  const statusOptions = PARCEL_DISPLAY_STATUSES;
 
   const handleMethodSwitch = (nextMethod) => {
     setMethod(nextMethod);
-    const valid =
-      nextMethod === 'delhivery' ? DELHIVERY_STATUSES : SELF_DELIVERY_STATUSES;
-    if (!valid.includes(status)) {
-      setStatus('Registered');
+    if (!PARCEL_DISPLAY_STATUSES.includes(status)) {
+      setStatus('Pending');
     }
   };
 

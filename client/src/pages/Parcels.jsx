@@ -35,11 +35,16 @@ import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import { hasPermission } from '../utils/permissions';
 import { exportParcelsPdf } from '../utils/pdfExport';
-import ParcelDetailModal, {
-  DELHIVERY_STATUSES,
-  SELF_DELIVERY_STATUSES,
-} from '../components/ParcelDetailModal';
+import ParcelDetailModal from '../components/ParcelDetailModal';
+import {
+  PARCEL_DISPLAY_STATUSES,
+  PARCEL_SETTABLE_STATUSES,
+  parcelDisplayStatus,
+  parcelStageFlags,
+  parcelStatusForStorage,
+} from '../utils/parcelStatus';
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
+import LocalTripPlanner from '../components/LocalTripPlanner';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import {
   TEMPLE,
@@ -121,15 +126,24 @@ function statusBadgeClass(status) {
   if (status === 'Delivered') {
     return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
   }
-  if (status === 'In Transit' || status === 'Out for Delivery' || status === 'Handed Over') {
-    return 'bg-amber-50 text-amber-700 ring-amber-200';
-  }
-  if (status === 'Dispatched') {
+  if (
+    status === 'Dispatched' ||
+    status === 'In Transit' ||
+    status === 'Out for Delivery' ||
+    status === 'Handed Over'
+  ) {
     return 'bg-sky-50 text-sky-700 ring-sky-200';
   }
-  if (status === 'Failed' || status === 'Returned' || status === 'Return') {
+  if (status === 'Pre-Calling Pending') {
+    return 'bg-amber-50 text-amber-700 ring-amber-200';
+  }
+  if (status === 'Rejected' || status === 'Returned' || status === 'Return') {
     return 'bg-rose-50 text-rose-700 ring-rose-200';
   }
+  if (status === 'Failed') {
+    return 'bg-rose-50 text-rose-700 ring-rose-200';
+  }
+  // Legacy stored value; assignment is no longer part of the status model.
   if (status === 'Volunteer Assigned') {
     return 'bg-indigo-50 text-indigo-700 ring-indigo-200';
   }
@@ -198,50 +212,21 @@ const PARCEL_TAB_NAMES = {
   self_delivery: 'Self Delivery',
 };
 
-const PARCEL_STATUS_GROUPS = [
-  'Pending',
-  'Dispatched',
-  'In Transit',
-  'Delivered',
-  'Returned or Failed',
-];
+const PARCEL_STATUS_GROUPS = PARCEL_DISPLAY_STATUSES;
 
-// Compact set shown in the parcel table Status column.
-const PARCEL_TABLE_STATUSES = [
-  'Pending',
-  'Dispatched',
-  'In Transit',
-  'Delivered',
-  'Returned or Failed',
-];
+// Status options offered in the table select. 'Pre-Calling Pending' is derived
+// from the calling module, so it is displayed but never written back.
+const PARCEL_STATUS_OPTIONS = PARCEL_SETTABLE_STATUSES;
 
-function statusForStorage(label) {
-  if (label === 'Pending') return 'Ready for Dispatch';
-  if (label === 'Returned or Failed' || label === 'Return') return 'Returned';
-  return label;
-}
-
-function parcelStatusGroup(status) {
-  const raw = String(status || '').trim().toLowerCase();
-  if (raw === 'delivered') return 'Delivered';
-  if (['returned', 'failed', 'rescheduled', 'returned or failed'].includes(raw)) return 'Returned or Failed';
-  if (raw === 'in transit') return 'In Transit';
-  if (['handed over', 'volunteer assigned', 'out for delivery', 'dispatched'].includes(raw)) {
-    return 'Dispatched';
-  }
-  return 'Pending';
-}
-
-// Local Delivery work buckets shown as cards/chips above the table.
+// Local Delivery / Parcel Seva status cards shown above the table.
 const LOCAL_BUCKETS = [
   { key: 'all', label: 'All Local', tone: 'indigo' },
-  { key: 'ready', label: 'Ready', tone: 'sky' },
-  { key: 'assigned', label: 'Assigned', tone: 'violet' },
-  { key: 'pre_call_pending', label: 'Pre-Call Pending', tone: 'amber' },
-  { key: 'out_for_delivery', label: 'Out for Delivery', tone: 'orange' },
+  { key: 'pending', label: 'Pending', tone: 'sky' },
+  { key: 'pre_call_pending', label: 'Pre-Calling Pending', tone: 'amber' },
+  { key: 'dispatched', label: 'Dispatched', tone: 'orange' },
   { key: 'delivered', label: 'Delivered', tone: 'emerald' },
+  { key: 'rejected', label: 'Rejected', tone: 'slate' },
   { key: 'failed', label: 'Failed', tone: 'rose' },
-  { key: 'returned', label: 'Returned', tone: 'slate' },
 ];
 
 const LOCAL_BUCKET_CLASSES = {
@@ -255,57 +240,18 @@ const LOCAL_BUCKET_CLASSES = {
   slate: 'bg-slate-700 text-white ring-slate-700 shadow-md',
 };
 
-// Exact self-delivery statuses that can be set from the Local Delivery table.
-const LOCAL_TABLE_STATUSES = [
-  'Registered',
-  'Ready for Delivery',
-  'Volunteer Assigned',
-  'Out for Delivery',
-  'Delivered',
-  'Failed',
-  'Rescheduled',
-  'Returned',
-];
-
-function localParcelFlags(parcel) {
-  const status = String(parcel.workflow_status || '').trim().toLowerCase();
-  const group = parcelStatusGroup(parcel.workflow_status);
-  const delivered = group === 'Delivered' || parcel.gift_status === 'delivered';
-  const failed = status === 'failed';
-  const returned = status === 'returned';
-  const outForDelivery = status === 'out for delivery';
-  const assigned = Boolean(
-    parcel.assigned_volunteer_id ||
-      (parcel.assigned_volunteer_name && String(parcel.assigned_volunteer_name).trim())
-  );
-  const terminal = delivered || failed || returned;
-  const preCallPending = !terminal && !parcel.pre_call_completed;
-  const ready = !terminal && !outForDelivery && !assigned;
-
-  return {
-    delivered,
-    failed,
-    returned,
-    outForDelivery,
-    assigned,
-    preCallPending,
-    ready,
-    terminal,
-  };
-}
-
 function matchesLocalBucket(parcel, bucket) {
   if (bucket === 'all') return true;
-  const flags = localParcelFlags(parcel);
+  const flags = parcelStageFlags(parcel);
   if (bucket === 'delivered') return flags.delivered;
   if (bucket === 'failed') return flags.failed;
-  if (bucket === 'returned') return flags.returned;
-  if (bucket === 'out_for_delivery') return flags.outForDelivery && !flags.terminal;
-  if (bucket === 'assigned') return flags.assigned && !flags.terminal && !flags.outForDelivery;
-  if (bucket === 'ready') return flags.ready;
+  if (bucket === 'rejected') return flags.rejected;
+  if (bucket === 'dispatched') return flags.dispatched;
   if (bucket === 'pre_call_pending') return flags.preCallPending;
+  if (bucket === 'pending') return flags.pending;
   return true;
 }
+
 
 export default function Parcels({ user }) {
   const toast = useToast();
@@ -344,7 +290,6 @@ export default function Parcels({ user }) {
   const [methodFilter, setMethodFilter] = useState(defaultMethodFilter);
   const [verifiedFilter, setVerifiedFilter] = useState('all');
   const [cityFilter, setCityFilter] = useState('all');
-  const [parcelSevaTab, setParcelSevaTab] = useState('pending');
   const [actionMenuId, setActionMenuId] = useState(null);
 
   // Local Delivery hierarchy filters
@@ -356,7 +301,10 @@ export default function Parcels({ user }) {
   const [preCallFilter, setPreCallFilter] = useState('all');
   const [locationRows, setLocationRows] = useState([]);
 
-  const localMode = methodFilter === 'self_delivery';
+  // Local Home Delivery and Parcel Seva share one status/filter experience.
+  const localMode =
+    methodFilter === 'self_delivery' || methodFilter === 'parcel_seva';
+  const [localSubTab, setLocalSubTab] = useState('list'); // 'list' | 'trip_plan'
 
   // Selection & Bulk Assignment
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -590,7 +538,7 @@ export default function Parcels({ user }) {
       });
     }
     if (statusFilter !== 'all') {
-      list = list.filter((p) => parcelStatusGroup(p.workflow_status) === statusFilter);
+      list = list.filter((p) => parcelDisplayStatus(p) === statusFilter);
     }
     if (methodFilter === 'delhivery') {
       list = list.filter((p) => p.delivery_method === 'delhivery');
@@ -598,11 +546,6 @@ export default function Parcels({ user }) {
       list = list.filter((p) => p.delivery_method !== 'delhivery');
     } else if (methodFilter === 'parcel_seva') {
       list = list.filter((p) => Boolean(p.is_parcel_seva));
-      if (parcelSevaTab === 'pending') {
-        list = list.filter((p) => parcelStatusGroup(p.workflow_status) !== 'Delivered');
-      } else if (parcelSevaTab === 'completed') {
-        list = list.filter((p) => parcelStatusGroup(p.workflow_status) === 'Delivered');
-      }
     }
     if (cityFilter !== 'all') {
       list = list.filter((p) => String(p.town_city || '').trim() === cityFilter);
@@ -639,12 +582,10 @@ export default function Parcels({ user }) {
       }
       if (preCallFilter !== 'all') {
         list = list.filter((p) => {
-          const flags = localParcelFlags(p);
+          const flags = parcelStageFlags(p);
           if (preCallFilter === 'completed') return Boolean(p.pre_call_completed);
           if (preCallFilter === 'not_started') return !p.pre_call_status && !p.pre_call_completed;
-          if (preCallFilter === 'pending') {
-            return !flags.terminal && !p.pre_call_completed;
-          }
+          if (preCallFilter === 'pending') return flags.preCallPending;
           return true;
         });
       }
@@ -675,7 +616,6 @@ export default function Parcels({ user }) {
     dateTo,
     statusFilter,
     methodFilter,
-    parcelSevaTab,
     cityFilter,
     verifiedFilter,
     localMode,
@@ -695,22 +635,6 @@ export default function Parcels({ user }) {
     });
     return Array.from(s).sort((a, b) => a.localeCompare(b));
   }, [parcels]);
-
-  const parcelSevaPendingCount = useMemo(
-    () =>
-      parcels.filter(
-        (p) => Boolean(p.is_parcel_seva) && parcelStatusGroup(p.workflow_status) !== 'Delivered'
-      ).length,
-    [parcels]
-  );
-
-  const parcelSevaCompletedCount = useMemo(
-    () =>
-      parcels.filter(
-        (p) => Boolean(p.is_parcel_seva) && parcelStatusGroup(p.workflow_status) === 'Delivered'
-      ).length,
-    [parcels]
-  );
 
   const filteredParcels = useMemo(() => {
     if (!localMode || localBucket === 'all') return baseFilteredParcels;
@@ -876,29 +800,6 @@ export default function Parcels({ user }) {
     }
   };
 
-  const handleDeleteParcel = async (parcel) => {
-    const ok = await confirm({
-      title: 'Archive Parcel Record?',
-      message: `Remove parcel ${parcel.parcel_code || ''} for "${parcel.full_name}" from active parcels?`,
-      confirmText: 'Yes, Delete',
-      variant: 'danger',
-    });
-    if (!ok) return;
-    try {
-      await apiRequest(`/api/parcels/${parcel.id}`, { method: 'DELETE' });
-      toast.success(`Parcel ${parcel.parcel_code || ''} deleted.`);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(parcel.id);
-        return next;
-      });
-      await loadAll();
-      window.dispatchEvent(new Event('cms:parcel-updated'));
-    } catch (err) {
-      toast.error(err.message || 'Failed to delete parcel');
-    }
-  };
-
   const handleBulkAssign = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
@@ -913,7 +814,7 @@ export default function Parcels({ user }) {
         body: JSON.stringify({
           ids,
           delivery_method: bulkMethod || undefined,
-          workflow_status: bulkStatus ? statusForStorage(bulkStatus) : undefined,
+          workflow_status: bulkStatus || undefined,
         }),
       });
       toast.success(`Updated ${res.updated} parcel(s).`);
@@ -1150,7 +1051,37 @@ export default function Parcels({ user }) {
     }
   };
 
+  const handleCreateTripFromPlanner = async (payload) => {
+    try {
+      const res = await apiRequest('/api/parcels/trips', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      toast.success(
+        `Trip ${res.trip.trip_code} created with ${payload.parcel_ids?.length || 0} stop(s)!`
+      );
+      setSelectedIds(new Set());
+      await loadAll();
+      return res.trip;
+    } catch (err) {
+      toast.error(err.message || 'Failed to create trip');
+      return null;
+    }
+  };
+
   const handleUpdateTripStatus = async (trip, nextStatus) => {
+    if (nextStatus === 'Completed') {
+      const total = Number(trip.stop_count || trip.total_stops || 0);
+      const done = Number(trip.delivered_count || 0);
+      if (total > done) {
+        const ok = await confirm({
+          title: `Complete Trip ${trip.trip_code}?`,
+          message: `${total - done} parcel(s) in this trip are still not marked Delivered. Do you want to mark the trip Completed anyway?`,
+          confirmText: 'Complete Trip',
+        });
+        if (!ok) return;
+      }
+    }
     try {
       await apiRequest(`/api/parcels/trips/${trip.id}`, {
         method: 'PATCH',
@@ -1595,7 +1526,7 @@ export default function Parcels({ user }) {
                   className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
                 >
                   <option value="">Status (Keep)</option>
-                  {PARCEL_STATUS_GROUPS.map((s) => (
+                  {PARCEL_STATUS_OPTIONS.map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>
@@ -1680,40 +1611,6 @@ export default function Parcels({ user }) {
             </div>
           )}
 
-          {/* Parcel Seva Pending / Completed Toggle */}
-          {methodFilter === 'parcel_seva' && (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setParcelSevaTab('pending');
-                  setSelectedIds(new Set());
-                }}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold ring-1 transition ${
-                  parcelSevaTab === 'pending'
-                    ? 'border-amber-600 bg-amber-50 text-amber-900 ring-2 ring-amber-600'
-                    : 'border-slate-200 bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                Pending ({parcelSevaPendingCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setParcelSevaTab('completed');
-                  setSelectedIds(new Set());
-                }}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold ring-1 transition ${
-                  parcelSevaTab === 'completed'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-600'
-                    : 'border-slate-200 bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                Completed ({parcelSevaCompletedCount})
-              </button>
-            </div>
-          )}
-
           {/* Parcel Rows */}
           <div className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80">
             {loading ? (
@@ -1724,177 +1621,6 @@ export default function Parcels({ user }) {
             ) : filteredParcels.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-500">
                 No parcels match your filters. Click <strong>Parcel</strong> on a devotee in Birthdays or Anniversaries to add them here.
-              </div>
-            ) : methodFilter === 'parcel_seva' ? (
-              <div className="max-h-[70vh] overflow-auto">
-                <table className="w-full table-auto text-left text-sm">
-                  <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    <tr>
-                      {canEdit && (
-                        <th className="w-9 px-3 py-2.5">
-                          <span className="sr-only">Select</span>
-                        </th>
-                      )}
-                      <th className="w-10 px-2 py-2.5 text-center">SL</th>
-                      <th className="px-3 py-2.5">Name</th>
-                      <th className="px-3 py-2.5">Phone</th>
-                      <th className="px-3 py-2.5">DOB / Anniversary</th>
-                      <th className="px-3 py-2.5">Address (Click for Map)</th>
-                      <th className="px-3 py-2.5 text-center">Actions</th>
-                      <th className="px-3 py-2.5 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredParcels.map((p, idx) => {
-                      const geo = locationMap.get(p.devotee_id);
-                      const navUrl = buildGoogleMapsDirectionsUrl(
-                        geo ? { ...p, latitude: geo.latitude, longitude: geo.longitude } : p
-                      );
-                      const hasPhone = Boolean(getParcelDigits(p));
-                      const photo = p.photo_url || p.photo_raw || '';
-                      const isAnniversary = /anniv/i.test(
-                        `${p.occasion || ''} ${p.parcel_category || ''}`
-                      );
-                      const occasionDate = formatOccasionDate(
-                        isAnniversary
-                          ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date
-                          : p.dob_iso || p.dob_raw || p.dob
-                      );
-                      const isDelivered = parcelStatusGroup(p.workflow_status) === 'Delivered';
-                      const fullAddr = [p.full_address, p.town_city].filter(Boolean).join(', ');
-                      return (
-                        <tr key={p.id} className="hover:bg-slate-50/80">
-                          {canEdit && (
-                            <td className="px-3 py-2.5">
-                              <input
-                                type="checkbox"
-                                checked={selectedIds.has(p.id)}
-                                onChange={() => toggleSelectOne(p.id)}
-                                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                              />
-                            </td>
-                          )}
-                          <td className="px-2 py-2.5 text-center font-mono text-xs text-slate-500">
-                            {idx + 1}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <div className="flex items-center gap-2.5">
-                              {photo ? (
-                                <img
-                                  src={photo}
-                                  alt={p.full_name}
-                                  loading="lazy"
-                                  className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
-                                />
-                              ) : (
-                                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[10px] font-bold text-amber-800">
-                                  {(p.full_name || 'D').slice(0, 2).toUpperCase()}
-                                </span>
-                              )}
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-semibold text-slate-900">{p.full_name}</span>
-                                <VerifiedBadge verified={p.is_verified} showUnverified={false} />
-                              </div>
-                            </div>
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-xs">
-                            {p.contact_no ? (
-                              <a href={`tel:${p.contact_no}`} className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline">
-                                <Phone className="h-3.5 w-3.5" />
-                                {p.contact_no}
-                              </a>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-xs text-slate-700">
-                            {occasionDate ? (
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                                    isAnniversary
-                                      ? 'bg-rose-50 text-rose-700'
-                                      : 'bg-indigo-50 text-indigo-700'
-                                  }`}
-                                >
-                                  {isAnniversary ? 'Anniv' : 'DOB'}
-                                </span>
-                                <span>{occasionDate}</span>
-                              </div>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="max-w-[280px] px-3 py-2.5 text-xs">
-                            {navUrl && fullAddr ? (
-                              <a
-                                href={navUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-start gap-1.5 font-medium text-indigo-700 hover:underline"
-                                title="Open address in Google Maps"
-                              >
-                                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
-                                <span className="break-words">{fullAddr}</span>
-                              </a>
-                            ) : (
-                              <span className="text-slate-500">{fullAddr || '—'}</span>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-center">
-                            <div className="inline-flex items-center justify-center gap-1.5">
-                              {navUrl && (
-                                <a
-                                  href={navUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                                  title="Open Google Maps Directions"
-                                >
-                                  <Navigation className="h-3.5 w-3.5" />
-                                  Navigate
-                                </a>
-                              )}
-                              {hasPhone && (
-                                <button
-                                  type="button"
-                                  onClick={() => openWaModal(p, 'out_for_delivery')}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-                                  title="Send WhatsApp reminder that we are coming"
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" />
-                                  WhatsApp
-                                </button>
-                              )}
-                              {!navUrl && !hasPhone && (
-                                <span className="text-xs text-slate-400">—</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                            {!isDelivered ? (
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(p, 'Delivered')}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
-                              >
-                                Delivered
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(p, 'Ready for Dispatch')}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
-                              >
-                                Move to Pending
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
               </div>
             ) : (
               <div className="max-h-[70vh] overflow-auto">
@@ -1943,17 +1669,12 @@ export default function Parcels({ user }) {
                           : p.dob_iso || p.dob_raw || p.dob
                       );
                       const parcelLocation = getParcelLocation(p);
-                      const statusValue = localMode
-                        ? p.workflow_status || 'Registered'
-                        : parcelStatusGroup(p.workflow_status);
+                      const displayStatus = parcelDisplayStatus(p);
+                      const statusValue = displayStatus;
                       const statusOptions =
-                        localMode &&
-                        p.workflow_status &&
-                        !LOCAL_TABLE_STATUSES.includes(p.workflow_status)
-                          ? [p.workflow_status, ...LOCAL_TABLE_STATUSES]
-                          : localMode
-                          ? LOCAL_TABLE_STATUSES
-                          : PARCEL_TABLE_STATUSES;
+                        displayStatus === 'Pre-Calling Pending'
+                          ? [displayStatus, ...PARCEL_STATUS_OPTIONS]
+                          : PARCEL_STATUS_OPTIONS;
 
                       return (
                         <tr
@@ -2093,14 +1814,15 @@ export default function Parcels({ user }) {
                                 onChange={(e) =>
                                   handleQuickStatusChange(
                                     p,
-                                    localMode
-                                      ? e.target.value
-                                      : statusForStorage(e.target.value)
+                                    parcelStatusForStorage(
+                                      e.target.value,
+                                      p.delivery_method
+                                    )
                                   )
                                 }
                                 title="Update parcel status"
                                 className={`w-full rounded-lg border px-1.5 py-1 text-[11px] font-semibold focus:outline-none ${statusBadgeClass(
-                                  parcelStatusGroup(p.workflow_status)
+                                  displayStatus
                                 )}`}
                               >
                                 {statusOptions.map((s) => (
@@ -2112,10 +1834,10 @@ export default function Parcels({ user }) {
                             ) : (
                               <span
                                 className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${statusBadgeClass(
-                                  parcelStatusGroup(p.workflow_status)
+                                  displayStatus
                                 )}`}
                               >
-                                {parcelStatusGroup(p.workflow_status)}
+                                {displayStatus}
                               </span>
                             )}
                           </td>
@@ -2206,19 +1928,6 @@ export default function Parcels({ user }) {
                                     <Pencil className="h-3.5 w-3.5 text-slate-500" />
                                     Edit Details
                                   </button>
-                                  {canEdit && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setActionMenuId(null);
-                                        handleDeleteParcel(p);
-                                      }}
-                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                      Delete Parcel
-                                    </button>
-                                  )}
                                 </div>
                               )}
                             </div>
@@ -2273,7 +1982,7 @@ export default function Parcels({ user }) {
                       {group.parcels.map((p, pIdx) => (
                         <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] ring-1 ring-slate-200">
                           <span className="font-mono font-semibold text-slate-700">{p.parcel_code || `PCL-${p.id}`}</span>
-                          <span className="text-slate-500">{p.workflow_status} · {p.delivery_method}</span>
+                          <span className="text-slate-500">{parcelDisplayStatus(p)} · {p.delivery_method}</span>
                           <span className={pIdx === 0 ? 'font-bold text-emerald-700' : 'font-bold text-rose-700'}>
                             {pIdx === 0 ? 'Keep' : 'Duplicate'}
                           </span>
@@ -2330,7 +2039,7 @@ export default function Parcels({ user }) {
                     WhatsApp Message — {waModalParcel.full_name}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Current Status: <strong>{waModalParcel.workflow_status}</strong>
+                    Current Status: <strong>{parcelDisplayStatus(waModalParcel)}</strong>
                   </p>
                 </div>
               </div>
@@ -2415,7 +2124,7 @@ export default function Parcels({ user }) {
                     Call — {callModalParcel.full_name}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    {callModalParcel.contact_no || '—'} · {callModalParcel.workflow_status}
+                    {callModalParcel.contact_no || '—'} · {parcelDisplayStatus(callModalParcel)}
                   </p>
                 </div>
               </div>

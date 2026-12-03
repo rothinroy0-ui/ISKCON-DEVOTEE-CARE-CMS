@@ -227,7 +227,7 @@ export default function App() {
                       subtitle: 'Dispatch Confirmation',
                       quote: "Sharing Krishna's Mercy.",
                       icon: PhoneCall,
-                      perm: 'parcel_calling',
+                      perm: 'parcel_calling_pre',
                       color: 'amber',
                     },
                     {
@@ -236,7 +236,7 @@ export default function App() {
                       subtitle: 'Delivery Confirmation',
                       quote: 'Confirming the Joy of Service.',
                       icon: PhoneCall,
-                      perm: 'parcel_calling',
+                      perm: 'parcel_calling_post',
                       color: 'emerald',
                     },
                   ]}

@@ -103,6 +103,7 @@ const DELHIVERY_STATUSES = [
   'In Transit',
   'Out for Delivery',
   'Delivered',
+  'Rejected',
   'Returned',
   'Failed',
 ];
@@ -115,6 +116,7 @@ const SELF_DELIVERY_STATUSES = [
   'In Transit',
   'Out for Delivery',
   'Delivered',
+  'Rejected',
   'Returned',
   'Failed',
   'Rescheduled',
@@ -180,6 +182,18 @@ function isValidStatusForMethod(method, status) {
   if (method === 'delhivery') return DELHIVERY_STATUSES.includes(status);
   if (method === 'self_delivery') return SELF_DELIVERY_STATUSES.includes(status);
   return false;
+}
+
+// The UI reasons about six shared labels. Translate the two labels that have
+// method-specific stored values before validation so Local Home Delivery and
+// Parcel Seva can send the same values.
+function resolveWorkflowStatusForMethod(method, status) {
+  const label = String(status || '').trim();
+  if (label === 'Pending' || label === 'Pre-Calling Pending') {
+    return method === 'delhivery' ? 'Ready for Dispatch' : 'Ready for Delivery';
+  }
+  if (label === 'Rejected') return 'Rejected';
+  return status;
 }
 
 async function recordParcelHistory(
@@ -586,7 +600,57 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         if (upd.rows.length === 0) {
           return res.status(404).json({ error: 'Trip not found' });
         }
-        res.json({ trip: upd.rows[0] });
+        const trip = upd.rows[0];
+
+        // When starting a trip, mark its pending parcels as Out for Delivery
+        if (status === 'In Progress') {
+          const pendingStops = await db.query(
+            `SELECT id, workflow_status
+               FROM parcels
+              WHERE trip_id = $1
+                AND is_archived = FALSE
+                AND workflow_status IN ('Registered', 'Ready for Delivery', 'Ready for Dispatch', 'Volunteer Assigned', 'Pending')`,
+            [tripId]
+          );
+          if (pendingStops.rows.length > 0) {
+            await db.query(
+              `UPDATE parcels
+                  SET workflow_status = 'Out for Delivery',
+                      gift_status = 'in_transit',
+                      updated_by = $1,
+                      updated_by_name = $2,
+                      updated_at = NOW()
+                WHERE id = ANY($3::int[])`,
+              [
+                req.user.id,
+                req.user.name || req.user.username,
+                pendingStops.rows.map((r) => r.id),
+              ]
+            );
+            for (const stop of pendingStops.rows) {
+              await recordParcelHistory(db, {
+                parcelId: stop.id,
+                action: 'TRIP_STARTED',
+                fromStatus: stop.workflow_status,
+                toStatus: 'Out for Delivery',
+                deliveryMethod: 'self_delivery',
+                details: `Trip ${trip.trip_code || trip.id} started`,
+                user: req.user,
+              });
+            }
+          }
+        }
+
+        await logAudit(
+          db,
+          req.user,
+          'PARCEL_TRIP_STATUS',
+          'parcel_trips',
+          trip.id,
+          `Trip ${trip.trip_code || trip.id} marked ${status}`
+        );
+        invalidateDevoteeCache();
+        res.json({ trip });
       } catch (err) {
         next(err);
       }
@@ -1356,7 +1420,10 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             ? body.parcel_category
             : existing.parcel_category;
 
-        let nextStatus = body.workflow_status || existing.workflow_status;
+        let nextStatus = resolveWorkflowStatusForMethod(
+          nextMethod,
+          body.workflow_status || existing.workflow_status
+        );
         if (body.delivery_method && body.delivery_method !== existing.delivery_method && !body.workflow_status) {
           nextStatus = 'Registered';
         }
@@ -1549,7 +1616,10 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             delivery_method && DELIVERY_METHODS.includes(delivery_method)
               ? delivery_method
               : cur.delivery_method;
-          let nextStatus = workflow_status || cur.workflow_status;
+          let nextStatus = resolveWorkflowStatusForMethod(
+            nextMethod,
+            workflow_status || cur.workflow_status
+          );
           if (!isValidStatusForMethod(nextMethod, nextStatus)) {
             nextStatus =
               nextMethod === 'self_delivery' && volId
