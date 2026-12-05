@@ -64,10 +64,10 @@ export function ImagePreviewProvider({ children }) {
           onClick={closeImage}
         >
           <div
-            className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200"
+            className="relative w-full max-w-xs overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-200"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <div className="min-w-0">
                 <h3 className="truncate text-sm font-bold text-slate-900">
                   {preview.title || 'Devotee Photo'}
@@ -78,7 +78,7 @@ export function ImagePreviewProvider({ children }) {
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <a
                   href={hiResUrl || preview.url}
                   target="_blank"
@@ -99,19 +99,21 @@ export function ImagePreviewProvider({ children }) {
               </div>
             </div>
 
-            <div className="flex max-h-[75vh] items-center justify-center bg-slate-50 p-4">
-              <img
-                src={hiResUrl || preview.url}
-                alt={preview.title || 'Devotee Photo'}
-                loading="eager"
-                decoding="async"
-                onError={(e) => {
-                  if (hiResUrl && e.currentTarget.src !== preview.url) {
-                    e.currentTarget.src = preview.url;
-                  }
-                }}
-                className="max-h-[68vh] w-auto rounded-xl object-contain shadow-sm"
-              />
+            <div className="flex items-center justify-center bg-gradient-to-b from-slate-50 to-white px-6 py-7">
+              <div className="h-44 w-44 overflow-hidden rounded-full bg-white p-1 shadow-lg ring-4 ring-indigo-100">
+                <img
+                  src={hiResUrl || preview.url}
+                  alt={preview.title || 'Devotee Photo'}
+                  loading="eager"
+                  decoding="async"
+                  onError={(e) => {
+                    if (hiResUrl && e.currentTarget.src !== preview.url) {
+                      e.currentTarget.src = preview.url;
+                    }
+                  }}
+                  className="h-full w-full rounded-full object-cover"
+                />
+              </div>
             </div>
           </div>
         </div>
