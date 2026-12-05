@@ -22,6 +22,7 @@ import { useConfirm } from '../components/ConfirmModal';
 import DevoteeModal from '../components/DevoteeModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { exportStandardReportPdf } from '../utils/pdfExport';
+import { extractPinCode } from '../utils/pinCode';
 
 const OUTCOMES = [
   'Not Called',
@@ -862,8 +863,8 @@ export default function CallingDevotee({ user, t }) {
                   <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
+                  <th className="whitespace-nowrap px-3 py-3">Pin Code</th>
                   <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3">Calls</th>
                   <th className="px-3 py-3">Date & Time</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
@@ -957,6 +958,9 @@ export default function CallingDevotee({ user, t }) {
                         {d.full_address || ''}
                       </span>
                     </td>
+                    <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
+                      {d.pin_code || extractPinCode(d.full_address || d.address) || '—'}
+                    </td>
                     <td className="px-3 py-3">
                       <select
                         value={d.is_completed ? 'complete' : 'incomplete'}
@@ -977,7 +981,6 @@ export default function CallingDevotee({ user, t }) {
                         <option value="complete">Complete</option>
                       </select>
                     </td>
-                    <td className="px-3 py-3 text-center">{d.call_count || 0}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-[11px] text-slate-600">
                       <span className="block font-medium text-slate-800">
                         {formatIstDateTime(getActivityTimestamp(d))}

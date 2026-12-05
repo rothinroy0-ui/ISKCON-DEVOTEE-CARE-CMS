@@ -363,6 +363,12 @@ export default function Birthdays({ user, t }) {
 
     if (parcelFilter === 'created') {
       list = list.filter((d) => Boolean(d.birthday_parcel_created));
+    } else if (parcelFilter === 'pending_delivery') {
+      list = list.filter(
+        (d) => Boolean(d.birthday_parcel_created) && !d.birthday_parcel_delivered
+      );
+    } else if (parcelFilter === 'delivered') {
+      list = list.filter((d) => Boolean(d.birthday_parcel_delivered));
     } else if (parcelFilter === 'not_created') {
       list = list.filter((d) => !d.birthday_parcel_created);
     }
@@ -701,7 +707,9 @@ export default function Birthdays({ user, t }) {
               className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Parcels</option>
-              <option value="created">Parcel Created</option>
+              <option value="created">Parcel Created (All)</option>
+              <option value="pending_delivery">Parcel Created (Pending Delivery)</option>
+              <option value="delivered">Delivered</option>
               <option value="not_created">Not Created</option>
             </select>
           </div>
@@ -982,12 +990,20 @@ export default function Birthdays({ user, t }) {
                         {(canEdit || canBulkParcel) && (
                           <td className="px-3 py-3">
                             <div className="flex items-center justify-end gap-1.5">
-                              {d.birthday_parcel_created ? (
+                              {d.birthday_parcel_delivered ? (
                                 <span
-                                  title="Birthday parcel already created for this year"
+                                  title="Birthday parcel delivered for this year"
                                   className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
                                 >
                                   <CheckCircle2 className="h-3 w-3" />
+                                  Delivered
+                                </span>
+                              ) : d.birthday_parcel_created ? (
+                                <span
+                                  title="Birthday parcel created for this year (pending delivery)"
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700"
+                                >
+                                  <Package className="h-3 w-3" />
                                   Parcel Created
                                 </span>
                               ) : canBulkParcel ? (

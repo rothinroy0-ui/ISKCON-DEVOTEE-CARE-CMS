@@ -5,6 +5,8 @@ import {
   DEFAULT_PERMISSIONS_BY_ROLE,
 } from '../utils/permissions';
 
+const VALID_PERMISSION_KEYS = new Set(PERMISSION_OPTIONS.map((p) => p.key));
+
 export default function UserModal({ isOpen, onClose, onSave, user, t }) {
   const [form, setForm] = useState({
     name: '',
@@ -30,7 +32,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
         password: '',
         role,
         permissions: Array.isArray(user.permissions)
-          ? user.permissions
+          ? user.permissions.filter((p) => VALID_PERMISSION_KEYS.has(p))
           : DEFAULT_PERMISSIONS_BY_ROLE[role] || [],
         is_active: Boolean(user.is_active),
       });

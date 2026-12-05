@@ -798,23 +798,6 @@ export default function Parcels({ user }) {
     }
   };
 
-  const handleQuickDateChange = async (parcel, dateStr) => {
-    try {
-      const payload =
-        parcel.delivery_method === 'delhivery'
-          ? { dispatch_date: dateStr || null }
-          : { delivery_date: dateStr || null };
-      await apiRequest(`/api/parcels/${parcel.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-      toast.success(`Date updated for ${parcel.full_name}`);
-      await loadAll();
-    } catch (err) {
-      toast.error(err.message || 'Failed to update date');
-    }
-  };
-
   const handleBulkAssign = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
@@ -1939,21 +1922,6 @@ export default function Parcels({ user }) {
                                   {isDelhivery ? 'Courier Care' : 'Durgapur Care'}
                                 </span>
                               )}
-                              {canEdit && !isDelhivery && (
-                                <input
-                                  type="date"
-                                  value={
-                                    p.delivery_date
-                                      ? String(p.delivery_date).slice(0, 10)
-                                      : ''
-                                  }
-                                  onChange={(e) =>
-                                    handleQuickDateChange(p, e.target.value)
-                                  }
-                                  title="Select Self Delivery Date"
-                                  className="w-full rounded-lg border border-emerald-200 bg-emerald-50/50 px-1.5 py-1 text-[11px] font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
-                                />
-                              )}
                             </div>
                           </td>
                           <td className="max-w-[140px] px-2 py-2.5">
@@ -1966,17 +1934,27 @@ export default function Parcels({ user }) {
                           </td>
                           <td className="whitespace-nowrap px-2 py-2.5 text-[10px] leading-snug">
                             {(() => {
+                              const addedDate = formatShortDate(p.created_at);
                               const preDate = formatShortDate(p.pre_call_at);
                               const dispDate = formatShortDate(
                                 p.dispatched_at || p.dispatch_date
                               );
                               const delDate = formatShortDate(p.delivered_at);
+                              const pendingDate = !delDate
+                                ? formatShortDate(p.delivery_date)
+                                : '';
                               const postDate = formatShortDate(p.post_call_at);
-                              if (!preDate && !dispDate && !delDate && !postDate) {
+                              if (!addedDate && !preDate && !dispDate && !pendingDate && !delDate && !postDate) {
                                 return <span className="text-slate-400">—</span>;
                               }
                               return (
                                 <div className="flex flex-col gap-0.5">
+                                  {addedDate && (
+                                    <div className="text-slate-600">
+                                      <span className="font-semibold">Added:</span>{' '}
+                                      {addedDate}
+                                    </div>
+                                  )}
                                   {preDate && (
                                     <div className="text-amber-700">
                                       <span className="font-semibold">Pre-Call:</span>{' '}
@@ -1987,6 +1965,12 @@ export default function Parcels({ user }) {
                                     <div className="text-sky-700">
                                       <span className="font-semibold">Dispatch:</span>{' '}
                                       {dispDate}
+                                    </div>
+                                  )}
+                                  {pendingDate && (
+                                    <div className="text-amber-700">
+                                      <span className="font-semibold">Pending:</span>{' '}
+                                      {pendingDate}
                                     </div>
                                   )}
                                   {delDate && (

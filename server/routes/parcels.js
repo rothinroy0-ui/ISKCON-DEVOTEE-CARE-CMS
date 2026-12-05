@@ -697,12 +697,16 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                    p.dispatch_date::timestamptz,
                    CASE WHEN p.assigned_volunteer_id IS NOT NULL THEN p.updated_at ELSE NULL END
                  ) AS assigned_at,
-                 COALESCE(
-                   (SELECT MAX(ph.created_at) FROM parcel_history ph
-                     WHERE ph.parcel_id = p.id AND ph.to_status = 'Delivered'),
-                   p.delivery_date::timestamptz,
-                   CASE WHEN p.workflow_status = 'Delivered' OR p.gift_status = 'delivered' THEN p.updated_at ELSE NULL END
-                 ) AS delivered_at,
+                 CASE
+                   WHEN p.workflow_status = 'Delivered' OR p.gift_status = 'delivered' THEN
+                     COALESCE(
+                       (SELECT MAX(ph.created_at) FROM parcel_history ph
+                         WHERE ph.parcel_id = p.id AND ph.to_status = 'Delivered'),
+                       p.delivery_date::timestamptz,
+                       p.updated_at
+                     )
+                   ELSE NULL
+                 END AS delivered_at,
                  COALESCE(
                    p.dispatch_date::timestamptz,
                    (SELECT MAX(ph.created_at) FROM parcel_history ph

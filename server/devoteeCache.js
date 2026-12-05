@@ -23,8 +23,10 @@ const COMBINED_SQL = `
          w.gift_status     AS wish_gift_status,
          w.wished_at       AS wish_wished_at,
          p.gift_status     AS parcel_gift_status,
-         COALESCE(pc.birthday_parcel_created, FALSE)    AS birthday_parcel_created,
-         COALESCE(pc.anniversary_parcel_created, FALSE) AS anniversary_parcel_created,
+         COALESCE(pc.birthday_parcel_created, FALSE)      AS birthday_parcel_created,
+         COALESCE(pc.birthday_parcel_delivered, FALSE)    AS birthday_parcel_delivered,
+         COALESCE(pc.anniversary_parcel_created, FALSE)   AS anniversary_parcel_created,
+         COALESCE(pc.anniversary_parcel_delivered, FALSE) AS anniversary_parcel_delivered,
          dl.latitude       AS geo_lat,
          dl.longitude      AS geo_lng,
          COALESCE(r.categories, ARRAY[]::text[]) AS removed_categories
@@ -52,9 +54,19 @@ const COMBINED_SQL = `
                OR COALESCE(p.occasion, '') ILIKE '%birthday%'
              ) AS birthday_parcel_created,
              BOOL_OR(
+               ((p.parcel_category = 'Birthday Parcel' AND COALESCE(p.occasion, '') NOT ILIKE '%anniversary%')
+                OR COALESCE(p.occasion, '') ILIKE '%birthday%')
+               AND (p.workflow_status = 'Delivered' OR p.gift_status = 'delivered')
+             ) AS birthday_parcel_delivered,
+             BOOL_OR(
                p.parcel_category = 'Anniversary Parcel'
                OR COALESCE(p.occasion, '') ILIKE '%anniversary%'
-             ) AS anniversary_parcel_created
+             ) AS anniversary_parcel_created,
+             BOOL_OR(
+               (p.parcel_category = 'Anniversary Parcel'
+                OR COALESCE(p.occasion, '') ILIKE '%anniversary%')
+               AND (p.workflow_status = 'Delivered' OR p.gift_status = 'delivered')
+             ) AS anniversary_parcel_delivered
         FROM parcels p
        WHERE p.devotee_id = d.id
          AND p.parcel_year = $1

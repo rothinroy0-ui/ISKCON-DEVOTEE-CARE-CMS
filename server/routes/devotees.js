@@ -119,7 +119,9 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     wish_wished_at,
     parcel_gift_status,
     birthday_parcel_created,
+    birthday_parcel_delivered,
     anniversary_parcel_created,
+    anniversary_parcel_delivered,
     removed_categories: _joinedRemoved,
     deleted_at: _deletedAt,
     deleted_by_name: _deletedBy,
@@ -154,7 +156,9 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     wished_at: wish_wished_at || null,
     gift_status: parcelMap.get(row.id) || wishRow?.gift_status || 'none',
     birthday_parcel_created: Boolean(birthday_parcel_created),
+    birthday_parcel_delivered: Boolean(birthday_parcel_delivered),
     anniversary_parcel_created: Boolean(anniversary_parcel_created),
+    anniversary_parcel_delivered: Boolean(anniversary_parcel_delivered),
     removed_categories: removedMap.get(row.id) || [],
   };
 }

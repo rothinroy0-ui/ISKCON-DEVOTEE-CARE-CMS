@@ -13,6 +13,8 @@ import {
   Pencil,
   PhoneCall,
   X,
+  Home,
+  Globe,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -59,14 +61,22 @@ function maritalLabel(value) {
   return 'Not Specified';
 }
 
+function isDurgapurDevotee(d) {
+  const city = String(d.town_city || d.city || '').trim().toLowerCase();
+  const addr = String(d.full_address || d.address || '').trim().toLowerCase();
+  return city.includes('durgapur') || addr.includes('durgapur') || city === 'dgp';
+}
+
 export default function Anniversaries({ user, t }) {
   const toast = useToast();
   const { openImage } = useImagePreview();
   const confirm = useConfirm();
   const canEdit = hasPermission(user, 'devotees_edit');
   const [allDevotees, setAllDevotees] = useState([]);
+  const [locationTab, setLocationTab] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedPin, setSelectedPin] = useState('all');
+  const [selectedArea, setSelectedArea] = useState('all');
   const [areaSearch, setAreaSearch] = useState('');
   const [selectedCities, setSelectedCities] = useState([]);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
@@ -257,16 +267,33 @@ export default function Anniversaries({ user, t }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const durgapurCount = useMemo(
+    () => allDevotees.filter(isDurgapurDevotee).length,
+    [allDevotees]
+  );
+
+  const outsideCount = useMemo(
+    () => allDevotees.filter((d) => !isDurgapurDevotee(d)).length,
+    [allDevotees]
+  );
+
+  const tabDevotees = useMemo(() => {
+    if (locationTab === 'durgapur') return allDevotees.filter(isDurgapurDevotee);
+    if (locationTab === 'outside')
+      return allDevotees.filter((d) => !isDurgapurDevotee(d));
+    return allDevotees;
+  }, [allDevotees, locationTab]);
+
   const monthlyCounts = useMemo(() => {
     const counts = new Map();
-    for (const d of allDevotees) {
+    for (const d of tabDevotees) {
       counts.set(d.anniversary_month, (counts.get(d.anniversary_month) || 0) + 1);
     }
     return MONTHS.map((m) => ({
       ...m,
       count: counts.get(m.month) || 0,
     }));
-  }, [allDevotees]);
+  }, [tabDevotees]);
 
   const maxMonthCount = useMemo(
     () => Math.max(1, ...monthlyCounts.map((m) => m.count)),
@@ -275,14 +302,14 @@ export default function Anniversaries({ user, t }) {
 
   const cityOptions = useMemo(() => {
     const counts = new Map();
-    for (const d of allDevotees) {
+    for (const d of tabDevotees) {
       const c = (d.town_city || d.city || '').trim();
       if (c) counts.set(c, (counts.get(c) || 0) + 1);
     }
     return Array.from(counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [allDevotees]);
+  }, [tabDevotees]);
 
   const filteredCityOptions = useMemo(() => {
     const q = citySearch.trim().toLowerCase();
@@ -292,21 +319,21 @@ export default function Anniversaries({ user, t }) {
 
   const pinOptions = useMemo(() => {
     const counts = new Map();
-    for (const d of allDevotees) {
+    for (const d of tabDevotees) {
       const pin = extractPinCode(d.full_address || d.address);
       if (pin) counts.set(pin, (counts.get(pin) || 0) + 1);
     }
     return Array.from(counts.entries())
       .map(([pin, count]) => ({ pin, count }))
       .sort((a, b) => a.pin.localeCompare(b.pin));
-  }, [allDevotees]);
+  }, [tabDevotees]);
 
   const noPinCount = useMemo(
     () =>
-      allDevotees.filter(
+      tabDevotees.filter(
         (d) => !extractPinCode(d.full_address || d.address)
       ).length,
-    [allDevotees]
+    [tabDevotees]
   );
 
   const toggleCity = (cityName) => {
@@ -317,8 +344,18 @@ export default function Anniversaries({ user, t }) {
     );
   };
 
+  const handleSelectLocationTab = (nextTab) => {
+    setLocationTab(nextTab);
+    setSelectedArea('all');
+    setAreaSearch('');
+    setSelectedCities([]);
+    setCitySearch('');
+    setSelectedPin('all');
+    setCityDropdownOpen(false);
+  };
+
   const filteredDevotees = useMemo(() => {
-    let list = allDevotees;
+    let list = tabDevotees;
 
     if (selectedMonth !== 'all') {
       const m = Number(selectedMonth);
@@ -332,22 +369,28 @@ export default function Anniversaries({ user, t }) {
       });
     }
 
-    if (selectedCities.length > 0) {
+    if (locationTab === 'durgapur') {
+      if (selectedArea !== 'all') {
+        list = list.filter((d) => {
+          const area = extractArea(
+            d.full_address || d.address,
+            d.town_city || d.city
+          ).trim();
+          return selectedArea === 'none' ? !area : area === selectedArea;
+        });
+      }
+      if (areaSearch.trim()) {
+        const q = areaSearch.trim().toLowerCase();
+        list = list.filter((d) =>
+          extractArea(d.full_address || d.address, d.town_city || d.city)
+            .toLowerCase()
+            .includes(q)
+        );
+      }
+    } else if (selectedCities.length > 0) {
       const citySet = new Set(selectedCities);
       list = list.filter((d) =>
         citySet.has((d.town_city || d.city || '').trim())
-      );
-    }
-
-    if (areaSearch.trim()) {
-      const q = areaSearch.trim().toLowerCase();
-      list = list.filter((d) =>
-        extractArea(
-          d.full_address || d.address,
-          d.town_city || d.city
-        )
-          .toLowerCase()
-          .includes(q)
       );
     }
 
@@ -374,15 +417,24 @@ export default function Anniversaries({ user, t }) {
 
     if (parcelFilter === 'created') {
       list = list.filter((d) => Boolean(d.anniversary_parcel_created));
+    } else if (parcelFilter === 'pending_delivery') {
+      list = list.filter(
+        (d) =>
+          Boolean(d.anniversary_parcel_created) && !d.anniversary_parcel_delivered
+      );
+    } else if (parcelFilter === 'delivered') {
+      list = list.filter((d) => Boolean(d.anniversary_parcel_delivered));
     } else if (parcelFilter === 'not_created') {
       list = list.filter((d) => !d.anniversary_parcel_created);
     }
 
     return list;
   }, [
-    allDevotees,
+    tabDevotees,
+    locationTab,
     selectedMonth,
     selectedPin,
+    selectedArea,
     areaSearch,
     selectedCities,
     search,
@@ -406,8 +458,10 @@ export default function Anniversaries({ user, t }) {
   useEffect(() => {
     setVisibleCount(60);
   }, [
+    locationTab,
     selectedMonth,
     selectedPin,
+    selectedArea,
     areaSearch,
     selectedCities,
     search,
@@ -607,6 +661,46 @@ export default function Anniversaries({ user, t }) {
         </div>
       </div>
 
+      {/* Location Tabs: All | Durgapur | Outside Durgapur */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => handleSelectLocationTab('all')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            locationTab === 'all'
+              ? 'bg-slate-900 text-white ring-slate-900 shadow-md'
+              : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Heart className="h-3.5 w-3.5" />
+          All Anniversaries ({allDevotees.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectLocationTab('durgapur')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            locationTab === 'durgapur'
+              ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white ring-indigo-600 shadow-md'
+              : 'bg-indigo-50/80 text-indigo-800 ring-indigo-200 hover:bg-indigo-100'
+          }`}
+        >
+          <Home className="h-3.5 w-3.5" />
+          Durgapur ({durgapurCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectLocationTab('outside')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            locationTab === 'outside'
+              ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white ring-sky-600 shadow-md'
+              : 'bg-sky-50/80 text-sky-800 ring-sky-200 hover:bg-sky-100'
+          }`}
+        >
+          <Globe className="h-3.5 w-3.5" />
+          Outside Durgapur ({outsideCount})
+        </button>
+      </div>
+
       {/* Filters Panel */}
       <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
         <div className="divide-y divide-slate-100">
@@ -669,7 +763,9 @@ export default function Anniversaries({ user, t }) {
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Parcels</option>
-              <option value="created">Parcel Created</option>
+              <option value="created">Parcel Created (All)</option>
+              <option value="pending_delivery">Parcel Created (Pending Delivery)</option>
+              <option value="delivered">Delivered</option>
               <option value="not_created">Not Created</option>
             </select>
           </div>
@@ -836,6 +932,9 @@ export default function Anniversaries({ user, t }) {
                   <th className="whitespace-nowrap px-3 py-3">
                     DATE OF ANNIVERSARY
                   </th>
+                  <th className="whitespace-nowrap px-3 py-3">
+                    MOBILE NUMBER
+                  </th>
                   <th
                     className="px-3 py-3 leading-tight"
                     title="M = Married, U = Unmarried, W = Widow, N = Not Specified"
@@ -847,7 +946,9 @@ export default function Anniversaries({ user, t }) {
                   </th>
                   <th className="px-3 py-3">ADDRESS</th>
                   <th className="px-3 py-3">CITY</th>
-                  <th className="px-3 py-3">AREA</th>
+                  {locationTab === 'durgapur' && (
+                    <th className="px-3 py-3">AREA</th>
+                  )}
                   <th className="whitespace-nowrap px-3 py-3">PIN CODE</th>
                   {(canEdit || canBulkParcel) && (
                     <th className="px-3 py-3 text-right">ACTION</th>
@@ -962,6 +1063,9 @@ export default function Anniversaries({ user, t }) {
                       <td className="whitespace-nowrap px-3 py-3 text-slate-700">
                         {d.anniversary_date || '—'}
                       </td>
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
+                        {d.contact_no || d.phone || d.whatsapp_no || '—'}
+                      </td>
                       <td className="px-3 py-3">
                         <span
                           title={maritalLabel(d.marital_status)}
@@ -984,21 +1088,31 @@ export default function Anniversaries({ user, t }) {
                       <td className="px-3 py-3 text-slate-700">
                         {d.town_city || d.city || '—'}
                       </td>
-                      <td className="px-3 py-3 text-slate-700">
-                        {area || '—'}
-                      </td>
+                      {locationTab === 'durgapur' && (
+                        <td className="px-3 py-3 text-slate-700">
+                          {area || '—'}
+                        </td>
+                      )}
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
                         {pin || '—'}
                       </td>
                       {(canEdit || canBulkParcel) && (
                         <td className="px-3 py-3">
                           <div className="flex items-center justify-end gap-1.5">
-                            {d.anniversary_parcel_created ? (
+                            {d.anniversary_parcel_delivered ? (
                               <span
-                                title="Anniversary parcel already created for this year"
+                                title="Anniversary parcel delivered for this year"
                                 className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"
                               >
                                 <CheckCircle2 className="h-3 w-3" />
+                                Delivered
+                              </span>
+                            ) : d.anniversary_parcel_created ? (
+                              <span
+                                title="Anniversary parcel created for this year (pending delivery)"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700"
+                              >
+                                <Package className="h-3 w-3" />
                                 Parcel Created
                               </span>
                             ) : canBulkParcel ? (

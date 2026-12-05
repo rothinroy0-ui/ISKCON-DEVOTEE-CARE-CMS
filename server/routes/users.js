@@ -9,7 +9,11 @@ const { logAudit } = require('../db');
 
 function sanitizePermissions(perms, role) {
   if (Array.isArray(perms)) {
-    const clean = Array.from(new Set(perms.filter((p) => ALL_PERMISSIONS.includes(p))));
+    const clean = Array.from(
+      new Set(
+        perms.filter((p) => p !== 'parcel_calling' && ALL_PERMISSIONS.includes(p))
+      )
+    );
     return JSON.stringify(clean);
   }
   return JSON.stringify(DEFAULT_PERMISSIONS_BY_ROLE[role] || DEFAULT_PERMISSIONS_BY_ROLE.viewer);
