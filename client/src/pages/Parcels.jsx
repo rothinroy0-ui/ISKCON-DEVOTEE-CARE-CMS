@@ -355,7 +355,7 @@ function AwbInlineInput({ parcel, onSave }) {
           className="w-[62px] bg-transparent px-1.5 py-1 font-mono text-[11px] font-semibold tracking-wider text-slate-900 placeholder:text-slate-300 focus:outline-none"
         />
       </div>
-      {trackUrl && (
+      {trackUrl ? (
         <a
           href={trackUrl}
           target="_blank"
@@ -366,6 +366,13 @@ function AwbInlineInput({ parcel, onSave }) {
         >
           <ExternalLink className="h-3 w-3" />
         </a>
+      ) : (
+        <span
+          className="text-xs font-bold text-rose-600"
+          title="AWB tracking number is mandatory for Courier Care"
+        >
+          *
+        </span>
       )}
     </div>
   );
@@ -2014,7 +2021,11 @@ export default function Parcels({ user }) {
                             </div>
                           </td>
                           <td className="px-2 py-2.5">
-                            {canEdit ? (
+                            {!isDelhivery ? (
+                              <span className="inline-flex rounded-lg border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                Self
+                              </span>
+                            ) : canEdit ? (
                               <AwbInlineInput parcel={p} onSave={handleQuickAwbSave} />
                             ) : p.awb_number ? (
                               <a
@@ -2030,7 +2041,9 @@ export default function Parcels({ user }) {
                                 <ExternalLink className="h-3 w-3" />
                               </a>
                             ) : (
-                              <span className="font-mono text-xs text-slate-400">—</span>
+                              <span className="font-mono text-xs text-rose-600 font-bold" title="AWB required">
+                                — *
+                              </span>
                             )}
                           </td>
                           <td className="hidden max-w-[120px] px-2 py-2.5 lg:table-cell">
@@ -2063,7 +2076,19 @@ export default function Parcels({ user }) {
                                   : 'border-emerald-300 bg-emerald-50 text-emerald-900'
                               }`}
                             >
-                              {isDelhivery ? 'Courier Care' : 'Durgapur Care'}
+                              {isDelhivery ? (
+                                <>
+                                  Courier Care
+                                  <span
+                                    className="ml-0.5 font-bold text-rose-600"
+                                    title="AWB tracking number is mandatory"
+                                  >
+                                    *
+                                  </span>
+                                </>
+                              ) : (
+                                'Durgapur Care'
+                              )}
                             </span>
                           </td>
                           <td className="max-w-[140px] px-2 py-2.5">
