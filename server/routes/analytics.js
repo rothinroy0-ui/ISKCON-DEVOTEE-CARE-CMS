@@ -579,6 +579,8 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
       let wishesPending = 0;
       let verifiedCount = 0;
       let unverifiedCount = 0;
+      const upcomingBirthdays = [];
+      const upcomingAnniversaries = [];
       const monthlyBirthdays = Array.from({ length: 12 }, (_, idx) => ({
         month: idx + 1,
         shortName: MONTH_NAMES[idx].slice(0, 3),
@@ -607,6 +609,25 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
         } else if (bday.days_until_birthday !== null && bday.days_until_birthday > 0 && bday.days_until_birthday <= 30) {
           upcomingBirthdaysCount += 1;
         }
+        if (
+          r.status !== 'inactive' &&
+          bday.days_until_birthday !== null &&
+          bday.days_until_birthday >= 0 &&
+          bday.days_until_birthday <= 15
+        ) {
+          upcomingBirthdays.push({
+            id: r.id,
+            full_name: r.full_name || '',
+            initiated_name: r.initiated_name || '',
+            photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
+            contact_no: r.contact_no ? String(r.contact_no) : '',
+            whatsapp_no: r.whatsapp_no ? String(r.whatsapp_no) : '',
+            town_city: r.town_city || '',
+            dob: r.dob || '',
+            days_until: bday.days_until_birthday,
+            is_today: Boolean(bday.is_birthday_today),
+          });
+        }
         if (r.anniversary_date) {
           try {
             const ann = computeBirthdayInfo(r.anniversary_date, refDate);
@@ -617,11 +638,34 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
             else if (ann.days_until_birthday !== null && ann.days_until_birthday > 0 && ann.days_until_birthday <= 30) {
               upcomingAnniversariesCount += 1;
             }
+            if (
+              r.status !== 'inactive' &&
+              ann.days_until_birthday !== null &&
+              ann.days_until_birthday >= 0 &&
+              ann.days_until_birthday <= 15
+            ) {
+              upcomingAnniversaries.push({
+                id: r.id,
+                full_name: r.full_name || '',
+                initiated_name: r.initiated_name || '',
+                spouses_name: r.spouses_name || '',
+                photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
+                contact_no: r.contact_no ? String(r.contact_no) : '',
+                whatsapp_no: r.whatsapp_no ? String(r.whatsapp_no) : '',
+                town_city: r.town_city || '',
+                anniversary_date: r.anniversary_date || '',
+                days_until: ann.days_until_birthday,
+                is_today: Boolean(ann.is_birthday_today),
+              });
+            }
           } catch {
             // ignore invalid anniversary date
           }
         }
       }
+
+      upcomingBirthdays.sort((a, b) => a.days_until - b.days_until);
+      upcomingAnniversaries.sort((a, b) => a.days_until - b.days_until);
 
       // 2. Parallel DB aggregations
       const callerScopeDevotee = isAdmin ? '' : 'AND (assigned_to = $1 OR assigned_to IS NULL)';
@@ -1002,6 +1046,10 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
           upcomingAnniversariesCount,
           wishesPending,
           wishesSent,
+          upcomingBirthdays:
+            can('birthdays') || can('devotees') ? upcomingBirthdays.slice(0, 25) : [],
+          upcomingAnniversaries:
+            can('anniversaries') || can('devotees') ? upcomingAnniversaries.slice(0, 25) : [],
         },
         alerts: {
           pendingApplications: can('applications') ? (appStats.pending || 0) : null,
