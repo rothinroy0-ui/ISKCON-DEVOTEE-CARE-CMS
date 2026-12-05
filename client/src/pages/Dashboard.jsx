@@ -199,8 +199,8 @@ export default function Dashboard({ user, onNavigate }) {
     },
     {
       label: 'Calling Pending',
-      value: kpi.callingPending ?? '—',
-      sub: 'Sambandha & Prasadam Seva',
+      value: exec?.dailySeva?.sambandha?.pending ?? '—',
+      sub: 'Sambandha Seva',
       icon: PhoneCall,
       target: canCalling ? 'calling-care' : null,
       accent: 'border-l-sky-500',

@@ -6,6 +6,7 @@ import {
   Trash2,
   ChevronDown,
   PhoneCall,
+  Ban,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import DevoteeModal from '../components/DevoteeModal';
@@ -376,8 +377,17 @@ export default function Devotees({ user, t }) {
                   </td>
                 </tr>
               ) : (
-                devotees.map((d, idx) => (
-                  <tr key={d.id} className="hover:bg-slate-50/70">
+                devotees.map((d, idx) => {
+                  const isInactive = d.status === 'inactive';
+                  return (
+                  <tr
+                    key={d.id}
+                    className={
+                      isInactive
+                        ? 'bg-rose-50/70 opacity-75 hover:bg-rose-50'
+                        : 'hover:bg-slate-50/70'
+                    }
+                  >
                     {canEdit && (
                       <td className="px-3 py-4">
                         <input
@@ -392,7 +402,13 @@ export default function Devotees({ user, t }) {
                       {idx + 1}
                     </td>
                     <td className="px-5 py-4">
-                      <span className="inline-flex rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-xs font-bold text-indigo-700 ring-1 ring-indigo-200/80">
+                      <span
+                        className={`inline-flex rounded-lg px-2.5 py-1 font-mono text-xs font-bold ring-1 ${
+                          isInactive
+                            ? 'bg-rose-100 text-rose-700 ring-rose-200 line-through'
+                            : 'bg-indigo-50 text-indigo-700 ring-indigo-200/80'
+                        }`}
+                      >
                         {d.devotee_id || '—'}
                       </span>
                     </td>
@@ -407,16 +423,34 @@ export default function Devotees({ user, t }) {
                               openImage(d.photo_url, d.full_name, d.devotee_id)
                             }
                             title="Click to enlarge photo"
-                            className="h-10 w-9 shrink-0 cursor-zoom-in rounded-lg object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
+                            className={`h-10 w-9 shrink-0 cursor-zoom-in rounded-lg object-cover ring-1 transition hover:ring-2 ${
+                              isInactive
+                                ? 'grayscale opacity-70 ring-rose-200 hover:ring-rose-400'
+                                : 'ring-slate-200 hover:ring-indigo-400'
+                            }`}
                           />
                         ) : (
-                          <div className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-bold text-slate-500">
+                          <div
+                            className={`flex h-10 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                              isInactive
+                                ? 'bg-rose-100 text-rose-600'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
                             {d.full_name?.slice(0, 2).toUpperCase()}
                           </div>
                         )}
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-slate-900">{d.full_name}</span>
+                            <span
+                              className={`font-semibold ${
+                                isInactive
+                                  ? 'text-rose-800 line-through'
+                                  : 'text-slate-900'
+                              }`}
+                            >
+                              {d.full_name}
+                            </span>
                             <VerifiedBadge
                               verified={d.is_verified}
                               verifiedBy={d.verified_by_name}
@@ -424,7 +458,13 @@ export default function Devotees({ user, t }) {
                             />
                           </div>
                           {(d.initiated_name || d.spiritual_name) && (
-                            <div className="text-xs text-indigo-600">
+                            <div
+                              className={`text-xs ${
+                                isInactive
+                                  ? 'text-rose-600/80 line-through'
+                                  : 'text-indigo-600'
+                              }`}
+                            >
                               {d.initiated_name || d.spiritual_name}
                             </div>
                           )}
@@ -432,17 +472,35 @@ export default function Devotees({ user, t }) {
                       </div>
                     </td>
 
-                    <td className="px-5 py-4 text-slate-700">
+                    <td
+                      className={`px-5 py-4 ${
+                        isInactive
+                          ? 'text-rose-700/75 line-through'
+                          : 'text-slate-700'
+                      }`}
+                    >
                       {d.contact_no || d.phone || '—'}
                     </td>
 
-                    <td className="max-w-[260px] px-5 py-4 text-slate-600">
+                    <td
+                      className={`max-w-[260px] px-5 py-4 ${
+                        isInactive
+                          ? 'text-rose-700/75 line-through'
+                          : 'text-slate-600'
+                      }`}
+                    >
                       <span className="block break-words text-xs leading-relaxed">
                         {d.full_address || d.address || '—'}
                       </span>
                     </td>
 
-                    <td className="px-5 py-4 text-slate-600">
+                    <td
+                      className={`px-5 py-4 ${
+                        isInactive
+                          ? 'text-rose-700/75 line-through'
+                          : 'text-slate-600'
+                      }`}
+                    >
                       <span className="text-xs font-medium">
                         {d.town_city || d.city || '—'}
                       </span>
@@ -450,13 +508,14 @@ export default function Devotees({ user, t }) {
 
                     <td className="px-5 py-4">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                           d.status === 'active'
                             ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                            : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200'
+                            : 'bg-rose-100 text-rose-700 ring-1 ring-rose-300'
                         }`}
                       >
-                        {d.status === 'active' ? t.active : t.inactive}
+                        {isInactive && <Ban className="h-3 w-3" />}
+                        {d.status === 'active' ? t.active : `${t.inactive} (Cancelled)`}
                       </span>
                     </td>
 
@@ -486,7 +545,8 @@ export default function Devotees({ user, t }) {
                       </td>
                     )}
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

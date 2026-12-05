@@ -907,11 +907,14 @@ export default function Birthdays({ user, t }) {
                       .map((word) => word[0])
                       .join('')
                       .toUpperCase();
+                    const isInactive = d.status === 'inactive';
                     return (
                       <tr
                         key={d.id}
                         className={
-                          selectedIds.has(d.id)
+                          isInactive
+                            ? 'bg-rose-50/70 opacity-75 hover:bg-rose-50'
+                            : selectedIds.has(d.id)
                             ? 'bg-indigo-50/70'
                             : 'hover:bg-slate-50/80'
                         }
@@ -954,7 +957,18 @@ export default function Birthdays({ user, t }) {
                               </span>
                             )}
                             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
-                              <span>{displayName || '—'}</span>
+                              <span
+                                className={
+                                  isInactive ? 'text-rose-800 line-through' : ''
+                                }
+                              >
+                                {displayName || '—'}
+                              </span>
+                              {isInactive && (
+                                <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-300">
+                                  Inactive
+                                </span>
+                              )}
                               <VerifiedBadge
                                 verified={d.is_verified}
                                 verifiedBy={d.verified_by_name}
