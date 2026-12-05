@@ -122,6 +122,24 @@ function formatOccasionDate(raw) {
   });
 }
 
+function extractMonthNumber(raw) {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) {
+    const m = Number(iso[2]);
+    return m >= 1 && m <= 12 ? m : null;
+  }
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmy) {
+    const m = Number(dmy[2]);
+    return m >= 1 && m <= 12 ? m : null;
+  }
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) return dt.getMonth() + 1;
+  return null;
+}
+
 function formatShortDate(raw) {
   if (!raw) return '';
   const s = String(raw).trim();
@@ -299,36 +317,56 @@ function AwbInlineInput({ parcel, onSave }) {
     }
   };
 
+  const trackUrl =
+    suffix.length > 0
+      ? parcel.tracking_url ||
+        `https://www.delhivery.com/track/package/${AWB_FIXED_PREFIX}${suffix}`
+      : '';
+
   return (
-    <div
-      className={`inline-flex items-center overflow-hidden rounded-lg border bg-white text-xs shadow-xs ${
-        saving ? 'border-indigo-400 opacity-70' : 'border-slate-300 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500'
-      }`}
-      title="5636810 is fixed; enter up to 6 digits"
-    >
-      <span className="select-none border-r border-slate-200 bg-slate-100 px-1.5 py-1 font-mono text-[11px] font-bold text-slate-700">
-        {AWB_FIXED_PREFIX}
-      </span>
-      <input
-        type="text"
-        inputMode="numeric"
-        maxLength={6}
-        value={suffix}
-        disabled={saving}
-        onChange={(e) => {
-          const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
-          setSuffix(digits);
-        }}
-        onBlur={() => commit(suffix)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.currentTarget.blur();
-          }
-        }}
-        placeholder="______"
-        aria-label={`AWB tracking 6-digit suffix for ${parcel.full_name}`}
-        className="w-[62px] bg-transparent px-1.5 py-1 font-mono text-[11px] font-semibold tracking-wider text-slate-900 placeholder:text-slate-300 focus:outline-none"
-      />
+    <div className="inline-flex items-center gap-1">
+      <div
+        className={`inline-flex items-center overflow-hidden rounded-lg border bg-white text-xs shadow-xs ${
+          saving ? 'border-indigo-400 opacity-70' : 'border-slate-300 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500'
+        }`}
+        title="5636810 is fixed; enter up to 6 digits"
+      >
+        <span className="select-none border-r border-slate-200 bg-slate-100 px-1.5 py-1 font-mono text-[11px] font-bold text-slate-700">
+          {AWB_FIXED_PREFIX}
+        </span>
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
+          value={suffix}
+          disabled={saving}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+            setSuffix(digits);
+          }}
+          onBlur={() => commit(suffix)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="______"
+          aria-label={`AWB tracking 6-digit suffix for ${parcel.full_name}`}
+          className="w-[62px] bg-transparent px-1.5 py-1 font-mono text-[11px] font-semibold tracking-wider text-slate-900 placeholder:text-slate-300 focus:outline-none"
+        />
+      </div>
+      {trackUrl && (
+        <a
+          href={trackUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`Track ${AWB_FIXED_PREFIX}${suffix} on Delhivery`}
+          aria-label={`Track ${AWB_FIXED_PREFIX}${suffix} on Delhivery`}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 transition hover:bg-sky-100"
+        >
+          <ExternalLink className="h-3 w-3" />
+        </a>
+      )}
     </div>
   );
 }
@@ -349,6 +387,7 @@ export default function Parcels({ user }) {
   // Filters
   const [search, setSearch] = useState('');
   const [monthFilter, setMonthFilter] = useState('all');
+  const [deliveryMonthFilter, setDeliveryMonthFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const canAllParcels = hasPermission(user, 'parcels');
@@ -600,10 +639,18 @@ export default function Parcels({ user }) {
     if (monthFilter !== 'all') {
       const targetMonth = Number(monthFilter);
       list = list.filter((p) => {
-        const rawDate = p.delivery_date || p.dispatch_date || p.updated_at || p.created_at;
-        if (!rawDate) return false;
-        const d = new Date(rawDate);
-        return !Number.isNaN(d.getTime()) && d.getMonth() + 1 === targetMonth;
+        const isAnniv = /anniv/i.test(`${p.occasion || ''} ${p.parcel_category || ''}`);
+        const rawOcc = isAnniv
+          ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date
+          : p.dob_iso || p.dob_raw || p.dob;
+        return extractMonthNumber(rawOcc) === targetMonth;
+      });
+    }
+    if (deliveryMonthFilter !== 'all') {
+      const targetDelMonth = Number(deliveryMonthFilter);
+      list = list.filter((p) => {
+        if (!p.delivered_at) return false;
+        return extractMonthNumber(p.delivered_at) === targetDelMonth;
       });
     }
     if (dateFrom || dateTo) {
@@ -692,6 +739,7 @@ export default function Parcels({ user }) {
   }, [
     parcels,
     monthFilter,
+    deliveryMonthFilter,
     dateFrom,
     dateTo,
     statusFilter,
@@ -848,10 +896,16 @@ export default function Parcels({ user }) {
 
   const handleQuickAwbSave = async (parcel, suffix) => {
     const nextAwb = suffix ? `${AWB_FIXED_PREFIX}${suffix}` : null;
+    const nextTrackingUrl = nextAwb
+      ? `https://www.delhivery.com/track/package/${nextAwb}`
+      : null;
     try {
       await apiRequest(`/api/parcels/${parcel.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ awb_number: nextAwb }),
+        body: JSON.stringify({
+          awb_number: nextAwb,
+          tracking_url: nextTrackingUrl,
+        }),
       });
       toast.success(
         nextAwb
@@ -1492,9 +1546,9 @@ export default function Parcels({ user }) {
 
       {/* 2. ALL PARCELS / LOCAL DELIVERY / COURIER CARE LIST */}
       <div className="space-y-4">
-          {/* Filters & Reports */}
-          <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+          {/* Filters & Reports (sticky while scrolling) */}
+          <div className="sticky top-0 z-20 rounded-2xl bg-white/95 p-4 shadow-md ring-1 ring-slate-200/80 backdrop-blur-sm">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
               <div className="relative sm:col-span-2 lg:col-span-2">
                 <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                 <input
@@ -1508,12 +1562,27 @@ export default function Parcels({ user }) {
               <select
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
+                title="Filter by Parcel (Birthday / Anniversary) Month"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="all">All Months</option>
+                <option value="all">Parcel Month (All)</option>
                 {MONTHS.map((mName, idx) => (
                   <option key={mName} value={String(idx + 1)}>
-                    {mName}
+                    Parcel: {mName}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={deliveryMonthFilter}
+                onChange={(e) => setDeliveryMonthFilter(e.target.value)}
+                title="Filter by Delivery Month"
+                className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="all">Delivery Month (All)</option>
+                {MONTHS.map((mName, idx) => (
+                  <option key={mName} value={String(idx + 1)}>
+                    Delivered: {mName}
                   </option>
                 ))}
               </select>
@@ -1839,7 +1908,7 @@ export default function Parcels({ user }) {
                       )}
                       <th className="w-10 px-2 py-2.5 text-center">SL</th>
                       <th className="w-14 px-2 py-2.5">PHOTO</th>
-                      <th className="px-2 py-2.5">DEVOTEE</th>
+                      <th className="w-[150px] max-w-[150px] px-2 py-2.5">DEVOTEE</th>
                       <th className="w-[145px] px-2 py-2.5">AWB / TRACKING</th>
                       <th className="hidden w-[110px] px-2 py-2.5 lg:table-cell">
                         {localMode ? 'AREA / PIN' : 'CITY'}
@@ -1924,7 +1993,7 @@ export default function Parcels({ user }) {
                               </span>
                             )}
                           </td>
-                          <td className="max-w-[220px] px-2 py-2.5">
+                          <td className="w-[150px] max-w-[150px] px-2 py-2.5">
                             <div className="min-w-0">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <span
@@ -1947,10 +2016,21 @@ export default function Parcels({ user }) {
                           <td className="px-2 py-2.5">
                             {canEdit ? (
                               <AwbInlineInput parcel={p} onSave={handleQuickAwbSave} />
+                            ) : p.awb_number ? (
+                              <a
+                                href={
+                                  p.tracking_url ||
+                                  `https://www.delhivery.com/track/package/${p.awb_number}`
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-sky-700 hover:underline"
+                              >
+                                {p.awb_number}
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
                             ) : (
-                              <span className="font-mono text-xs text-slate-700">
-                                {p.awb_number || '—'}
-                              </span>
+                              <span className="font-mono text-xs text-slate-400">—</span>
                             )}
                           </td>
                           <td className="hidden max-w-[120px] px-2 py-2.5 lg:table-cell">
