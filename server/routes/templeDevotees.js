@@ -22,6 +22,15 @@ function createTempleDevoteeRoutes(db, { requireAuth }) {
   const router = express.Router();
   router.use(requireAuth);
 
+  router.use((req, res, next) => {
+    if (req.user?.role !== 'admin') {
+      return res
+        .status(403)
+        .json({ error: 'Only admin can access Temple Devotees' });
+    }
+    next();
+  });
+
   router.use(async (_req, _res, next) => {
     try {
       if (!schemaPromise) {

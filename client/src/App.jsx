@@ -293,11 +293,9 @@ export default function App() {
                 hasPermission(user, 'reports') && (
                   <Reports user={user} t={t} />
                 )}
-              {activePage === 'temple-devotees' &&
-                (hasPermission(user, 'temple_devotees') ||
-                  hasPermission(user, 'birthdays')) && (
-                  <TempleDevotees user={user} />
-                )}
+              {activePage === 'temple-devotees' && user?.role === 'admin' && (
+                <TempleDevotees user={user} />
+              )}
             </Suspense>
           </PageErrorBoundary>
         </Layout>

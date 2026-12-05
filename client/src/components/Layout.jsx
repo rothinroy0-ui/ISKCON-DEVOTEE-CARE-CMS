@@ -142,8 +142,7 @@ export default function Layout({
     { id: 'calling-parcel', label: 'Parcel Seva', icon: PhoneCall, perm: 'parcel_calling' },
   ].filter((item) => hasPermission(user, item.perm));
 
-  const canTempleDevotees =
-    hasPermission(user, 'temple_devotees') || hasPermission(user, 'birthdays');
+  const canTempleDevotees = user?.role === 'admin';
 
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard || 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },

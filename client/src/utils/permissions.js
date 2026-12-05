@@ -42,9 +42,6 @@ export const PERMISSION_OPTIONS = [
 
   // User Care
   { key: 'users', group: 'User Care', label: 'User Care', desc: 'Create, edit & manage portal users & permissions' },
-
-  // Temple Management
-  { key: 'temple_devotees', group: 'Temple Management', label: 'Temple Devotees (Birthdays)', desc: 'Standalone temple devotee birthday registration & list' },
 ];
 
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
