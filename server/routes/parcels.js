@@ -1060,6 +1060,19 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         ]);
         parcel.parcel_code = parcelCode;
 
+        try {
+          await ensureCallingSchema(db);
+          await db.query(
+            `INSERT INTO parcel_calling_entries
+               (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+             VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
+             ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+            [parcel.id, req.user.id]
+          );
+        } catch (err) {
+          console.error('Auto pre-calling warning:', err?.message);
+        }
+
         await recordParcelHistory(db, {
           parcelId: parcel.id,
           action: 'PARCEL_REGISTERED',
@@ -1235,6 +1248,19 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               parcelCode,
               parcelId,
             ]);
+
+            try {
+              await ensureCallingSchema(db);
+              await db.query(
+                `INSERT INTO parcel_calling_entries
+                   (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+                 VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
+                 ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+                [parcelId, req.user.id]
+              );
+            } catch (err) {
+              console.error('Auto pre-calling warning:', err?.message);
+            }
 
             await recordParcelHistory(db, {
               parcelId,
