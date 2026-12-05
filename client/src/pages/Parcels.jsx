@@ -637,9 +637,9 @@ export default function Parcels({ user }) {
   }, [parcels]);
 
   const filteredParcels = useMemo(() => {
-    if (!localMode || localBucket === 'all') return baseFilteredParcels;
+    if (localBucket === 'all') return baseFilteredParcels;
     return baseFilteredParcels.filter((p) => matchesLocalBucket(p, localBucket));
-  }, [baseFilteredParcels, localMode, localBucket]);
+  }, [baseFilteredParcels, localBucket]);
 
   const localCounts = useMemo(() => {
     const counts = Object.fromEntries(LOCAL_BUCKETS.map((b) => [b.key, 0]));
@@ -1356,49 +1356,75 @@ export default function Parcels({ user }) {
         />
       ) : (
         <>
-      {/* Local Delivery status cards / chips */}
-      {localMode && (
-        <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
-          <div className="mb-2 flex items-center gap-2 px-1">
-            <MapPin className="h-3.5 w-3.5 text-emerald-600" />
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
-              Local Delivery Status
-            </span>
+      {/* Parcel status cards / chips (All Parcels, Local Seva, Courier Seva, Delivery Seva) */}
+      <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
+        <div className="mb-2 flex items-center gap-2 px-1">
+          <MapPin
+            className={`h-3.5 w-3.5 ${
+              methodFilter === 'delhivery'
+                ? 'text-sky-600'
+                : methodFilter === 'all'
+                ? 'text-indigo-600'
+                : methodFilter === 'parcel_seva'
+                ? 'text-amber-600'
+                : 'text-emerald-600'
+            }`}
+          />
+          <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+            {methodFilter === 'delhivery'
+              ? 'Courier Delivery Status'
+              : methodFilter === 'all'
+              ? 'All Parcels Status'
+              : methodFilter === 'parcel_seva'
+              ? 'Delivery Seva Status'
+              : 'Local Delivery Status'}
+          </span>
+          {localMode && (
             <span className="text-[11px] text-slate-400">
               One area can hold many PIN codes; one PIN can serve many areas
             </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {LOCAL_BUCKETS.map((bucket) => {
-              const active = localBucket === bucket.key;
-              return (
-                <button
-                  key={bucket.key}
-                  type="button"
-                  onClick={() => {
-                    setLocalBucket(bucket.key);
-                    setSelectedIds(new Set());
-                  }}
-                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold ring-1 transition active:scale-95 ${
-                    active
-                      ? LOCAL_BUCKET_CLASSES[bucket.tone]
-                      : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {LOCAL_BUCKETS.map((bucket) => {
+            const active = localBucket === bucket.key;
+            const label =
+              bucket.key === 'all'
+                ? methodFilter === 'delhivery'
+                  ? 'All Courier'
+                  : methodFilter === 'all'
+                  ? 'All Parcels'
+                  : methodFilter === 'parcel_seva'
+                  ? 'All Seva'
+                  : 'All Local'
+                : bucket.label;
+            return (
+              <button
+                key={bucket.key}
+                type="button"
+                onClick={() => {
+                  setLocalBucket(bucket.key);
+                  setSelectedIds(new Set());
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold ring-1 transition active:scale-95 ${
+                  active
+                    ? LOCAL_BUCKET_CLASSES[bucket.tone]
+                    : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <span>{label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  <span>{bucket.label}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {localCounts[bucket.key] || 0}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  {localCounts[bucket.key] || 0}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
+      </div>
 
       {/* 2. ALL PARCELS / LOCAL DELIVERY / COURIER CARE LIST */}
       <div className="space-y-4">
