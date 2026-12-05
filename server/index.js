@@ -23,6 +23,7 @@ const createParcelRoutes = require('./routes/parcels');
 const createAnalyticsRoutes = require('./routes/analytics');
 const createCallingRoutes = require('./routes/calling');
 const createSevaRoutes = require('./routes/seva');
+const createTempleDevoteeRoutes = require('./routes/templeDevotees');
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -95,6 +96,7 @@ async function createApp() {
   app.use('/api/analytics', createAnalyticsRoutes(db, authMiddleware));
   app.use('/api/seva', createSevaRoutes(db, authMiddleware));
 app.use('/api/calling', createCallingRoutes(db, authMiddleware));
+  app.use('/api/temple-devotees', createTempleDevoteeRoutes(db, authMiddleware));
 
   app.get('/api/settings/marquee', authMiddleware.requireAuth, async (_req, res, next) => {
     try {

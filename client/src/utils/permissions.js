@@ -42,55 +42,17 @@ export const PERMISSION_OPTIONS = [
 
   // User Care
   { key: 'users', group: 'User Care', label: 'User Care', desc: 'Create, edit & manage portal users & permissions' },
+
+  // Temple Management
+  { key: 'temple_devotees', group: 'Temple Management', label: 'Temple Devotees (Birthdays)', desc: 'Standalone temple devotee birthday registration & list' },
 ];
 
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: PERMISSION_OPTIONS.map((p) => p.key),
-  editor: [
-    'dashboard',
-    'reports',
-    'seva_view',
-    'devotees',
-    'devotees_edit',
-    'birthdays',
-    'anniversaries',
-    'removals',
-    'parcels',
-    'parcels_durgapur',
-    'parcels_courier',
-    'parcels_seva',
-    'parcels_manage',
-    'parcels_dispatch',
-    'parcels_routes',
-    'parcels_reports',
-    'devotee_greetings',
-    'devotee_calling',
-    'parcel_calling_pre',
-    'parcel_calling_post',
-    'recycle_bin',
-    'duplicate_finder',
-    'recent_activity',
-    'marquee',
-  ],
-  staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling_pre', 'parcel_calling_post',
-  ],
-  data_operator: [
-    'dashboard', 'devotees', 'parcels', 'seva_view', 'devotee_calling', 'parcel_calling_pre', 'parcel_calling_post',
-  ],
-  viewer: [
-    'dashboard',
-    'devotees',
-    'birthdays',
-    'anniversaries',
-    'removals',
-    'parcels',
-    'devotee_greetings',
-    'devotee_calling',
-    'parcel_calling_pre',
-    'parcel_calling_post',
-    'seva_view',
-  ],
+  editor: ['dashboard', 'seva_view', 'devotees'],
+  staff: ['dashboard', 'seva_view', 'devotees'],
+  data_operator: ['dashboard', 'seva_view', 'devotees'],
+  viewer: ['dashboard', 'seva_view', 'devotees'],
 };
 
 export function hasAnyParcelPermission(user) {
@@ -120,17 +82,11 @@ export function hasPermission(user, perm) {
     ? user.permissions
     : DEFAULT_PERMISSIONS_BY_ROLE[user.role] || [];
 
-  // `parcel_calling` is the legacy umbrella permission. It still grants both
-  // Prasadam sevas, while the two new keys can be granted individually.
   if (perm === 'parcel_calling') {
     return (
-      granted.includes('parcel_calling') ||
       granted.includes('parcel_calling_pre') ||
       granted.includes('parcel_calling_post')
     );
-  }
-  if (perm === 'parcel_calling_pre' || perm === 'parcel_calling_post') {
-    return granted.includes('parcel_calling') || granted.includes(perm);
   }
 
   return granted.includes(perm);

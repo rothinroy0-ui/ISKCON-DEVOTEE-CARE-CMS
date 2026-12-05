@@ -47,6 +47,7 @@ const SevaMy = lazy(() => import('./pages/SevaMy'));
 const CallingDevotee = lazy(() => import('./pages/CallingDevotee'));
 const CallingParcel = lazy(() => import('./pages/CallingParcel'));
 const Reports = lazy(() => import('./pages/Reports'));
+const TempleDevotees = lazy(() => import('./pages/TempleDevotees'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -291,6 +292,11 @@ export default function App() {
               {activePage === 'reports' &&
                 hasPermission(user, 'reports') && (
                   <Reports user={user} t={t} />
+                )}
+              {activePage === 'temple-devotees' &&
+                (hasPermission(user, 'temple_devotees') ||
+                  hasPermission(user, 'birthdays')) && (
+                  <TempleDevotees user={user} />
                 )}
             </Suspense>
           </PageErrorBoundary>

@@ -60,62 +60,15 @@ const ALL_PERMISSIONS = [
   'calling_management',
   'calling_access',
   'reports',
+  'temple_devotees',
 ];
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: [...ALL_PERMISSIONS],
-  editor: [
-    'dashboard',
-    'devotees',
-    'devotees_edit',
-    'birthdays',
-    'anniversaries',
-    'removals',
-    'parcels',
-    'parcels_durgapur',
-    'parcels_courier',
-    'parcels_seva',
-    'parcels_manage',
-    'parcels_dispatch',
-    'parcels_routes',
-    'parcels_volunteers',
-    'parcels_reports',
-    'parcel_communication',
-    'devotee_greetings',
-    'devotee_calling',
-    'parcel_calling',
-    'parcel_calling_pre',
-    'parcel_calling_post',
-    'recycle_bin',
-    'duplicate_finder',
-    'recent_activity',
-    'marquee',
-    'seva_view',
-    'calling_access',
-    'reports',
-  ],
-  staff: [
-    'dashboard', 'devotees', 'birthdays', 'anniversaries', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling', 'parcel_calling_pre', 'parcel_calling_post', 'reports',
-  ],
-  data_operator: [
-    'dashboard', 'devotees', 'parcels', 'seva_view', 'calling_access', 'devotee_calling', 'parcel_calling', 'parcel_calling_pre', 'parcel_calling_post',
-  ],
-  viewer: [
-    'dashboard',
-    'devotees',
-    'birthdays',
-    'anniversaries',
-    'removals',
-    'parcels',
-    'parcel_communication',
-    'devotee_greetings',
-    'devotee_calling',
-    'parcel_calling',
-    'parcel_calling_pre',
-    'parcel_calling_post',
-    'seva_view',
-    'calling_access',
-  ],
+  editor: ['dashboard', 'seva_view', 'devotees'],
+  staff: ['dashboard', 'seva_view', 'devotees'],
+  data_operator: ['dashboard', 'seva_view', 'devotees'],
+  viewer: ['dashboard', 'seva_view', 'devotees'],
 };
 
 function expandLegacyPermissions(list) {
@@ -125,15 +78,7 @@ function expandLegacyPermissions(list) {
     expanded.add('devotee_greetings');
     expanded.add('devotee_calling');
   }
-  // The single Prasadam permission used to cover both calling stages. Keep
-  // legacy grants working while allowing the two stages to be assigned alone.
-  if (expanded.has('parcel_calling')) {
-    expanded.add('parcel_calling_pre');
-    expanded.add('parcel_calling_post');
-  }
-  if (expanded.has('parcel_calling_pre') && expanded.has('parcel_calling_post')) {
-    expanded.add('parcel_calling');
-  }
+  expanded.delete('parcel_calling');
   return Array.from(expanded).filter((p) => ALL_PERMISSIONS.includes(p));
 }
 

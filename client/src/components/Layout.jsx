@@ -29,6 +29,7 @@ import {
   ChevronRight,
   Home,
   ListChecks,
+  Landmark,
   User as UserIcon,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -141,13 +142,19 @@ export default function Layout({
     { id: 'calling-parcel', label: 'Parcel Seva', icon: PhoneCall, perm: 'parcel_calling' },
   ].filter((item) => hasPermission(user, item.perm));
 
+  const canTempleDevotees =
+    hasPermission(user, 'temple_devotees') || hasPermission(user, 'birthdays');
+
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard || 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
     { id: 'reports', label: t.navReports || 'Reports', icon: BarChart3, perm: 'reports' },
     { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
     { id: 'users', label: 'User Care', icon: ShieldCheck, perm: 'users' },
-  ].filter((item) => hasPermission(user, item.perm));
+    ...(canTempleDevotees
+      ? [{ id: 'temple-devotees', label: 'Temple Devotees', icon: Landmark, perm: 'temple_devotees' }]
+      : []),
+  ].filter((item) => item.id === 'temple-devotees' || hasPermission(user, item.perm));
 
   const allAllowedItems = [
     ...standaloneItems,
@@ -229,6 +236,14 @@ export default function Layout({
       matchIds: ['users'],
       activeCls: 'bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white shadow-sm ring-fuchsia-600',
       idleCls: 'bg-fuchsia-50/90 text-fuchsia-700 ring-fuchsia-200 hover:bg-fuchsia-100',
+    },
+    canTempleDevotees && {
+      id: 'temple-devotees',
+      label: 'Temple Devotees',
+      icon: Landmark,
+      matchIds: ['temple-devotees'],
+      activeCls: 'bg-gradient-to-r from-amber-600 to-rose-600 text-white shadow-sm ring-amber-600',
+      idleCls: 'bg-amber-50/90 text-amber-800 ring-amber-200 hover:bg-amber-100',
     },
   ].filter(Boolean);
 
