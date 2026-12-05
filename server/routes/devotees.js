@@ -172,6 +172,9 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         schemaPromise = Promise.all([
           ensureMaritalStatusSchema(db),
           ensureSpousePhotoSchema(db),
+          db.query(
+            `ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'`
+          ),
         ]);
       }
       await schemaPromise;

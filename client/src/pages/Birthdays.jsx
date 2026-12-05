@@ -855,7 +855,7 @@ export default function Birthdays({ user, t }) {
             </div>
           ) : (
             <div className="max-h-[650px] overflow-auto rounded-xl border border-slate-200/80">
-              <table className="w-full min-w-[1040px] text-left text-sm">
+              <table className="w-full min-w-[1160px] text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
                     {canBulkParcel && (
@@ -867,6 +867,9 @@ export default function Birthdays({ user, t }) {
                     <th className="px-3 py-3">DEVOTEE NAME</th>
                     <th className="whitespace-nowrap px-3 py-3">
                       DATE OF BIRTHDAY
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3">
+                      MOBILE NUMBER
                     </th>
                     <th className="px-3 py-3">ADDRESS</th>
                     <th className="px-3 py-3">CITY</th>
@@ -955,6 +958,9 @@ export default function Birthdays({ user, t }) {
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 text-slate-700">
                           {d.dob || '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
+                          {d.contact_no || d.phone || d.whatsapp_no || '—'}
                         </td>
                         <td className="px-3 py-3 text-slate-600">
                           {d.full_address || d.address || '—'}
