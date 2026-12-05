@@ -579,21 +579,23 @@ export default function CallingParcel({ user, fixedTab }) {
         <button
           type="button"
           onClick={() => {
-            setCompletionFilter('pending');
+            setCompletionFilter('all');
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
           className={`rounded-2xl border p-4 text-left shadow-sm transition ${
-            completionFilter === 'pending'
+            completionFilter === 'all'
               ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600'
               : 'border-slate-200 border-l-4 border-l-indigo-500 bg-white hover:bg-indigo-50/30'
           }`}
         >
           <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">
-            {tab === 'Post-Calling' ? 'Post-Calling Assigned' : 'Pre-Calling Assigned'}
+            Total Number of Calls
           </p>
           <p className="mt-1 text-3xl font-extrabold text-indigo-800">
-            {tab === 'Post-Calling' ? (summary?.post_pending ?? 0) : (summary?.pre_pending ?? 0)}
+            {tab === 'Post-Calling'
+              ? (summary?.post_called ?? 0) + (summary?.post_pending ?? 0)
+              : (summary?.pre_called ?? 0) + (summary?.pre_pending ?? 0)}
           </p>
         </button>
         <button
