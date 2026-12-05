@@ -146,7 +146,7 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     anniversary_next_years: anniv.turning_age,
     days_until_anniversary: anniv.days_until_birthday,
     is_anniversary_today: anniv.is_birthday_today,
-    status: 'active',
+    status: row.status === 'inactive' ? 'inactive' : 'active',
     ...bday,
     wished_this_year: Boolean(wishRow && wishRow.channel !== 'GiftOnly'),
     // Actual date the wish was recorded, used by the celebration PDFs to show
@@ -742,6 +742,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         photo_url,
         marital_status,
         spouse_photo,
+        status,
       } = req.body || {};
 
       const contactBigint = parsePhoneBigint(contact_no || phone);
@@ -828,14 +829,14 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           teacher_name, spiritual_master, initiated_name,
           first_initiation_date, second_initiation_date, anniversary_date,
           upload_your_passport_size_photo, marital_status, spouse_photo,
-          area, sub_area, pin_code
+          area, sub_area, pin_code, status
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
           $8, $9, $10, $11, $12,
           $13, $14, $15,
           $16, $17, $18,
           $19, $20, $21,
-          $22, $23, $24
+          $22, $23, $24, $25
         )
         RETURNING *`,
         [
@@ -863,6 +864,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           cleanText(area),
           cleanText(sub_area),
           cleanText(pin_code),
+          status === 'inactive' ? 'inactive' : 'active',
         ]
       );
 
@@ -941,6 +943,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         is_verified,
         marital_status,
         spouse_photo,
+        status,
       } = req.body || {};
 
       if (dob !== undefined && !parseDob(dob)) {
@@ -980,6 +983,13 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
             is_verified === '1' ||
             String(is_verified).toLowerCase() === 'true';
 
+      const nextStatus =
+        status === 'inactive'
+          ? 'inactive'
+          : status === 'active'
+          ? 'active'
+          : existing.status || 'active';
+
       const updatedRes = await db.query(
         `UPDATE devotee_data SET
           devotee_id = $1,
@@ -1008,7 +1018,8 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           spouse_photo = $24,
           area = $25,
           sub_area = $26,
-          pin_code = $27
+          pin_code = $27,
+          status = $28
         WHERE id = $19
         RETURNING *`,
         [
@@ -1045,6 +1056,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
           area !== undefined ? cleanText(area) : existing.area,
           sub_area !== undefined ? cleanText(sub_area) : existing.sub_area,
           pin_code !== undefined ? cleanText(pin_code) : existing.pin_code,
+          nextStatus,
         ]
       );
 

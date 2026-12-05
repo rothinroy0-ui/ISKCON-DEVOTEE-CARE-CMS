@@ -122,6 +122,21 @@ function formatOccasionDate(raw) {
   });
 }
 
+function formatShortDate(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const dt = iso
+    ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
+    : new Date(s);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: '2-digit',
+  });
+}
+
 function statusBadgeClass(status) {
   if (status === 'Delivered') {
     return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
@@ -1453,29 +1468,6 @@ export default function Parcels({ user }) {
                   </option>
                 ))}
               </select>
-              {!localMode && (
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="all">All Statuses</option>
-                  {PARCEL_STATUS_GROUPS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <select
-                value={verifiedFilter}
-                onChange={(e) => setVerifiedFilter(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="all">All Verification</option>
-                <option value="verified">Verified</option>
-                <option value="unverified">Unverified</option>
-              </select>
 
               <select
                 value={cityFilter}
@@ -1506,23 +1498,6 @@ export default function Parcels({ user }) {
                     {areaOptions.map((area) => (
                       <option key={area} value={area}>
                         {area}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={subAreaFilter}
-                    onChange={(e) => {
-                      setSubAreaFilter(e.target.value);
-                      setPinFilter('all');
-                    }}
-                    disabled={subAreaOptions.length === 0}
-                    title="Filter by Sub-Area"
-                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
-                  >
-                    <option value="all">All Sub-Areas</option>
-                    {subAreaOptions.map((sub) => (
-                      <option key={sub} value={sub}>
-                        {sub}
                       </option>
                     ))}
                   </select>
@@ -1821,6 +1796,7 @@ export default function Parcels({ user }) {
                       </th>
                       <th className="w-[128px] px-2 py-2.5">DELIVERY</th>
                       <th className="w-[130px] px-2 py-2.5">PARCEL</th>
+                      <th className="w-[140px] px-2 py-2.5">DATES</th>
                       <th className="w-[110px] px-2 py-2.5">STATUS</th>
                       <th className="w-14 px-2 py-2.5 text-right">ACTIONS</th>
                     </tr>
@@ -1987,6 +1963,47 @@ export default function Parcels({ user }) {
                             <div className="whitespace-nowrap text-[11px] text-slate-500">
                               {occasionDate}
                             </div>
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2.5 text-[10px] leading-snug">
+                            {(() => {
+                              const preDate = formatShortDate(p.pre_call_at);
+                              const dispDate = formatShortDate(
+                                p.dispatched_at || p.dispatch_date
+                              );
+                              const delDate = formatShortDate(p.delivered_at);
+                              const postDate = formatShortDate(p.post_call_at);
+                              if (!preDate && !dispDate && !delDate && !postDate) {
+                                return <span className="text-slate-400">—</span>;
+                              }
+                              return (
+                                <div className="flex flex-col gap-0.5">
+                                  {preDate && (
+                                    <div className="text-amber-700">
+                                      <span className="font-semibold">Pre-Call:</span>{' '}
+                                      {preDate}
+                                    </div>
+                                  )}
+                                  {dispDate && (
+                                    <div className="text-sky-700">
+                                      <span className="font-semibold">Dispatch:</span>{' '}
+                                      {dispDate}
+                                    </div>
+                                  )}
+                                  {delDate && (
+                                    <div className="text-emerald-700">
+                                      <span className="font-semibold">Delivered:</span>{' '}
+                                      {delDate}
+                                    </div>
+                                  )}
+                                  {postDate && (
+                                    <div className="text-indigo-700">
+                                      <span className="font-semibold">Post-Call:</span>{' '}
+                                      {postDate}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="whitespace-nowrap px-2 py-2.5">
                             {canEdit ? (

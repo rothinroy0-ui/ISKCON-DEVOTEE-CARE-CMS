@@ -703,6 +703,26 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                    p.delivery_date::timestamptz,
                    CASE WHEN p.workflow_status = 'Delivered' OR p.gift_status = 'delivered' THEN p.updated_at ELSE NULL END
                  ) AS delivered_at,
+                 COALESCE(
+                   p.dispatch_date::timestamptz,
+                   (SELECT MAX(ph.created_at) FROM parcel_history ph
+                     WHERE ph.parcel_id = p.id
+                       AND ph.to_status IN ('Dispatched', 'Handed Over', 'In Transit', 'Out for Delivery'))
+                 ) AS dispatched_at,
+                 COALESCE(
+                   (SELECT MAX(l.called_at) FROM parcel_call_logs l
+                     WHERE l.parcel_id = p.id AND l.call_type = 'Pre-Calling'),
+                   (SELECT e.completed_at FROM parcel_calling_entries e
+                     WHERE e.parcel_id = p.id AND e.calling_type = 'Pre-Calling' AND e.is_completed = TRUE
+                     ORDER BY e.id DESC LIMIT 1)
+                 ) AS pre_call_at,
+                 COALESCE(
+                   (SELECT MAX(l.called_at) FROM parcel_call_logs l
+                     WHERE l.parcel_id = p.id AND l.call_type = 'Post-Calling'),
+                   (SELECT e.completed_at FROM parcel_calling_entries e
+                     WHERE e.parcel_id = p.id AND e.calling_type = 'Post-Calling' AND e.is_completed = TRUE
+                     ORDER BY e.id DESC LIMIT 1)
+                 ) AS post_call_at,
                  (SELECT e.status FROM parcel_calling_entries e
                    WHERE e.parcel_id = p.id AND e.calling_type = 'Pre-Calling'
                    ORDER BY e.id DESC LIMIT 1) AS pre_call_status,
@@ -719,7 +739,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           WHERE COALESCE(p.is_archived, FALSE) = FALSE
             AND p.gift_status <> 'none'
             AND (d.id IS NULL OR d.deleted_at IS NULL)
-          ORDER BY p.updated_at DESC, p.id DESC
+          ORDER BY p.id DESC
         `);
 
         let list = result.rows.map((r) => {
