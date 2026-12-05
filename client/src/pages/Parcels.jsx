@@ -781,23 +781,6 @@ export default function Parcels({ user }) {
     }
   };
 
-  const handleQuickMethodChange = async (parcel, nextMethod) => {
-    try {
-      await apiRequest(`/api/parcels/${parcel.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ delivery_method: nextMethod }),
-      });
-      toast.success(
-        `${parcel.parcel_code || parcel.full_name} → ${
-          nextMethod === 'delhivery' ? 'Delhivery Courier' : 'Self Delivery'
-        }`
-      );
-      await loadAll();
-    } catch (err) {
-      toast.error(err.message || 'Failed to change delivery method');
-    }
-  };
-
   const handleBulkAssign = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
@@ -1900,29 +1883,15 @@ export default function Parcels({ user }) {
                             )}
                           </td>
                           <td className="px-2 py-2.5">
-                            <div className="flex flex-col gap-1">
-                              {canEdit ? (
-                                <select
-                                  value={p.delivery_method || 'self_delivery'}
-                                  onChange={(e) =>
-                                    handleQuickMethodChange(p, e.target.value)
-                                  }
-                                  title="Choose Delivery Method (Courier or Self Delivery)"
-                                  className={`w-full rounded-lg border px-1.5 py-1 text-xs font-semibold focus:outline-none ${
-                                    isDelhivery
-                                      ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                                  }`}
-                                >
-                                  <option value="self_delivery">Durgapur Care</option>
-                                  <option value="delhivery">Courier Care</option>
-                                </select>
-                              ) : (
-                                <span className="text-slate-700">
-                                  {isDelhivery ? 'Courier Care' : 'Durgapur Care'}
-                                </span>
-                              )}
-                            </div>
+                            <span
+                              className={`inline-flex whitespace-nowrap rounded-lg border px-2 py-1 text-xs font-semibold ${
+                                isDelhivery
+                                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                  : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                              }`}
+                            >
+                              {isDelhivery ? 'Courier Care' : 'Durgapur Care'}
+                            </span>
                           </td>
                           <td className="max-w-[140px] px-2 py-2.5">
                             <div className="truncate text-slate-700" title={p.parcel_category || ''}>

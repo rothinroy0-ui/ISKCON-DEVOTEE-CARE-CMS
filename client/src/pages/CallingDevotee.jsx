@@ -657,18 +657,20 @@ export default function CallingDevotee({ user, t }) {
         <button
           type="button"
           onClick={() => {
-            setCompletionFilter('pending');
+            setCompletionFilter('all');
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
           className={`rounded-2xl border p-4 text-left shadow-sm transition ${
-            completionFilter === 'pending'
+            completionFilter === 'all'
               ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600'
               : 'border-slate-200 border-l-4 border-l-indigo-500 bg-white hover:bg-indigo-50/30'
           }`}
         >
-          <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">My Assigned Calling Seva</p>
-          <p className="mt-1 text-3xl font-extrabold text-indigo-800">{summary?.not_called ?? 0}</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Total Number of Calls</p>
+          <p className="mt-1 text-3xl font-extrabold text-indigo-800">
+            {(summary?.called ?? 0) + (summary?.not_called ?? 0)}
+          </p>
         </button>
         <button
           type="button"

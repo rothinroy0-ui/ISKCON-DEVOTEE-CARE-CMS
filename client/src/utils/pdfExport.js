@@ -436,8 +436,8 @@ export async function exportParcelsPdf(
       'MOBILE NUMBER',
       'CITY',
       'ADDRESS',
-      'ASSIGNMENT TIME',
-      'DELIVERY TIME',
+      'DISPATCH DATE & TIME',
+      'DELIVERY DATE & TIME',
     ]],
     body: rows.map((p, idx) => [
       String(idx + 1),
@@ -446,8 +446,8 @@ export async function exportParcelsPdf(
       cell(p.contact_no || p.whatsapp_no),
       cell(p.town_city),
       cell([p.full_address, p.town_city].filter(Boolean).join(', ')),
-      cell(formatPdfTime(p.assigned_at || p.dispatch_date)),
-      cell(formatPdfTime(p.delivered_at || p.delivery_date)),
+      cell(formatPdfTime(p.dispatched_at || p.dispatch_date || p.assigned_at)),
+      cell(formatPdfTime(p.delivered_at)),
     ]),
     theme: 'grid',
     styles: {
