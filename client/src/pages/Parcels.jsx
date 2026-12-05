@@ -268,6 +268,71 @@ function matchesLocalBucket(parcel, bucket) {
 }
 
 
+const AWB_FIXED_PREFIX = '5636810';
+
+function extractAwbSuffix(awb) {
+  const raw = String(awb || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith(AWB_FIXED_PREFIX)) {
+    return raw.slice(AWB_FIXED_PREFIX.length).replace(/\D/g, '').slice(0, 6);
+  }
+  return raw.replace(/\D/g, '').slice(0, 6);
+}
+
+function AwbInlineInput({ parcel, onSave }) {
+  const savedSuffix = extractAwbSuffix(parcel.awb_number);
+  const [suffix, setSuffix] = useState(savedSuffix);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setSuffix(extractAwbSuffix(parcel.awb_number));
+  }, [parcel.awb_number]);
+
+  const commit = async (val) => {
+    const clean = String(val || '').replace(/\D/g, '').slice(0, 6);
+    if (clean === savedSuffix) return;
+    setSaving(true);
+    try {
+      await onSave(parcel, clean);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className={`inline-flex items-center overflow-hidden rounded-lg border bg-white text-xs shadow-xs ${
+        saving ? 'border-indigo-400 opacity-70' : 'border-slate-300 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500'
+      }`}
+      title="5636810 is fixed; enter up to 6 digits"
+    >
+      <span className="select-none border-r border-slate-200 bg-slate-100 px-1.5 py-1 font-mono text-[11px] font-bold text-slate-700">
+        {AWB_FIXED_PREFIX}
+      </span>
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={6}
+        value={suffix}
+        disabled={saving}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+          setSuffix(digits);
+        }}
+        onBlur={() => commit(suffix)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.currentTarget.blur();
+          }
+        }}
+        placeholder="______"
+        aria-label={`AWB tracking 6-digit suffix for ${parcel.full_name}`}
+        className="w-[62px] bg-transparent px-1.5 py-1 font-mono text-[11px] font-semibold tracking-wider text-slate-900 placeholder:text-slate-300 focus:outline-none"
+      />
+    </div>
+  );
+}
+
 export default function Parcels({ user }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -778,6 +843,24 @@ export default function Parcels({ user }) {
       await loadAll();
     } catch (err) {
       toast.error(err.message || 'Failed to update status');
+    }
+  };
+
+  const handleQuickAwbSave = async (parcel, suffix) => {
+    const nextAwb = suffix ? `${AWB_FIXED_PREFIX}${suffix}` : null;
+    try {
+      await apiRequest(`/api/parcels/${parcel.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ awb_number: nextAwb }),
+      });
+      toast.success(
+        nextAwb
+          ? `AWB updated: ${nextAwb}`
+          : `AWB cleared for ${parcel.full_name}`
+      );
+      await loadAll();
+    } catch (err) {
+      toast.error(err.message || 'Failed to update AWB number');
     }
   };
 
@@ -1757,6 +1840,7 @@ export default function Parcels({ user }) {
                       <th className="w-10 px-2 py-2.5 text-center">SL</th>
                       <th className="w-14 px-2 py-2.5">PHOTO</th>
                       <th className="px-2 py-2.5">DEVOTEE</th>
+                      <th className="w-[145px] px-2 py-2.5">AWB / TRACKING</th>
                       <th className="hidden w-[110px] px-2 py-2.5 lg:table-cell">
                         {localMode ? 'AREA / PIN' : 'CITY'}
                       </th>
@@ -1859,6 +1943,15 @@ export default function Parcels({ user }) {
                                 {p.contact_no || '—'}
                               </div>
                             </div>
+                          </td>
+                          <td className="px-2 py-2.5">
+                            {canEdit ? (
+                              <AwbInlineInput parcel={p} onSave={handleQuickAwbSave} />
+                            ) : (
+                              <span className="font-mono text-xs text-slate-700">
+                                {p.awb_number || '—'}
+                              </span>
+                            )}
                           </td>
                           <td className="hidden max-w-[120px] px-2 py-2.5 lg:table-cell">
                             {localMode ? (
