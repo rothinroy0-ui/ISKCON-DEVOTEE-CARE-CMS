@@ -25,6 +25,12 @@ function cleanLocationValue(value) {
   return text || null;
 }
 
+function hasSameMonthCelebration(dev) {
+  const b = parseDob(dev?.dob);
+  const a = parseDob(dev?.anniversary_date);
+  return Boolean(b && a && b.month === a.month);
+}
+
 async function rememberAreaPin(db, area, subArea, pinCode) {
   const cleanArea = cleanLocationValue(area);
   const cleanPin = cleanLocationValue(pinCode);
@@ -980,6 +986,32 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         }
 
         const year = getLocalToday().getFullYear();
+
+        if (
+          (parcelCategory === 'Birthday Parcel' || parcelCategory === 'Anniversary Parcel') &&
+          hasSameMonthCelebration(dev)
+        ) {
+          const otherCategory =
+            parcelCategory === 'Birthday Parcel' ? 'Anniversary Parcel' : 'Birthday Parcel';
+          const otherRes = await db.query(
+            `SELECT parcel_code, workflow_status
+               FROM parcels
+              WHERE devotee_id = $1
+                AND parcel_year = $2
+                AND parcel_category = $3
+                AND is_archived = FALSE
+                AND gift_status <> 'none'
+              LIMIT 1`,
+            [devoteeId, year, otherCategory]
+          );
+          if (otherRes.rows.length > 0) {
+            const other = otherRes.rows[0];
+            return res.status(409).json({
+              error: `Locked: ${dev.full_name} has Birthday & Anniversary in the same month and already has ${other.parcel_code || otherCategory} (${other.workflow_status}) for ${year}. Only 1 parcel is allowed.`,
+            });
+          }
+        }
+
         const lat = dev.latitude !== null && dev.latitude !== undefined ? Number(dev.latitude) : null;
         const lng = dev.longitude !== null && dev.longitude !== undefined ? Number(dev.longitude) : null;
         const distanceKm =
@@ -1140,9 +1172,17 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         const remarks = String(body.remarks || '').trim().slice(0, 500) || null;
         const year = getLocalToday().getFullYear();
 
-        const [devRes, existingRes] = await Promise.all([
+        const otherCategory =
+          parcelCategory === 'Birthday Parcel'
+            ? 'Anniversary Parcel'
+            : parcelCategory === 'Anniversary Parcel'
+            ? 'Birthday Parcel'
+            : null;
+
+        const [devRes, existingRes, otherExistingRes] = await Promise.all([
           db.query(
             `SELECT d.id, d.devotee_id, d.full_name, d.contact_no, d.town_city, d.full_address,
+                    d.dob, d.anniversary_date,
                     dl.latitude, dl.longitude
                FROM devotee_data d
                LEFT JOIN devotee_locations dl ON dl.devotee_id = d.id AND dl.failed = FALSE
@@ -1161,11 +1201,24 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                 AND workflow_status NOT IN ('Delivered', 'Returned', 'Failed')`,
             [ids, year, parcelCategory, occasion || '']
           ),
+          otherCategory
+            ? db.query(
+                `SELECT devotee_id, parcel_code, workflow_status
+                   FROM parcels
+                  WHERE devotee_id = ANY($1::int[])
+                    AND parcel_year = $2
+                    AND parcel_category = $3
+                    AND is_archived = FALSE
+                    AND gift_status <> 'none'`,
+                [ids, year, otherCategory]
+              )
+            : Promise.resolve({ rows: [] }),
         ]);
 
         const devotees = devRes.rows;
         const foundIds = new Set(devotees.map((row) => row.id));
         const existing = new Map(existingRes.rows.map((row) => [row.devotee_id, row]));
+        const otherExisting = new Map(otherExistingRes.rows.map((row) => [row.devotee_id, row]));
         const created = [];
         const skipped = [];
         const failed = [];
@@ -1185,6 +1238,16 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               reason: `${dup.parcel_code || 'Active parcel'} already ${String(
                 dup.workflow_status || ''
               ).toLowerCase()}`,
+            });
+            continue;
+          }
+
+          if (otherCategory && hasSameMonthCelebration(dev) && otherExisting.has(dev.id)) {
+            const other = otherExisting.get(dev.id);
+            skipped.push({
+              devotee_id: dev.id,
+              name: dev.full_name,
+              reason: `Locked: Same-month Birthday & Anniversary (${other.parcel_code || otherCategory} already created for ${year})`,
             });
             continue;
           }

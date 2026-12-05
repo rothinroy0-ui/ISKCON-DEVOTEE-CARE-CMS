@@ -15,6 +15,7 @@ import {
   X,
   Home,
   Globe,
+  Lock,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -65,6 +66,12 @@ function isDurgapurDevotee(d) {
   const city = String(d.town_city || d.city || '').trim().toLowerCase();
   const addr = String(d.full_address || d.address || '').trim().toLowerCase();
   return city.includes('durgapur') || addr.includes('durgapur') || city === 'dgp';
+}
+
+function isSameMonthCelebration(d) {
+  const b = Number(d.birth_month);
+  const a = Number(d.anniversary_month);
+  return b >= 1 && b <= 12 && a >= 1 && a <= 12 && b === a;
 }
 
 export default function Anniversaries({ user, t }) {
@@ -277,10 +284,17 @@ export default function Anniversaries({ user, t }) {
     [allDevotees]
   );
 
+  const sameMonthCount = useMemo(
+    () => allDevotees.filter(isSameMonthCelebration).length,
+    [allDevotees]
+  );
+
   const tabDevotees = useMemo(() => {
     if (locationTab === 'durgapur') return allDevotees.filter(isDurgapurDevotee);
     if (locationTab === 'outside')
       return allDevotees.filter((d) => !isDurgapurDevotee(d));
+    if (locationTab === 'same_month')
+      return allDevotees.filter(isSameMonthCelebration);
     return allDevotees;
   }, [allDevotees, locationTab]);
 
@@ -699,6 +713,19 @@ export default function Anniversaries({ user, t }) {
           <Globe className="h-3.5 w-3.5" />
           Outside Durgapur ({outsideCount})
         </button>
+        <button
+          type="button"
+          onClick={() => handleSelectLocationTab('same_month')}
+          title="Devotees whose Birthday & Anniversary fall in the same month (send only 1 parcel)"
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold ring-1 transition active:scale-95 ${
+            locationTab === 'same_month'
+              ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white ring-violet-600 shadow-md'
+              : 'bg-violet-50/80 text-violet-800 ring-violet-200 hover:bg-violet-100'
+          }`}
+        >
+          <Lock className="h-3.5 w-3.5" />
+          Same Month: Bday &amp; Anniv ({sameMonthCount})
+        </button>
       </div>
 
       {/* Filters Panel */}
@@ -983,6 +1010,11 @@ export default function Anniversaries({ user, t }) {
                       spouse.toLowerCase()
                     );
                   const isInactive = d.status === 'inactive';
+                  const sameMonth = isSameMonthCelebration(d);
+                  const isLockedSameMonth =
+                    sameMonth &&
+                    !d.anniversary_parcel_created &&
+                    Boolean(d.birthday_parcel_created);
                   return (
                     <tr
                       key={d.id}
@@ -1075,7 +1107,15 @@ export default function Anniversaries({ user, t }) {
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-slate-700">
-                        {d.anniversary_date || '—'}
+                        <div>{d.anniversary_date || '—'}</div>
+                        {sameMonth && (
+                          <span
+                            title="Birthday and Anniversary fall in the same month — send only 1 parcel"
+                            className="mt-1 inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-200"
+                          >
+                            Same Month · Bday: {d.dob || '—'}
+                          </span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
                         {d.contact_no || d.phone || d.whatsapp_no || '—'}
@@ -1128,6 +1168,14 @@ export default function Anniversaries({ user, t }) {
                               >
                                 <Package className="h-3 w-3" />
                                 Parcel Created
+                              </span>
+                            ) : isLockedSameMonth ? (
+                              <span
+                                title="Locked: Same-month Birthday & Anniversary — Birthday parcel already created for this year"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-violet-200 bg-violet-50 px-2 py-1 text-[11px] font-semibold text-violet-700"
+                              >
+                                <Lock className="h-3 w-3" />
+                                Locked (Bday Sent)
                               </span>
                             ) : canBulkParcel ? (
                               <button
