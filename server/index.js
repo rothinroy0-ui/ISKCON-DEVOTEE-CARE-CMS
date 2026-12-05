@@ -14,12 +14,14 @@ const { ensureSpousePhotoSchema } = require('./spousePhotoMigration');
 const { ensureCallingSchema } = require('./callingMigration');
 const { ensureSevaSchema } = require('./sevaMigration');
 const { ensureLocationSchema } = require('./locationMigration');
+const { ensureParcelLotSchema } = require('./parcelLotMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
 const createUserRoutes = require('./routes/users');
 const createDevoteeRoutes = require('./routes/devotees');
 const createParcelRoutes = require('./routes/parcels');
+const createParcelLotRoutes = require('./routes/parcelLots');
 const createAnalyticsRoutes = require('./routes/analytics');
 const createCallingRoutes = require('./routes/calling');
 const createSevaRoutes = require('./routes/seva');
@@ -63,6 +65,9 @@ async function createApp() {
       ensureLocationSchema(db).catch((err) =>
         console.error('Location migration warning:', err?.message)
       ),
+      ensureParcelLotSchema(db).catch((err) =>
+        console.error('ParcelLot migration warning:', err?.message)
+      ),
     ]);
   }
   const authMiddleware = createAuthMiddleware(db);
@@ -93,6 +98,7 @@ async function createApp() {
   app.use('/api/users', createUserRoutes(db, authMiddleware));
   app.use('/api/devotees', createDevoteeRoutes(db, authMiddleware));
   app.use('/api/parcels', createParcelRoutes(db, authMiddleware));
+  app.use('/api/parcel-lots', createParcelLotRoutes(db, authMiddleware));
   app.use('/api/analytics', createAnalyticsRoutes(db, authMiddleware));
   app.use('/api/seva', createSevaRoutes(db, authMiddleware));
 app.use('/api/calling', createCallingRoutes(db, authMiddleware));

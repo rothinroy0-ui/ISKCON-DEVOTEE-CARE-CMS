@@ -38,6 +38,7 @@ const ALL_PERMISSIONS = [
   'parcels_courier',
   'parcels_seva',
   'parcels_manage',
+  'parcels_lots',
   'parcels_dispatch',
   'parcels_routes',
   'parcels_volunteers',

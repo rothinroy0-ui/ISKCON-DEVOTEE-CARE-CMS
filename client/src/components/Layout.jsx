@@ -30,6 +30,7 @@ import {
   Home,
   ListChecks,
   Landmark,
+  Layers,
   User as UserIcon,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -124,7 +125,12 @@ export default function Layout({
   ].filter((item) => hasPermission(user, item.perm));
 
   const parcelItems = hasAnyParcelPermission(user)
-    ? [{ id: 'parcels', label: 'Parcel Care', icon: Package, perm: 'parcels' }]
+    ? [
+        { id: 'parcels', label: 'Parcel Care', icon: Package, perm: 'parcels' },
+        ...(hasPermission(user, 'parcels_lots')
+          ? [{ id: 'parcel-lots', label: 'Lot Management', icon: Layers, perm: 'parcels_lots' }]
+          : []),
+      ]
     : [];
 
   const dataItems = [

@@ -18,6 +18,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'parcels_durgapur', group: 'Parcel Care', label: 'Durgapur Care', desc: 'Access Durgapur Care (Home Delivery) tab' },
   { key: 'parcels_courier', group: 'Parcel Care', label: 'Courier Care', desc: 'Access Courier Care (Courier) tab' },
   { key: 'parcels_seva', group: 'Parcel Care', label: 'Parcel Seva', desc: 'Access Parcel Seva tab' },
+  { key: 'parcels_lots', group: 'Parcel Care', label: 'Parcel Lot Management', desc: 'Create lots, add parcels and record dispatch rounds' },
 
   // Calling Seva
   { key: 'devotee_calling', group: 'Calling Seva', label: 'Sambandha Seva (Address Verification)', desc: 'View and manage devotee calling records' },
@@ -57,7 +58,8 @@ export function hasAnyParcelPermission(user) {
     hasPermission(user, 'parcels') ||
     hasPermission(user, 'parcels_durgapur') ||
     hasPermission(user, 'parcels_courier') ||
-    hasPermission(user, 'parcels_seva')
+    hasPermission(user, 'parcels_seva') ||
+    hasPermission(user, 'parcels_lots')
   );
 }
 
