@@ -1,7 +1,6 @@
-const { getApp } = require('../server/index');
-
 module.exports = async (req, res) => {
   try {
+    const { getApp } = require('../server/index');
     const app = await getApp();
     return app(req, res);
   } catch (err) {

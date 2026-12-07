@@ -163,7 +163,11 @@ export default function App() {
     }
     apiRequest('/api/auth/me')
       .then((res) => setUser(res.user))
-      .catch(() => setToken(''))
+      .catch((err) => {
+        if (err?.status === 401 || err?.status === 403) {
+          setToken('');
+        }
+      })
       .finally(() => setCheckingAuth(false));
 
     return () => window.removeEventListener('cms:unauthorized', handleUnauthorized);
