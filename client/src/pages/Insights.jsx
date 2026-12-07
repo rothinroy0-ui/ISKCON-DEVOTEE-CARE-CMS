@@ -157,7 +157,7 @@ function BreakdownCard({
 export default function Insights({ user, t }) {
   const { openImage } = useImagePreview();
   const toast = useToast();
-  const canEdit = hasPermission(user, 'devotees_edit');
+  const canEdit = user?.role === 'admin';
   const [data, setData] = useState(null);
   const [allDevotees, setAllDevotees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -996,6 +996,7 @@ export default function Insights({ user, t }) {
         onClose={() => setEditOpen(false)}
         onSave={handleEditSave}
         devotee={editingDevotee}
+        readOnly={!canEdit}
         t={t}
       />
     </div>

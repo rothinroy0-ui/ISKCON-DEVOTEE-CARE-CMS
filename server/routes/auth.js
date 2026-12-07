@@ -2,7 +2,7 @@ const express = require('express');
 const { verifyPassword, hashPassword, signToken, resolvePermissions } = require('../auth');
 const { logAudit } = require('../db');
 
-function createAuthRoutes(db, { requireAuth }) {
+function createAuthRoutes(db, { requireAuth, requireRole }) {
   const router = express.Router();
   let phoneColReady = false;
   const ensurePhoneCol = async () => {
@@ -10,6 +10,33 @@ function createAuthRoutes(db, { requireAuth }) {
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT');
     phoneColReady = true;
   };
+
+  async function lookupDevoteeProfile(user) {
+    try {
+      const cleanPhone = String(user?.phone || '').replace(/\D/g, '').slice(-10);
+      const cleanName = String(user?.name || '').trim().toLowerCase();
+      if (!cleanPhone && !cleanName) return null;
+
+      const res = await db.query(
+        `SELECT id, devotee_id, full_name, initiated_name, spiritual_master,
+                contact_no, whatsapp_no, dob, anniversary_date, gender,
+                blood_group, town_city, full_address, marital_status, status
+           FROM devotee_data
+          WHERE deleted_at IS NULL
+            AND (
+              ($1 <> '' AND (RIGHT(REGEXP_REPLACE(COALESCE(contact_no::text, ''), '\\D', '', 'g'), 10) = $1
+                          OR RIGHT(REGEXP_REPLACE(COALESCE(whatsapp_no::text, ''), '\\D', '', 'g'), 10) = $1))
+              OR ($2 <> '' AND LOWER(TRIM(COALESCE(full_name, ''))) = $2)
+            )
+          ORDER BY CASE WHEN ($1 <> '' AND RIGHT(REGEXP_REPLACE(COALESCE(contact_no::text, ''), '\\D', '', 'g'), 10) = $1) THEN 0 ELSE 1 END, id ASC
+          LIMIT 1`,
+        [cleanPhone, cleanName]
+      );
+      return res.rows[0] || null;
+    } catch {
+      return null;
+    }
+  }
 
   router.post('/login', async (req, res, next) => {
     try {
@@ -35,6 +62,7 @@ function createAuthRoutes(db, { requireAuth }) {
 
       const token = signToken({ id: user.id, role: user.role });
       await logAudit(db, user, 'LOGIN', 'user', user.id, 'User logged in');
+      const devoteeProfile = await lookupDevoteeProfile(user);
 
       res.json({
         token,
@@ -46,6 +74,7 @@ function createAuthRoutes(db, { requireAuth }) {
           phone: user.phone || null,
           role: user.role,
           permissions: resolvePermissions(user),
+          devoteeProfile,
         },
       });
     } catch (err) {
@@ -53,11 +82,21 @@ function createAuthRoutes(db, { requireAuth }) {
     }
   });
 
-  router.get('/me', requireAuth, (req, res) => {
-    res.json({ user: req.user });
+  router.get('/me', requireAuth, async (req, res) => {
+    const devoteeProfile = await lookupDevoteeProfile(req.user);
+    res.json({ user: { ...req.user, devoteeProfile } });
   });
 
-  router.put('/profile', requireAuth, async (req, res, next) => {
+  // Only Admin users can update profile fields; role is always verified from DB in requireAuth.
+  const adminOnly =
+    typeof requireRole === 'function'
+      ? requireRole('admin')
+      : (req, res, next) =>
+          req.user?.role === 'admin'
+            ? next()
+            : res.status(403).json({ error: 'Only Admin users can update profile information.' });
+
+  router.put('/profile', requireAuth, adminOnly, async (req, res, next) => {
     try {
       await ensurePhoneCol();
       const { name, email, phone } = req.body || {};

@@ -7,7 +7,7 @@ export const PERMISSION_OPTIONS = [
 
   // Devotee Care
   { key: 'devotees', group: 'Devotee Care', label: 'Devotees (View)', desc: 'View devotees directory & export' },
-  { key: 'devotees_edit', group: 'Devotee Care', label: 'Devotees (Add / Edit / Delete)', desc: 'Create, edit, delete & remove devotees' },
+  { key: 'devotees_edit', group: 'Devotee Care', label: 'Devotees (Add / Edit / Delete — Admin Only)', desc: 'Admin-only: Create, edit, delete & remove devotees' },
   { key: 'birthdays', group: 'Devotee Care', label: 'Birthdays', desc: 'View Birthdays tab & export Excel/PDF' },
   { key: 'anniversaries', group: 'Devotee Care', label: 'Anniversaries', desc: 'View Anniversaries tab & export Excel/PDF' },
   { key: 'removals', group: 'Devotee Care', label: 'Removal Record', desc: 'View & restore removed records' },
@@ -35,7 +35,7 @@ export const PERMISSION_OPTIONS = [
 
   // Data Care
   { key: 'recycle_bin', group: 'Data Care', label: 'Recycle Bin', desc: 'Restore or permanently delete deleted devotees' },
-  { key: 'bulk_fix', group: 'Data Care', label: 'Bulk Correction', desc: 'Access one-click bulk spelling correction tool' },
+  { key: 'bulk_fix', group: 'Data Care', label: 'Bulk Correction (Admin Only)', desc: 'Admin-only: Access one-click bulk spelling correction tool' },
   { key: 'duplicate_finder', group: 'Data Care', label: 'Duplicate Finder', desc: 'Scan & merge duplicate devotee records' },
   { key: 'insights', group: 'Data Care', label: 'Insights', desc: 'View all-column database insights & drill-down' },
   { key: 'recent_activity', group: 'Data Care', label: 'Recent Activity', desc: 'View portal audit & activity history' },

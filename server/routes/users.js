@@ -19,9 +19,16 @@ function sanitizePermissions(perms, role) {
   return JSON.stringify(DEFAULT_PERMISSIONS_BY_ROLE[role] || DEFAULT_PERMISSIONS_BY_ROLE.viewer);
 }
 
-function createUserRoutes(db, { requireAuth, requirePermission }) {
+function createUserRoutes(db, { requireAuth, requireRole, requirePermission }) {
   const router = express.Router();
-  router.use(requireAuth, requirePermission('users'));
+  const adminOnly =
+    typeof requireRole === 'function'
+      ? requireRole('admin')
+      : (req, res, next) =>
+          req.user?.role === 'admin'
+            ? next()
+            : res.status(403).json({ error: 'Only Admin users can manage users.' });
+  router.use(requireAuth, adminOnly, requirePermission('users'));
   let phoneColReady = false;
   const ensurePhoneCol = async () => {
     if (phoneColReady) return;

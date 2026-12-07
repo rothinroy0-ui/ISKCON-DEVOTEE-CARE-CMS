@@ -77,7 +77,7 @@ export default function Birthdays({ user, t }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const canEdit = hasPermission(user, 'devotees_edit');
+  const canEdit = user?.role === 'admin';
   const canBulkParcel =
     hasPermission(user, 'parcels_manage') ||
     hasPermission(user, 'parcels') ||
@@ -1206,6 +1206,7 @@ export default function Birthdays({ user, t }) {
         onClose={() => setEditOpen(false)}
         onSave={handleSaveDevotee}
         devotee={editingDevotee}
+        readOnly={!canEdit}
         t={t}
       />
     </div>

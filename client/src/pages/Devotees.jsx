@@ -7,6 +7,7 @@ import {
   ChevronDown,
   PhoneCall,
   Ban,
+  Eye,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import DevoteeModal from '../components/DevoteeModal';
@@ -48,7 +49,8 @@ export default function Devotees({ user, t }) {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [sendingToCall, setSendingToCall] = useState(false);
 
-  const canEdit = hasPermission(user, 'devotees_edit');
+  const isAdmin = user?.role === 'admin';
+  const canEdit = isAdmin;
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) => {
@@ -141,6 +143,7 @@ export default function Devotees({ user, t }) {
   }, []);
 
   const handleSave = async (form, id) => {
+    if (!isAdmin) return;
     if (id) {
       await apiRequest(`/api/devotees/${id}`, {
         method: 'PUT',
@@ -351,7 +354,7 @@ export default function Devotees({ user, t }) {
                 <th className="px-5 py-3.5">Address</th>
                 <th className="px-5 py-3.5">City</th>
                 <th className="px-5 py-3.5">{t.status}</th>
-                {canEdit && <th className="px-5 py-3.5 text-right">Actions</th>}
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -365,9 +368,7 @@ export default function Devotees({ user, t }) {
                     <td className="px-5 py-4"><div className="h-4 w-32 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-20 rounded bg-slate-100" /></td>
                     <td className="px-5 py-4"><div className="h-4 w-16 rounded bg-slate-100" /></td>
-                    {canEdit && (
-                      <td className="px-5 py-4"><div className="ml-auto h-4 w-16 rounded bg-slate-100" /></td>
-                    )}
+                    <td className="px-5 py-4"><div className="ml-auto h-4 w-16 rounded bg-slate-100" /></td>
                   </tr>
                 ))
               ) : devotees.length === 0 ? (
@@ -519,7 +520,7 @@ export default function Devotees({ user, t }) {
                       </span>
                     </td>
 
-                    {canEdit && (
+                    {canEdit ? (
                       <td className="px-5 py-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
@@ -542,6 +543,21 @@ export default function Devotees({ user, t }) {
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
+                      </td>
+                    ) : (
+                      <td className="px-5 py-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(d);
+                            setModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          title="View Profile (Read-Only)"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          View
+                        </button>
                       </td>
                     )}
                   </tr>
@@ -582,6 +598,7 @@ export default function Devotees({ user, t }) {
         onClose={() => setModalOpen(false)}
         onSave={handleSave}
         devotee={editing}
+        readOnly={!isAdmin}
         t={t}
       />
     </div>

@@ -78,7 +78,7 @@ export default function Anniversaries({ user, t }) {
   const toast = useToast();
   const { openImage } = useImagePreview();
   const confirm = useConfirm();
-  const canEdit = hasPermission(user, 'devotees_edit');
+  const canEdit = user?.role === 'admin';
   const [allDevotees, setAllDevotees] = useState([]);
   const [locationTab, setLocationTab] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -1341,6 +1341,7 @@ export default function Anniversaries({ user, t }) {
         onClose={() => setEditOpen(false)}
         onSave={handleSaveDevotee}
         devotee={editingDevotee}
+        readOnly={!canEdit}
         t={t}
       />
     </div>

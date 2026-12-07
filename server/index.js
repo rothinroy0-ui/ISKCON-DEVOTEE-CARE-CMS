@@ -16,6 +16,8 @@ const { ensureSevaSchema } = require('./sevaMigration');
 const { ensureLocationSchema } = require('./locationMigration');
 const { ensureParcelLotSchema } = require('./parcelLotMigration');
 const { ensureSmartDeliverySchema } = require('./smartDeliveryMigration');
+const { ensureDevoteeSecuritySchema } = require('./devoteeSecurityMigration');
+const { ensureDevoteeRelationshipSchema } = require('./devoteeRelationshipMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -72,6 +74,12 @@ async function createApp() {
       ),
       ensureSmartDeliverySchema(db).catch((err) =>
         console.error('SmartDelivery migration warning:', err?.message)
+      ),
+      ensureDevoteeSecuritySchema(db).catch((err) =>
+        console.error('DevoteeSecurity RLS migration warning:', err?.message)
+      ),
+      ensureDevoteeRelationshipSchema(db).catch((err) =>
+        console.error('DevoteeRelationship migration warning:', err?.message)
       ),
     ]);
   }

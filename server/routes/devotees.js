@@ -10,6 +10,8 @@ const {
 const { ensureMaritalStatusSchema } = require('../maritalStatusMigration');
 const { ensureSpousePhotoSchema } = require('../spousePhotoMigration');
 const { ensureLocationSchema } = require('../locationMigration');
+const { ensureDevoteeSecuritySchema } = require('../devoteeSecurityMigration');
+const { ensureDevoteeRelationshipSchema } = require('../devoteeRelationshipMigration');
 
 let locationSchemaPromise = null;
 function ensureLocationSchemaOnce(db) {
@@ -105,6 +107,55 @@ function formatDobToIso(dobStr) {
   return `${parsed.year}-${String(parsed.month).padStart(2, '0')}-${String(parsed.day).padStart(2, '0')}`;
 }
 
+// ── Removal reason / member relationship helpers ────────────────────────────
+// Keep these codes in sync with client/src/utils/removalReasons.js.
+const REMOVAL_REASON_LABELS = {
+  married_consolidation: 'Married – Anniversary Consolidation',
+  duplicate: 'Duplicate Member',
+  info_updated: 'Member Information Updated',
+  not_applicable: 'No Longer Applicable',
+  requested: 'Member Requested Removal',
+  other: 'Other',
+};
+
+const REMOVAL_CATEGORIES = ['birthday', 'anniversary', 'parcel'];
+
+// Final status shown in Removal History. "Merged" links two profiles, while
+// "Archived" keeps a profile that is simply no longer part of the active list.
+const REMOVAL_STATUS_BY_REASON = {
+  married_consolidation: 'Merged',
+  duplicate: 'Merged',
+  info_updated: 'Merged',
+  not_applicable: 'Archived',
+  requested: 'Removed',
+  other: 'Removed',
+};
+
+function httpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function normalizeAnniversaryDateInput(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const parsed = parseDob(text);
+  if (!parsed) return null;
+  return `${parsed.year}-${String(parsed.month).padStart(2, '0')}-${String(parsed.day).padStart(2, '0')}`;
+}
+
+function removalReasonLabel(code, fallback = '') {
+  if (code && REMOVAL_REASON_LABELS[code]) return REMOVAL_REASON_LABELS[code];
+  return String(fallback || '').trim() || null;
+}
+
+function createParcelCategoryFilter(category) {
+  if (category === 'birthday') return { parcelCategory: 'Birthday Parcel', occasionLike: '%birthday%' };
+  if (category === 'anniversary') return { parcelCategory: 'Anniversary Parcel', occasionLike: '%anniversary%' };
+  return null;
+}
+
 function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMap = new Map()) {
   const bday = computeBirthdayInfo(row.dob, refDate);
   const anniv = computeBirthdayInfo(row.anniversary_date, refDate);
@@ -163,12 +214,21 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
   };
 }
 
-function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
+function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }) {
   const router = express.Router();
   router.use(requireAuth);
 
+  // Enforce verified Admin role from PostgreSQL users table (never trust client role).
+  const adminOnly =
+    typeof requireRole === 'function'
+      ? requireRole('admin')
+      : (req, res, next) =>
+          req.user?.role === 'admin'
+            ? next()
+            : res.status(403).json({ error: 'Only Admin users can modify devotee profiles.' });
+
   // Vercel does not run server/index.js migrations, so make sure the additive
-  // marital_status / spouse_photo columns exist before any read or write.
+  // marital_status / spouse_photo columns and RLS policies exist before any read or write.
   let schemaPromise = null;
   router.use(async (_req, _res, next) => {
     try {
@@ -176,6 +236,8 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
         schemaPromise = Promise.all([
           ensureMaritalStatusSchema(db),
           ensureSpousePhotoSchema(db),
+          ensureDevoteeSecuritySchema(db),
+          ensureDevoteeRelationshipSchema(db),
           db.query(
             `ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'`
           ),
@@ -449,44 +511,140 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
 
   router.get('/removals/list', async (_req, res, next) => {
     try {
-      const result = await db.query(`
-        SELECT
-          r.id AS removal_id,
-          r.category,
-          r.reason,
-          r.removed_by_name,
-          r.removed_at,
-          d.id,
-          d.sl_no,
-          d.devotee_id,
-          d.full_name,
-          d.initiated_name,
-          d.spouses_name,
-          d.contact_no,
-          d.town_city,
-          d.full_address,
-          d.dob,
-          d.anniversary_date,
-          d.is_verified,
-          d.verified_by_name,
-          d.verified_at,
-          d.upload_your_passport_size_photo
-        FROM devotee_removals r
-        JOIN devotee_data d ON d.id = r.devotee_id
-        WHERE d.deleted_at IS NULL
-        ORDER BY r.removed_at DESC
-      `);
-      const removals = result.rows.map((row) => ({
+      const [activeRes, historyRes] = await Promise.all([
+        db.query(`
+          SELECT
+            r.id AS removal_id,
+            r.category,
+            r.reason,
+            r.reason_code,
+            r.notes,
+            r.status,
+            r.merged_devotee_id,
+            r.couple_id,
+            r.removed_by_name,
+            r.removed_at,
+            d.id,
+            d.sl_no,
+            d.devotee_id,
+            d.full_name,
+            d.initiated_name,
+            d.spouses_name,
+            d.contact_no,
+            d.town_city,
+            d.full_address,
+            d.dob,
+            d.anniversary_date,
+            d.is_verified,
+            d.verified_by_name,
+            d.verified_at,
+            d.upload_your_passport_size_photo,
+            m.full_name AS merged_full_name,
+            m.devotee_id AS merged_devotee_code,
+            c.anniversary_date AS couple_anniversary_date
+          FROM devotee_removals r
+          JOIN devotee_data d ON d.id = r.devotee_id
+          LEFT JOIN devotee_data m ON m.id = r.merged_devotee_id
+          LEFT JOIN devotee_couples c ON c.id = r.couple_id
+          WHERE d.deleted_at IS NULL
+          ORDER BY r.removed_at DESC
+        `),
+        db
+          .query(`
+            SELECT
+              h.id AS history_id,
+              h.action,
+              h.category,
+              h.reason,
+              h.reason_code,
+              h.notes,
+              h.status,
+              h.merged_devotee_id,
+              h.merged_devotee_name,
+              h.merged_devotee_code,
+              h.couple_id,
+              h.removed_by_name,
+              h.removed_at,
+              h.devotee_id AS devotee_pk,
+              COALESCE(h.devotee_code, d.devotee_id) AS devotee_id,
+              COALESCE(h.devotee_name, d.full_name) AS full_name,
+              d.initiated_name,
+              d.spouses_name,
+              d.contact_no,
+              d.town_city,
+              d.upload_your_passport_size_photo,
+              d.is_verified,
+              d.verified_by_name,
+              d.verified_at
+            FROM devotee_removal_history h
+            LEFT JOIN devotee_data d ON d.id = h.devotee_id
+            ORDER BY h.removed_at DESC
+            LIMIT 1000
+          `)
+          .catch(() => ({ rows: [] })),
+      ]);
+
+      const decorate = (row) => ({
         ...row,
         contact_no: row.contact_no ? String(row.contact_no) : '',
         phone: row.contact_no ? String(row.contact_no) : '',
         photo_url: normalizePhotoUrl(row.upload_your_passport_size_photo),
-      }));
-      res.json({ removals });
+        reason_label: removalReasonLabel(row.reason_code, row.reason),
+      });
+
+      const removals = activeRes.rows.map(decorate);
+      const history = historyRes.rows.map(decorate);
+      res.json({ removals, history });
     } catch (err) {
       next(err);
     }
   });
+
+  // Active married-couple relationships. Member A (primary) is the shared
+  // anniversary recipient; Member B (spouse) remains a full profile.
+  router.get('/couples', async (_req, res, next) => {
+    try {
+      const result = await db.query(`
+        SELECT
+          c.id,
+          c.primary_devotee_id,
+          c.spouse_devotee_id,
+          c.anniversary_date,
+          c.status,
+          c.primary_name,
+          c.spouse_name,
+          c.created_by_name,
+          c.created_at,
+          c.updated_at,
+          p.devotee_id AS primary_code,
+          p.initiated_name AS primary_initiated_name,
+          p.contact_no AS primary_contact_no,
+          p.town_city AS primary_town_city,
+          p.upload_your_passport_size_photo AS primary_photo,
+          s.devotee_id AS spouse_code,
+          s.initiated_name AS spouse_initiated_name,
+          s.contact_no AS spouse_contact_no,
+          s.town_city AS spouse_town_city,
+          s.upload_your_passport_size_photo AS spouse_photo
+        FROM devotee_couples c
+        JOIN devotee_data p ON p.id = c.primary_devotee_id AND p.deleted_at IS NULL
+        JOIN devotee_data s ON s.id = c.spouse_devotee_id AND s.deleted_at IS NULL
+        WHERE c.status = 'Active'
+        ORDER BY c.updated_at DESC
+      `);
+      const couples = result.rows.map((row) => ({
+        ...row,
+        primary_photo_url: normalizePhotoUrl(row.primary_photo),
+        spouse_photo_url: normalizePhotoUrl(row.spouse_photo),
+        primary_contact_no: row.primary_contact_no ? String(row.primary_contact_no) : '',
+        spouse_contact_no: row.spouse_contact_no ? String(row.spouse_contact_no) : '',
+      }));
+      res.json({ couples });
+    } catch (err) {
+      next(err);
+    }
+  });
+
 
   // ── Recycle Bin ────────────────────────────────────────────────────────────
   // Deletes are soft (deleted_at), so a full row plus its wishes, parcels and
@@ -533,7 +691,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
-  router.post('/recycle-bin/:id/restore', requirePermission('devotees_edit'), async (req, res, next) => {
+  router.post('/recycle-bin/:id/restore', adminOnly, async (req, res, next) => {
     try {
       const targetId = Number(req.params.id);
       const result = await db.query(
@@ -561,7 +719,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
-  router.delete('/recycle-bin/:id', requirePermission('devotees_edit'), async (req, res, next) => {
+  router.delete('/recycle-bin/:id', adminOnly, async (req, res, next) => {
     try {
       if (req.user?.role !== 'admin') {
         return res.status(403).json({ error: 'Only an admin can permanently delete a record' });
@@ -769,7 +927,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
-  router.post('/', requirePermission('devotees_edit'), async (req, res, next) => {
+  router.post('/', adminOnly, async (req, res, next) => {
     try {
       await ensureLocationSchemaOnce(db).catch((err) =>
         console.error('Location schema warning:', err?.message)
@@ -952,13 +1110,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
 
   router.put(
     '/:id',
-    requirePermission(
-      'devotees_edit',
-      'devotee_calling',
-      'parcel_calling',
-      'calling_management',
-      'parcels_manage'
-    ),
+    adminOnly,
     async (req, res, next) => {
     try {
       await ensureLocationSchemaOnce(db).catch((err) =>
@@ -1171,7 +1323,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
-  router.delete('/:id', requirePermission('devotees_edit'), async (req, res, next) => {
+  router.delete('/:id', adminOnly, async (req, res, next) => {
     try {
       const targetId = Number(req.params.id);
       const result = await db.query(
@@ -1899,7 +2051,7 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   );
 
-  router.post('/bulk-update', requirePermission('bulk_fix'), async (req, res, next) => {
+  router.post('/bulk-update', adminOnly, async (req, res, next) => {
     try {
       const ALLOWED_FIELDS = new Set([
         'spiritual_master',

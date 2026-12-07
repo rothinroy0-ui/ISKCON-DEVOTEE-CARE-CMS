@@ -74,7 +74,14 @@ function resizePhotoToDataUrl(file) {
   });
 }
 
-export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
+export default function DevoteeModal({
+  isOpen,
+  onClose,
+  onSave,
+  devotee,
+  t,
+  readOnly = false,
+}) {
   const { openImage } = useImagePreview();
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -200,6 +207,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (readOnly) return;
     setSaving(true);
     setError('');
     try {
@@ -218,8 +226,17 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-6 py-4">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-bold text-slate-900">
-              {devotee ? t.editDevotee : t.registerDevotee}
+              {readOnly
+                ? 'Devotee Profile (Read-Only)'
+                : devotee
+                ? t.editDevotee
+                : t.registerDevotee}
             </h2>
+            {readOnly && (
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-600 ring-1 ring-slate-200">
+                Read-Only
+              </span>
+            )}
             <VerifiedBadge
               verified={form.is_verified}
               verifiedBy={form.is_verified ? devotee?.verified_by_name : null}
@@ -237,6 +254,11 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6">
+          {readOnly && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
+              View-only access. Only an Admin can edit or update devotee profile information.
+            </div>
+          )}
           {error && (
             <div className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
               {error}
@@ -255,15 +277,17 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
                   title="Click to enlarge photo"
                   className="h-20 w-16 cursor-zoom-in rounded-lg object-cover ring-1 ring-slate-300 transition hover:ring-2 hover:ring-indigo-400"
                 />
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, photo_url: '' })}
-                  className="absolute -top-1.5 -right-1.5 rounded-full bg-rose-600 p-1 text-white"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, photo_url: '' })}
+                    className="absolute -top-1.5 -right-1.5 rounded-full bg-rose-600 p-1 text-white"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
               </div>
-            ) : (
+            ) : !readOnly ? (
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
@@ -272,11 +296,16 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
                 <Camera className="h-5 w-5" />
                 <span className="mt-1 text-[10px]">Photo</span>
               </button>
+            ) : (
+              <div className="flex h-20 w-16 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-400">
+                No Photo
+              </div>
             )}
             <input
               ref={fileRef}
               type="file"
               accept="image/*"
+              disabled={readOnly}
               onChange={handlePhotoChange}
               className="hidden"
             />
@@ -286,13 +315,17 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               </label>
               <input
                 type="text"
+                readOnly={readOnly}
+                disabled={readOnly}
                 placeholder="e.g. ISK-DGP-0011"
                 value={form.devotee_id}
                 onChange={(e) => setForm({ ...form, devotee_id: e.target.value.toUpperCase() })}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm font-semibold focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm font-semibold focus:border-indigo-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600"
               />
             </div>
           </div>
+
+          <fieldset disabled={readOnly} className="space-y-4">
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -601,6 +634,7 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               </div>
             )}
           </div>
+          </fieldset>
 
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
             <button
@@ -608,15 +642,17 @@ export default function DevoteeModal({ isOpen, onClose, onSave, devotee, t }) {
               onClick={onClose}
               className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              {t.cancel}
+              {readOnly ? 'Close' : t.cancel}
             </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {saving ? '...' : t.save}
-            </button>
+            {!readOnly && (
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {saving ? '...' : t.save}
+              </button>
+            )}
           </div>
         </form>
       </div>
