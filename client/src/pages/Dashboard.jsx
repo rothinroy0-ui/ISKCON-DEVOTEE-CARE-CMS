@@ -9,7 +9,6 @@ import {
   MessageCircle,
   Phone,
   ArrowRight,
-  Send,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import PageSkeleton from '../components/PageSkeleton';
@@ -395,7 +394,6 @@ export default function Dashboard({ user, onNavigate }) {
     hasPermission(user, 'devotee_calling') && { label: 'Sambandha Seva', target: 'calling-devotee', icon: PhoneCall, cls: 'bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100' },
     hasPermission(user, 'parcel_calling_pre') && { label: 'Prasadam Prasthana', target: 'calling-pre', icon: PhoneCall, cls: 'bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100' },
     hasPermission(user, 'parcel_calling_post') && { label: 'Prasadam Prapti', target: 'calling-post', icon: PhoneCall, cls: 'bg-violet-50 text-violet-700 ring-violet-200 hover:bg-violet-100' },
-    hasPermission(user, 'devotee_greetings') && { label: 'Messenger', target: 'devotee-greetings', icon: Send, cls: 'bg-teal-50 text-teal-700 ring-teal-200 hover:bg-teal-100' },
   ].filter(Boolean);
 
   return (
