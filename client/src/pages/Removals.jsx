@@ -418,7 +418,7 @@ export default function Removals({ user }) {
         </div>
 
         {view !== 'couples' && (
-          <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
             <div className="relative">
               <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
               <input
@@ -429,6 +429,17 @@ export default function Removals({ user }) {
                 className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
+
+            <select
+              value={categoryFilter}
+              onChange={(event) => setCategoryFilter(event.target.value)}
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="all">All categories</option>
+              <option value="birthday">Birthdays</option>
+              <option value="anniversary">Anniversaries</option>
+              <option value="parcel">Parcels</option>
+            </select>
 
             <select
               value={reasonFilter}
