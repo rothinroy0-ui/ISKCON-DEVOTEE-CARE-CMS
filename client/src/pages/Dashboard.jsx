@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import PageSkeleton from '../components/PageSkeleton';
+import { useImagePreview } from '../components/ImagePreviewModal';
 import { hasPermission, hasAnyParcelPermission } from '../utils/permissions';
 
 function buildWhatsAppUrl(rawPhone, message) {
@@ -41,6 +42,7 @@ function CelebrationListCard({
   type = 'birthday',
   onViewAll,
 }) {
+  const { openImage } = useImagePreview();
   const isRose = accent === 'rose';
   return (
     <div className="flex flex-col rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
@@ -114,7 +116,11 @@ function CelebrationListCard({
                       src={item.photo_url}
                       alt={item.full_name}
                       loading="lazy"
-                      className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                      onClick={() =>
+                        openImage(item.photo_url, item.full_name, item.devotee_id)
+                      }
+                      title="Click to enlarge photo"
+                      className="h-9 w-9 shrink-0 cursor-zoom-in rounded-full object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
                     />
                   ) : (
                     <span

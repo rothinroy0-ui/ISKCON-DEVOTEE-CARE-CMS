@@ -17,6 +17,7 @@ import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportStandardReportPdf } from '../utils/pdfExport';
 
 const TABS = ['Pre-Calling', 'Post-Calling'];
@@ -80,6 +81,7 @@ function fmtShortDate(raw) {
 export default function CallingParcel({ user, fixedTab }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const { openImage } = useImagePreview();
   const isAdmin = user?.role === 'admin';
 
   const [parcels, setParcels] = useState([]);
@@ -833,7 +835,11 @@ export default function CallingParcel({ user, fixedTab }) {
                             src={p.photo_url}
                             alt={p.full_name}
                             loading="lazy"
-                            className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                            onClick={() =>
+                              openImage(p.photo_url, p.full_name, p.parcel_code)
+                            }
+                            title="Click to enlarge photo"
+                            className="h-8 w-8 shrink-0 cursor-zoom-in rounded-full object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
                           />
                         ) : (
                           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200">

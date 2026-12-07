@@ -21,6 +21,7 @@ import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import DevoteeModal from '../components/DevoteeModal';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportStandardReportPdf } from '../utils/pdfExport';
 import { extractPinCode } from '../utils/pinCode';
 
@@ -148,6 +149,7 @@ function toCsv(rows) {
 export default function CallingDevotee({ user, t }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const { openImage } = useImagePreview();
   const isAdmin = user?.role === 'admin';
 
   const [devotees, setDevotees] = useState([]);
@@ -893,7 +895,11 @@ export default function CallingDevotee({ user, t }) {
                             alt={d.full_name}
                             loading="lazy"
                             referrerPolicy="no-referrer"
-                            className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                            onClick={() =>
+                              openImage(d.photo_url, d.full_name, d.devotee_id)
+                            }
+                            title="Click to enlarge photo"
+                            className="h-9 w-9 shrink-0 cursor-zoom-in rounded-full object-cover ring-1 ring-slate-200 transition hover:ring-2 hover:ring-indigo-400"
                           />
                         ) : (
                           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200">
