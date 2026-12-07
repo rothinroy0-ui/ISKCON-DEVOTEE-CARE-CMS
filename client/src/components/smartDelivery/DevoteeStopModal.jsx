@@ -31,6 +31,20 @@ function RecenterMap({ lat, lng }) {
   return null;
 }
 
+const STOP_DRAFT_KEY = 'smart_delivery_stop_draft';
+
+const EMPTY_STOP_FORM = {
+  devotee_name: '',
+  phone: '',
+  address: '',
+  city: 'Durgapur',
+  parcel_details: 'Prasadam & Spiritual Books',
+  parcel_count: 1,
+  special_instructions: '',
+  latitude: '',
+  longitude: '',
+};
+
 export default function DevoteeStopModal({
   open,
   initialStop = null,
@@ -38,17 +52,7 @@ export default function DevoteeStopModal({
   onSave,
 }) {
   const isEdit = Boolean(initialStop?.id);
-  const [form, setForm] = useState({
-    devotee_name: '',
-    phone: '',
-    address: '',
-    city: 'Durgapur',
-    parcel_details: 'Prasadam & Spiritual Books',
-    parcel_count: 1,
-    special_instructions: '',
-    latitude: '',
-    longitude: '',
-  });
+  const [form, setForm] = useState(EMPTY_STOP_FORM);
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -82,20 +86,26 @@ export default function DevoteeStopModal({
           !Number.isFinite(Number(initialStop.longitude))
       );
     } else {
-      setForm({
-        devotee_name: '',
-        phone: '',
-        address: '',
-        city: 'Durgapur',
-        parcel_details: 'Prasadam & Spiritual Books',
-        parcel_count: 1,
-        special_instructions: '',
-        latitude: '',
-        longitude: '',
-      });
+      let restored = EMPTY_STOP_FORM;
+      try {
+        const raw = sessionStorage.getItem(STOP_DRAFT_KEY);
+        if (raw) restored = { ...EMPTY_STOP_FORM, ...JSON.parse(raw) };
+      } catch {
+        // ignore storage errors
+      }
+      setForm(restored);
       setShowMapPicker(false);
     }
   }, [open, initialStop]);
+
+  useEffect(() => {
+    if (!open || isEdit) return;
+    try {
+      sessionStorage.setItem(STOP_DRAFT_KEY, JSON.stringify(form));
+    } catch {
+      // ignore storage errors
+    }
+  }, [open, isEdit, form]);
 
   if (!open) return null;
 
@@ -181,6 +191,13 @@ export default function DevoteeStopModal({
         latitude: hasPin ? Number(form.latitude) : null,
         longitude: hasPin ? Number(form.longitude) : null,
       });
+      if (!isEdit) {
+        try {
+          sessionStorage.removeItem(STOP_DRAFT_KEY);
+        } catch {
+          // ignore
+        }
+      }
       onClose();
     } catch (err) {
       setError(err.message || 'Failed to save devotee stop');

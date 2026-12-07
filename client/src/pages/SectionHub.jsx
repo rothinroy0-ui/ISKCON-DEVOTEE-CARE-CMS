@@ -59,6 +59,7 @@ export default function SectionHub({
   subtitle,
   items = [],
   initialTab,
+  onTabChange,
   renderTab,
 }) {
   const allowedItems = items.filter((item) => hasPermission(user, item.perm));
@@ -76,6 +77,11 @@ export default function SectionHub({
       setActiveTab(allowedItems[0].id);
     }
   }, [initialTab, allowedItems.length]);
+
+  const selectTab = (tabId) => {
+    setActiveTab(tabId);
+    onTabChange?.(tabId);
+  };
 
   if (allowedItems.length === 0) return null;
 
@@ -121,7 +127,7 @@ export default function SectionHub({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => selectTab(item.id)}
                 className={`group flex flex-col justify-between gap-2.5 rounded-3xl border p-5 text-left transition-all active:scale-[0.98] ${
                   active ? `${palette.active} shadow-lg` : `${palette.idle} shadow-sm`
                 }`}

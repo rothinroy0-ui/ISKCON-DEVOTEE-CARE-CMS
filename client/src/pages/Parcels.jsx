@@ -378,7 +378,7 @@ function AwbInlineInput({ parcel, onSave }) {
   );
 }
 
-export default function Parcels({ user }) {
+export default function Parcels({ user, initialSubTab = null, onSubTabChange }) {
   const toast = useToast();
   const confirm = useConfirm();
   const { openImage } = useImagePreview();
@@ -413,7 +413,18 @@ export default function Parcels({ user }) {
     : 'all';
 
   const [statusFilter, setStatusFilter] = useState('all');
-  const [methodFilter, setMethodFilter] = useState(defaultMethodFilter);
+  const [methodFilter, setMethodFilter] = useState(() => {
+    try {
+      const m = new URLSearchParams(window.location.search).get('method');
+      if (m && ['all', 'self_delivery', 'delhivery', 'parcel_seva'].includes(m)) {
+        return m;
+      }
+      if (initialSubTab === 'trip-plan') return 'self_delivery';
+    } catch {
+      // ignore
+    }
+    return defaultMethodFilter;
+  });
   const [verifiedFilter, setVerifiedFilter] = useState('all');
   const [cityFilter, setCityFilter] = useState('all');
   const [actionMenuId, setActionMenuId] = useState(null);
@@ -430,7 +441,36 @@ export default function Parcels({ user }) {
   // Local Home Delivery and Parcel Seva share one status/filter experience.
   const localMode =
     methodFilter === 'self_delivery' || methodFilter === 'parcel_seva';
-  const [localSubTab, setLocalSubTab] = useState('list'); // 'list' | 'trip_plan'
+  const [localSubTab, setLocalSubTab] = useState(() => {
+    try {
+      if (initialSubTab === 'trip-plan') return 'trip_plan';
+      const sub = new URLSearchParams(window.location.search).get('sub');
+      if (sub === 'trip_plan') return 'trip_plan';
+    } catch {
+      // ignore
+    }
+    return 'list';
+  }); // 'list' | 'trip_plan'
+
+  useEffect(() => {
+    if (initialSubTab === 'trip-plan') {
+      setMethodFilter('self_delivery');
+      setLocalSubTab('trip_plan');
+    } else if (initialSubTab === null) {
+      const sub = new URLSearchParams(window.location.search).get('sub');
+      if (sub !== 'trip_plan') setLocalSubTab('list');
+    }
+  }, [initialSubTab]);
+
+  const syncParcelUrl = (nextMethod, nextSubTab) => {
+    const sp = new URLSearchParams();
+    if (nextMethod && nextMethod !== defaultMethodFilter) {
+      sp.set('method', nextMethod);
+    }
+    const subSlug =
+      nextMethod === 'self_delivery' && nextSubTab === 'trip_plan' ? 'trip-plan' : null;
+    onSubTabChange?.(subSlug, sp);
+  };
 
   // Selection & Bulk Assignment
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -1243,6 +1283,7 @@ export default function Parcels({ user }) {
             onClick={() => {
               setMethodFilter('all');
               setSelectedIds(new Set());
+              syncParcelUrl('all', localSubTab);
             }}
             className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'all'
@@ -1290,6 +1331,7 @@ export default function Parcels({ user }) {
               setMethodFilter('self_delivery');
               setStatusFilter('all');
               setSelectedIds(new Set());
+              syncParcelUrl('self_delivery', localSubTab);
             }}
             className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'self_delivery'
@@ -1336,6 +1378,7 @@ export default function Parcels({ user }) {
             onClick={() => {
               setMethodFilter('delhivery');
               setSelectedIds(new Set());
+              syncParcelUrl('delhivery', localSubTab);
             }}
             className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'delhivery'
@@ -1382,6 +1425,7 @@ export default function Parcels({ user }) {
             onClick={() => {
               setMethodFilter('parcel_seva');
               setSelectedIds(new Set());
+              syncParcelUrl('parcel_seva', localSubTab);
             }}
             className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'parcel_seva'
@@ -1429,7 +1473,10 @@ export default function Parcels({ user }) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setLocalSubTab('list')}
+              onClick={() => {
+                setLocalSubTab('list');
+                syncParcelUrl(methodFilter, 'list');
+              }}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
                 localSubTab === 'list'
                   ? 'bg-emerald-600 text-white shadow-sm'
@@ -1441,7 +1488,10 @@ export default function Parcels({ user }) {
             </button>
             <button
               type="button"
-              onClick={() => setLocalSubTab('trip_plan')}
+              onClick={() => {
+                setLocalSubTab('trip_plan');
+                syncParcelUrl(methodFilter, 'trip_plan');
+              }}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
                 localSubTab === 'trip_plan'
                   ? 'bg-indigo-600 text-white shadow-sm'
@@ -1455,7 +1505,10 @@ export default function Parcels({ user }) {
           {localSubTab === 'list' && selectedIds.size > 0 && canEdit && (
             <button
               type="button"
-              onClick={() => setLocalSubTab('trip_plan')}
+              onClick={() => {
+                setLocalSubTab('trip_plan');
+                syncParcelUrl(methodFilter, 'trip_plan');
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700"
             >
               <RouteIcon className="h-3.5 w-3.5" />

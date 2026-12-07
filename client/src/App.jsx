@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { apiRequest, getToken, setToken } from './api';
 import { translations } from './i18n';
 import Layout from './components/Layout';
@@ -7,6 +7,12 @@ import { ToastProvider } from './components/Toast';
 import { ImagePreviewProvider } from './components/ImagePreviewModal';
 import { ConfirmProvider } from './components/ConfirmModal';
 import { hasPermission, hasAnyParcelPermission } from './utils/permissions';
+import {
+  parseLocationRoute,
+  buildRouteUrl,
+  canAccessPage,
+  getFirstAccessiblePage,
+} from './utils/router';
 import Login from './pages/Login';
 import SectionHub from './pages/SectionHub';
 import {
@@ -85,21 +91,11 @@ class PageErrorBoundary extends React.Component {
   }
 }
 
-function getInitialPageFromUrl() {
-  try {
-    const p = new URLSearchParams(window.location.search).get('page');
-    if (!p) return 'dashboard';
-    if (p === 'my-seva') return 'seva-requests';
-    return p;
-  } catch {
-    return 'dashboard';
-  }
-}
-
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [activePage, setActivePage] = useState(getInitialPageFromUrl);
+  const [route, setRoute] = useState(() => parseLocationRoute(window.location));
+  const activePage = route.page;
   const [marquee, setMarquee] = useState({
     enabled: true,
     text: 'Hare Krishna! Welcome to ISKCON Durgapur (RADHAPUR Devotee Care) — Devotee Management System Portal.',
@@ -109,11 +105,54 @@ export default function App() {
 
   const t = translations.en;
 
+  const navigate = useCallback(
+    (page, { subTab = null, query = null, replace = false } = {}) => {
+      const targetUrl = buildRouteUrl(page, { subTab, query });
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (targetUrl !== currentUrl) {
+        if (replace) {
+          window.history.replaceState({ page, subTab }, '', targetUrl);
+        } else {
+          window.history.pushState({ page, subTab }, '', targetUrl);
+        }
+      }
+      setRoute(parseLocationRoute({ pathname: targetUrl.split('?')[0], search: targetUrl.includes('?') ? `?${targetUrl.split('?')[1]}` : '' }));
+    },
+    []
+  );
+
+  // Sync with browser Back / Forward buttons
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseLocationRoute(window.location));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Normalize root / or legacy ?page= URLs cleanly on initial load without dropping deep links
+  useEffect(() => {
+    const parsed = parseLocationRoute(window.location);
+    const hasLegacyQuery = new URLSearchParams(window.location.search).has('page');
+    if (window.location.pathname === '/' || hasLegacyQuery) {
+      const sp = new URLSearchParams(window.location.search);
+      sp.delete('page');
+      sp.delete('tab');
+      const canonical = buildRouteUrl(parsed.page, {
+        subTab: parsed.subTab,
+        query: sp.toString() ? sp : null,
+      });
+      if (`${window.location.pathname}${window.location.search}` !== canonical) {
+        window.history.replaceState({ page: parsed.page, subTab: parsed.subTab }, '', canonical);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     const handleUnauthorized = () => {
       setToken('');
       setUser(null);
-      setActivePage('dashboard');
+      // Keep current URL & route so re-logging in returns user to the exact page they were on
     };
     window.addEventListener('cms:unauthorized', handleUnauthorized);
 
@@ -130,6 +169,15 @@ export default function App() {
     return () => window.removeEventListener('cms:unauthorized', handleUnauthorized);
   }, []);
 
+  // Redirect away only if the authenticated user lacks permission for the current URL
+  useEffect(() => {
+    if (!user) return;
+    if (!canAccessPage(user, route.page)) {
+      const fallback = getFirstAccessiblePage(user);
+      navigate(fallback, { replace: true });
+    }
+  }, [user, route.page, navigate]);
+
   useEffect(() => {
     if (!user) return;
     apiRequest('/api/settings/marquee')
@@ -142,7 +190,7 @@ export default function App() {
   const handleLogout = () => {
     setToken('');
     setUser(null);
-    setActivePage('dashboard');
+    navigate('dashboard', { replace: true });
   };
 
   if (checkingAuth) {
@@ -169,7 +217,7 @@ export default function App() {
           user={user}
           onUpdateUser={setUser}
           activePage={activePage}
-          onNavigate={setActivePage}
+          onNavigate={navigate}
           onLogout={handleLogout}
           marquee={marquee}
           t={t}
@@ -177,12 +225,13 @@ export default function App() {
           <PageErrorBoundary key={activePage}>
             <Suspense fallback={<PageSkeleton />}>
               {activePage === 'dashboard' && hasPermission(user, 'dashboard') && (
-                <Dashboard user={user} t={t} onNavigate={setActivePage} />
+                <Dashboard user={user} t={t} onNavigate={navigate} />
               )}
               {['devotee-care', 'devotees', 'birthdays', 'anniversaries', 'removals', 'applications'].includes(activePage) && (
                 <SectionHub
                   user={user}
                   initialTab={activePage === 'devotee-care' ? undefined : activePage}
+                  onTabChange={(tabId) => navigate(tabId)}
                   items={[
                     { id: 'devotees', label: t.navDevotees || 'Devotees', icon: UsersIcon, perm: 'devotees', color: 'indigo' },
                     { id: 'birthdays', label: t.navBirthdays || 'Birthdays', icon: Cake, perm: 'birthdays', color: 'amber' },
@@ -201,7 +250,13 @@ export default function App() {
                 />
               )}
               {activePage === 'parcels' && hasAnyParcelPermission(user) && (
-                <Parcels user={user} />
+                <Parcels
+                  user={user}
+                  initialSubTab={route.subTab}
+                  onSubTabChange={(subTab, query) =>
+                    navigate('parcels', { subTab, query, replace: false })
+                  }
+                />
               )}
               {activePage === 'parcel-lots' && hasPermission(user, 'parcels_lots') && (
                 <ParcelLots user={user} />
@@ -210,8 +265,16 @@ export default function App() {
                 (hasPermission(user, 'smart_delivery') ||
                   hasAnyParcelPermission(user) ||
                   hasPermission(user, 'devotees') ||
-                  hasPermission(user, 'seva_view')) && <SmartDelivery user={user} />}
-              {['calling-care', 'calling-devotee', 'calling-parcel'].includes(activePage) && (
+                  hasPermission(user, 'seva_view')) && (
+                  <SmartDelivery
+                    user={user}
+                    initialTab={route.subTab || 'live'}
+                    onTabChange={(subTab, query, { replace = false } = {}) =>
+                      navigate('smart-delivery', { subTab, query, replace })
+                    }
+                  />
+                )}
+              {['calling-care', 'calling-devotee', 'calling-parcel', 'calling-parcel-pre', 'calling-parcel-post'].includes(activePage) && (
                 <SectionHub
                   user={user}
                   title="Calling Seva"
@@ -222,6 +285,7 @@ export default function App() {
                       ? 'calling-parcel-pre'
                       : activePage
                   }
+                  onTabChange={(tabId) => navigate(tabId)}
                   items={[
                     {
                       id: 'calling-devotee',
@@ -263,6 +327,7 @@ export default function App() {
                 <SectionHub
                   user={user}
                   initialTab={activePage === 'data-care' ? undefined : activePage}
+                  onTabChange={(tabId) => navigate(tabId)}
                   items={[
                     { id: 'recycle-bin', label: t.navRecycleBin || 'Recycle Bin', icon: Recycle, perm: 'recycle_bin', color: 'rose' },
                     { id: 'bulk-fix', label: t.navBulkFix || 'Bulk Correction', icon: Wand2, perm: 'bulk_fix', color: 'amber' },

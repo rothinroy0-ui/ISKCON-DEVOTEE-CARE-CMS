@@ -127,7 +127,7 @@ function stopLabel(status) {
   return 'Pending';
 }
 
-export default function SmartDelivery({ user }) {
+export default function SmartDelivery({ user, initialTab = 'live', onTabChange }) {
   const toast = useToast();
 
   // Sessions & active session state
@@ -136,10 +136,54 @@ export default function SmartDelivery({ user }) {
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState('');
 
-  // UI view state
-  const [activeTab, setActiveTab] = useState('live'); // 'live' | 'devotees' | 'history' | 'analytics'
-  const [historyFilter, setHistoryFilter] = useState('all'); // 'all' | 'delivered' | 'pending' | 'skipped'
+  // UI view state (synced with URL)
+  const [activeTab, setActiveTab] = useState(() =>
+    ['live', 'devotees', 'history', 'analytics'].includes(initialTab) ? initialTab : 'live'
+  );
+  const [historyFilter, setHistoryFilter] = useState(() => {
+    try {
+      const f = new URLSearchParams(window.location.search).get('filter');
+      return ['all', 'delivered', 'pending', 'skipped'].includes(f) ? f : 'all';
+    } catch {
+      return 'all';
+    }
+  });
   const [devoteeSearch, setDevoteeSearch] = useState('');
+
+  useEffect(() => {
+    if (['live', 'devotees', 'history', 'analytics'].includes(initialTab)) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  const buildUrlQuery = useCallback((sessionId, filterVal, tabVal) => {
+    const sp = new URLSearchParams();
+    if (sessionId) sp.set('session', String(sessionId));
+    if (tabVal === 'history' && filterVal && filterVal !== 'all') {
+      sp.set('filter', filterVal);
+    }
+    return sp;
+  }, []);
+
+  const selectTab = useCallback(
+    (tabId) => {
+      setActiveTab(tabId);
+      onTabChange?.(tabId, buildUrlQuery(activeData?.session?.id, historyFilter, tabId));
+    },
+    [onTabChange, buildUrlQuery, activeData?.session?.id, historyFilter]
+  );
+
+  const selectHistoryFilter = useCallback(
+    (filterVal) => {
+      setHistoryFilter(filterVal);
+      onTabChange?.(
+        activeTab,
+        buildUrlQuery(activeData?.session?.id, filterVal, activeTab),
+        { replace: true }
+      );
+    },
+    [onTabChange, buildUrlQuery, activeData?.session?.id, activeTab]
+  );
 
   // Modals
   const [stopModalOpen, setStopModalOpen] = useState(false);
@@ -204,12 +248,17 @@ export default function SmartDelivery({ user }) {
   }, []);
 
   const loadSessionById = useCallback(
-    async (id) => {
+    async (id, { syncUrl = false } = {}) => {
       if (!id) return;
       const payload = await apiRequest(`/api/smart-delivery/sessions/${id}`);
       applySessionPayload(payload);
+      if (syncUrl) {
+        onTabChange?.(activeTab, buildUrlQuery(id, historyFilter, activeTab), {
+          replace: true,
+        });
+      }
     },
-    [applySessionPayload]
+    [applySessionPayload, onTabChange, activeTab, buildUrlQuery, historyFilter]
   );
 
   const refreshAll = useCallback(async () => {
@@ -219,15 +268,19 @@ export default function SmartDelivery({ user }) {
       const list = res.sessions || [];
       setSessions(list);
 
+      const urlSessionId = Number(
+        new URLSearchParams(window.location.search).get('session')
+      );
       const savedId = Number(localStorage.getItem(LAST_SESSION_KEY));
       const preferred =
+        list.find((s) => s.id === urlSessionId) ||
         list.find((s) => s.status === 'active') ||
         list.find((s) => s.id === savedId) ||
         list.find((s) => s.status === 'paused' || s.status === 'draft') ||
         list[0];
 
       if (preferred) {
-        await loadSessionById(preferred.id);
+        await loadSessionById(preferred.id, { syncUrl: Boolean(urlSessionId) });
       } else {
         setActiveData(null);
       }
@@ -769,7 +822,7 @@ export default function SmartDelivery({ user }) {
             {sessions.length > 0 && (
               <select
                 value={session?.id || ''}
-                onChange={(e) => loadSessionById(Number(e.target.value))}
+                onChange={(e) => loadSessionById(Number(e.target.value), { syncUrl: true })}
                 className="max-w-[230px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
               >
                 {sessions.map((s) => (
@@ -980,7 +1033,7 @@ export default function SmartDelivery({ user }) {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => selectTab(tab.id)}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                       active
                         ? 'bg-slate-900 text-white shadow-xs'
@@ -1622,7 +1675,7 @@ export default function SmartDelivery({ user }) {
                       <button
                         key={f.id}
                         type="button"
-                        onClick={() => setHistoryFilter(f.id)}
+                        onClick={() => selectHistoryFilter(f.id)}
                         className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                           historyFilter === f.id
                             ? 'bg-slate-900 text-white'

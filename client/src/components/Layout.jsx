@@ -145,8 +145,11 @@ export default function Layout({
   ].filter((item) => hasPermission(user, item.perm));
 
   const callingItems = [
-    { id: 'calling-devotee', label: 'Devotee Seva', icon: Phone, perm: 'devotee_calling' },
+    { id: 'calling-care', label: 'Calling Seva', icon: PhoneCall, perm: 'calling_access' },
+    { id: 'calling-devotee', label: 'Sambandha Seva', icon: Phone, perm: 'devotee_calling' },
     { id: 'calling-parcel', label: 'Parcel Seva', icon: PhoneCall, perm: 'parcel_calling' },
+    { id: 'calling-parcel-pre', label: 'Prasadam Prasthana Seva', icon: PhoneCall, perm: 'parcel_calling_pre' },
+    { id: 'calling-parcel-post', label: 'Prasadam Prapti Seva', icon: PhoneCall, perm: 'parcel_calling_post' },
   ].filter((item) => hasPermission(user, item.perm));
 
   const canTempleDevotees = user?.role === 'admin';
@@ -219,7 +222,7 @@ export default function Layout({
       id: 'calling-care',
       label: 'Calling Seva',
       icon: PhoneCall,
-      matchIds: ['calling-care', ...callingItems.map((i) => i.id)],
+      matchIds: ['calling-care', 'calling-parcel-pre', 'calling-parcel-post', ...callingItems.map((i) => i.id)],
       activeCls: 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm ring-sky-600',
       idleCls: 'bg-sky-50/90 text-sky-700 ring-sky-200 hover:bg-sky-100',
     },
@@ -268,7 +271,13 @@ export default function Layout({
   const breadcrumbSection = useMemo(() => {
     if (directoryItems.some((i) => i.id === activePage)) return 'Devotee Care';
     if (dataItems.some((i) => i.id === activePage)) return 'Data Care';
-    if (callingItems.some((i) => i.id === activePage)) return 'Calling Seva';
+    if (
+      callingItems.some((i) => i.id === activePage) ||
+      activePage === 'calling-parcel-pre' ||
+      activePage === 'calling-parcel-post'
+    ) {
+      return 'Calling Seva';
+    }
     return null;
   }, [activePage, directoryItems, dataItems, callingItems]);
 
