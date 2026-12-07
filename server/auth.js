@@ -41,6 +41,7 @@ const ALL_PERMISSIONS = [
   'parcels_lots',
   'parcels_dispatch',
   'parcels_routes',
+  'smart_delivery',
   'parcels_volunteers',
   'parcels_reports',
   'parcel_communication',
@@ -66,8 +67,8 @@ const ALL_PERMISSIONS = [
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: [...ALL_PERMISSIONS],
-  editor: ['dashboard', 'seva_view', 'devotees'],
-  staff: ['dashboard', 'seva_view', 'devotees'],
+  editor: ['dashboard', 'seva_view', 'devotees', 'smart_delivery'],
+  staff: ['dashboard', 'seva_view', 'devotees', 'smart_delivery'],
   data_operator: ['dashboard', 'seva_view', 'devotees'],
   viewer: ['dashboard', 'seva_view', 'devotees'],
 };

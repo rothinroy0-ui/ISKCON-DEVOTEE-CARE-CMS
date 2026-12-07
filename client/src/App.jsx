@@ -49,6 +49,7 @@ const CallingDevotee = lazy(() => import('./pages/CallingDevotee'));
 const CallingParcel = lazy(() => import('./pages/CallingParcel'));
 const Reports = lazy(() => import('./pages/Reports'));
 const TempleDevotees = lazy(() => import('./pages/TempleDevotees'));
+const SmartDelivery = lazy(() => import('./pages/SmartDelivery'));
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -205,6 +206,11 @@ export default function App() {
               {activePage === 'parcel-lots' && hasPermission(user, 'parcels_lots') && (
                 <ParcelLots user={user} />
               )}
+              {activePage === 'smart-delivery' &&
+                (hasPermission(user, 'smart_delivery') ||
+                  hasAnyParcelPermission(user) ||
+                  hasPermission(user, 'devotees') ||
+                  hasPermission(user, 'seva_view')) && <SmartDelivery user={user} />}
               {['calling-care', 'calling-devotee', 'calling-parcel'].includes(activePage) && (
                 <SectionHub
                   user={user}

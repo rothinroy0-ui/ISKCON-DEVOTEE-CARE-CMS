@@ -19,6 +19,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'parcels_courier', group: 'Parcel Care', label: 'Courier Care', desc: 'Access Courier Care (Courier) tab' },
   { key: 'parcels_seva', group: 'Parcel Care', label: 'Parcel Seva', desc: 'Access Parcel Seva tab' },
   { key: 'parcels_lots', group: 'Parcel Care', label: 'Parcel Lot Management', desc: 'Create lots, add parcels and record dispatch rounds' },
+  { key: 'smart_delivery', group: 'Parcel Care', label: 'Smart Route Delivery', desc: 'Optimize delivery routes and run live step-by-step parcel delivery' },
 
   // Calling Seva
   { key: 'devotee_calling', group: 'Calling Seva', label: 'Sambandha Seva (Address Verification)', desc: 'View and manage devotee calling records' },
@@ -47,8 +48,8 @@ export const PERMISSION_OPTIONS = [
 
 export const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: PERMISSION_OPTIONS.map((p) => p.key),
-  editor: ['dashboard', 'seva_view', 'devotees'],
-  staff: ['dashboard', 'seva_view', 'devotees'],
+  editor: ['dashboard', 'seva_view', 'devotees', 'smart_delivery'],
+  staff: ['dashboard', 'seva_view', 'devotees', 'smart_delivery'],
   data_operator: ['dashboard', 'seva_view', 'devotees'],
   viewer: ['dashboard', 'seva_view', 'devotees'],
 };

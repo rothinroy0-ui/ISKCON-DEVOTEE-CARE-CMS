@@ -15,6 +15,7 @@ const { ensureCallingSchema } = require('./callingMigration');
 const { ensureSevaSchema } = require('./sevaMigration');
 const { ensureLocationSchema } = require('./locationMigration');
 const { ensureParcelLotSchema } = require('./parcelLotMigration');
+const { ensureSmartDeliverySchema } = require('./smartDeliveryMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -26,6 +27,7 @@ const createAnalyticsRoutes = require('./routes/analytics');
 const createCallingRoutes = require('./routes/calling');
 const createSevaRoutes = require('./routes/seva');
 const createTempleDevoteeRoutes = require('./routes/templeDevotees');
+const createSmartDeliveryRoutes = require('./routes/smartDelivery');
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -68,6 +70,9 @@ async function createApp() {
       ensureParcelLotSchema(db).catch((err) =>
         console.error('ParcelLot migration warning:', err?.message)
       ),
+      ensureSmartDeliverySchema(db).catch((err) =>
+        console.error('SmartDelivery migration warning:', err?.message)
+      ),
     ]);
   }
   const authMiddleware = createAuthMiddleware(db);
@@ -103,6 +108,7 @@ async function createApp() {
   app.use('/api/seva', createSevaRoutes(db, authMiddleware));
 app.use('/api/calling', createCallingRoutes(db, authMiddleware));
   app.use('/api/temple-devotees', createTempleDevoteeRoutes(db, authMiddleware));
+  app.use('/api/smart-delivery', createSmartDeliveryRoutes(db, authMiddleware));
 
   app.get('/api/settings/marquee', authMiddleware.requireAuth, async (_req, res, next) => {
     try {

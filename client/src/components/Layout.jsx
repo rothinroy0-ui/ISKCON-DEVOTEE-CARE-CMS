@@ -32,6 +32,7 @@ import {
   Landmark,
   Layers,
   User as UserIcon,
+  Navigation,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission, hasAnyParcelPermission } from '../utils/permissions';
@@ -152,6 +153,7 @@ export default function Layout({
 
   const standaloneItems = [
     { id: 'dashboard', label: t.navDashboard || 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },
+    { id: 'smart-delivery', label: 'Smart Delivery', icon: Navigation, perm: 'smart_delivery' },
     { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
     { id: 'reports', label: t.navReports || 'Reports', icon: BarChart3, perm: 'reports' },
     { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
@@ -201,6 +203,17 @@ export default function Layout({
       matchIds: ['parcels'],
       activeCls: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm ring-emerald-600',
       idleCls: 'bg-emerald-50/90 text-emerald-700 ring-emerald-200 hover:bg-emerald-100',
+    },
+    (hasPermission(user, 'smart_delivery') ||
+      hasAnyParcelPermission(user) ||
+      hasPermission(user, 'devotees') ||
+      hasPermission(user, 'seva_view')) && {
+      id: 'smart-delivery',
+      label: 'Smart Delivery',
+      icon: Navigation,
+      matchIds: ['smart-delivery'],
+      activeCls: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm ring-blue-600',
+      idleCls: 'bg-blue-50/90 text-blue-700 ring-blue-200 hover:bg-blue-100',
     },
     callingItems.length > 0 && {
       id: 'calling-care',
