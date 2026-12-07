@@ -432,6 +432,20 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
         }
       }
 
+      // Explicit married-couple relationships take precedence over the
+      // name-based de-duplication done by the client. The spouse (Member B) is
+      // never returned as a separate anniversary row.
+      const coupleRes = await db
+        .query(`SELECT * FROM devotee_couples WHERE status = 'Active'`)
+        .catch(() => ({ rows: [] }));
+      const rowsById = new Map(rows.map((row) => [Number(row.id), row]));
+      const coupleByPrimary = new Map();
+      const coupleSecondaryIds = new Set();
+      for (const couple of coupleRes.rows) {
+        coupleByPrimary.set(Number(couple.primary_devotee_id), couple);
+        coupleSecondaryIds.add(Number(couple.spouse_devotee_id));
+      }
+
       // Keep in sync with the fields used by client/src/pages/Anniversaries.jsx.
       const FIELDS = [
         'id', 'devotee_id', 'full_name', 'initiated_name', 'spiritual_name',
@@ -453,9 +467,40 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
         .filter(
           (r) =>
             String(r.anniversary_date || '').trim() !== '' &&
-            !(r.removed_categories || []).includes('anniversary')
+            !(r.removed_categories || []).includes('anniversary') &&
+            !coupleSecondaryIds.has(Number(r.id))
         )
-        .map((r) => pick(enrichDevotee(r, wishedMap, refDate, removedMap, parcelMap)));
+        .map((r) => {
+          const couple = coupleByPrimary.get(Number(r.id));
+          const rowForEnrich =
+            couple?.anniversary_date && String(couple.anniversary_date).trim()
+              ? { ...r, anniversary_date: couple.anniversary_date }
+              : r;
+          const out = pick(
+            enrichDevotee(rowForEnrich, wishedMap, refDate, removedMap, parcelMap)
+          );
+
+          if (couple) {
+            const spouseRow = rowsById.get(Number(couple.spouse_devotee_id));
+            out.couple = {
+              id: couple.id,
+              anniversary_date: couple.anniversary_date || out.anniversary_date,
+              primary_devotee_id: couple.primary_devotee_id,
+              spouse_devotee_id: couple.spouse_devotee_id,
+              spouse: {
+                id: couple.spouse_devotee_id,
+                devotee_id: spouseRow?.devotee_id || '',
+                full_name: spouseRow?.full_name || couple.spouse_name || '',
+                initiated_name: spouseRow?.initiated_name || '',
+                spiritual_name: spouseRow?.spiritual_name || '',
+                photo_url: normalizePhotoUrl(spouseRow?.upload_your_passport_size_photo),
+                contact_no: spouseRow?.contact_no ? String(spouseRow.contact_no) : '',
+                spouse_photo: normalizePhotoUrl(spouseRow?.spouse_photo),
+              },
+            };
+          }
+          return out;
+        });
 
       res.json({ devotees: list, total: list.length });
     } catch (err) {
@@ -565,6 +610,7 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
               h.couple_id,
               h.removed_by_name,
               h.removed_at,
+              h.devotee_id AS id,
               h.devotee_id AS devotee_pk,
               COALESCE(h.devotee_code, d.devotee_id) AS devotee_id,
               COALESCE(h.devotee_name, d.full_name) AS full_name,
@@ -750,83 +796,629 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
     }
   });
 
+  // ── Member relationship helpers ───────────────────────────────────────────
+  // Copy only values that are missing on the surviving profile. Existing data
+  // on the target is never overwritten.
+  const SAFE_MERGE_FIELDS = [
+    'fathers_name',
+    'spouses_name',
+    'dob',
+    'gender',
+    'contact_no',
+    'whatsapp_no',
+    'blood_group',
+    'town_city',
+    'full_address',
+    'teacher_name',
+    'spiritual_master',
+    'initiated_name',
+    'first_initiation_date',
+    'second_initiation_date',
+    'anniversary_date',
+    'upload_your_passport_size_photo',
+    'marital_status',
+    'spouse_photo',
+  ];
+
+  async function copyMissingProfileFields(client, source, target) {
+    const assignments = [];
+    const values = [];
+    for (const field of SAFE_MERGE_FIELDS) {
+      const targetValue = target[field];
+      const sourceValue = source[field];
+      const targetEmpty =
+        targetValue === null ||
+        targetValue === undefined ||
+        String(targetValue).trim() === '';
+      const sourceHas =
+        sourceValue !== null &&
+        sourceValue !== undefined &&
+        String(sourceValue).trim() !== '';
+      if (targetEmpty && sourceHas) {
+        values.push(sourceValue);
+        assignments.push(`${field} = $${values.length}`);
+      }
+    }
+    if (assignments.length === 0) return [];
+    values.push(target.id);
+    await client.query(
+      `UPDATE devotee_data SET ${assignments.join(', ')} WHERE id = $${values.length}`,
+      values
+    );
+    return assignments.map((entry) => entry.split(' = ')[0]);
+  }
+
+  async function upsertCouple(client, primary, spouse, anniversaryDate, user) {
+    const userName = user.name || user.username;
+    const iso = normalizeAnniversaryDateInput(anniversaryDate);
+    await client.query(
+      `UPDATE devotee_couples
+          SET status = 'Archived', updated_by = $1, updated_by_name = $2, updated_at = NOW()
+        WHERE status = 'Active'
+          AND (primary_devotee_id = ANY($3::int[]) OR spouse_devotee_id = ANY($3::int[]))`,
+      [user.id, userName, [primary.id, spouse.id]]
+    );
+    const result = await client.query(
+      `INSERT INTO devotee_couples (
+         primary_devotee_id, spouse_devotee_id, anniversary_date, anniversary_date_iso,
+         status, primary_name, spouse_name, created_by, created_by_name, updated_by, updated_by_name
+       ) VALUES ($1, $2, $3, $4, 'Active', $5, $6, $7, $8, $7, $8)
+       ON CONFLICT (primary_devotee_id, spouse_devotee_id) DO UPDATE SET
+         anniversary_date = EXCLUDED.anniversary_date,
+         anniversary_date_iso = EXCLUDED.anniversary_date_iso,
+         status = 'Active',
+         primary_name = EXCLUDED.primary_name,
+         spouse_name = EXCLUDED.spouse_name,
+         updated_by = EXCLUDED.updated_by,
+         updated_by_name = EXCLUDED.updated_by_name,
+         updated_at = NOW()
+       RETURNING *`,
+      [
+        primary.id,
+        spouse.id,
+        anniversaryDate,
+        iso,
+        primary.full_name,
+        spouse.full_name,
+        user.id,
+        userName,
+      ]
+    );
+    return result.rows[0];
+  }
+
+  // When two profiles are consolidated, any still-pending parcel for the
+  // duplicate/spouse is either transferred to the surviving member or archived
+  // if the survivor already has the same parcel. Delivered history is untouched.
+  async function consolidatePendingParcels(client, source, target, category, user) {
+    const year = getLocalToday().getFullYear();
+    const filter = createParcelCategoryFilter(category);
+    const params = [year, source.id];
+    let categorySql = '';
+    if (filter) {
+      params.push(filter.parcelCategory, filter.occasionLike);
+      categorySql = `AND (p.parcel_category = $3 OR COALESCE(p.occasion, '') ILIKE $4)`;
+    }
+
+    const sourceParcels = await client.query(
+      `SELECT
+         p.id,
+         p.parcel_code,
+         p.parcel_category,
+         COALESCE(p.occasion, '') AS occasion,
+         p.workflow_status
+       FROM parcels p
+      WHERE p.parcel_year = $1
+        AND p.devotee_id = $2
+        AND COALESCE(p.is_archived, FALSE) = FALSE
+        AND p.gift_status <> 'none'
+        AND p.workflow_status NOT IN ('Delivered', 'Returned', 'Failed')
+        ${categorySql}
+      ORDER BY p.id ASC`,
+      params
+    );
+    if (sourceParcels.rows.length === 0) return;
+
+    const historyCheck = await client
+      .query("SELECT to_regclass('public.parcel_history') AS tbl")
+      .catch(() => ({ rows: [{ tbl: null }] }));
+    const hasParcelHistory = Boolean(historyCheck.rows[0]?.tbl);
+    const userName = user.name || user.username;
+
+    for (const parcel of sourceParcels.rows) {
+      const targetParcel = await client.query(
+        `SELECT id, parcel_code
+           FROM parcels
+          WHERE devotee_id = $1
+            AND parcel_year = $2
+            AND parcel_category = $3
+            AND COALESCE(occasion, '') = $4
+            AND COALESCE(is_archived, FALSE) = FALSE
+            AND gift_status <> 'none'
+            AND workflow_status NOT IN ('Delivered', 'Returned', 'Failed')
+          ORDER BY id DESC
+          LIMIT 1`,
+        [target.id, year, parcel.parcel_category, parcel.occasion]
+      );
+
+      if (targetParcel.rows.length > 0) {
+        const survivor = targetParcel.rows[0];
+        await client.query(
+          `UPDATE parcels
+              SET is_archived = TRUE,
+                  updated_by = $1,
+                  updated_by_name = $2,
+                  updated_at = NOW(),
+                  remarks = LEFT(
+                    COALESCE(remarks, '') || $3,
+                    500
+                  )
+            WHERE id = $4`,
+          [
+            user.id,
+            userName,
+            ` [Archived: duplicate parcel merged into ${survivor.parcel_code || 'active parcel'}]`,
+            parcel.id,
+          ]
+        );
+        if (hasParcelHistory) {
+          await client.query(
+            `INSERT INTO parcel_history
+               (parcel_id, action, from_status, to_status, details, changed_by, changed_by_name)
+             VALUES ($1, 'PARCEL_ARCHIVED_DUPLICATE', $2, 'Archived', $3, $4, $5)`,
+            [
+              parcel.id,
+              parcel.workflow_status,
+              `Archived duplicate pending parcel while merging profiles; survivor ${survivor.parcel_code || survivor.id}`,
+              user.id,
+              userName,
+            ]
+          );
+        }
+      } else {
+        await client.query(
+          `UPDATE parcels
+              SET devotee_id = $1,
+                  devotee_code = $2,
+                  full_name = $3,
+                  contact_no = $4,
+                  town_city = $5,
+                  full_address = $6,
+                  updated_by = $7,
+                  updated_by_name = $8,
+                  updated_at = NOW(),
+                  remarks = LEFT(
+                    COALESCE(remarks, '') || $9,
+                    500
+                  )
+            WHERE id = $10`,
+          [
+            target.id,
+            target.devotee_id || '',
+            target.full_name || '',
+            target.contact_no ? String(target.contact_no) : '',
+            target.town_city || '',
+            target.full_address || '',
+            user.id,
+            userName,
+            ` [Transferred from ${source.full_name || 'merged profile'}]`,
+            parcel.id,
+          ]
+        );
+        if (hasParcelHistory) {
+          await client.query(
+            `INSERT INTO parcel_history
+               (parcel_id, action, from_status, to_status, details, changed_by, changed_by_name)
+             VALUES ($1, 'PARCEL_TRANSFERRED_TO_SURVIVOR', $2, $2, $3, $4, $5)`,
+            [
+              parcel.id,
+              parcel.workflow_status,
+              `Pending parcel transferred from ${source.full_name || 'merged profile'} to ${target.full_name || 'surviving profile'}`,
+              user.id,
+              userName,
+            ]
+          );
+        }
+      }
+    }
+  }
+
+  async function archiveCouplesForMember(client, devoteeId, user, reason) {
+    const result = await client.query(
+      `UPDATE devotee_couples
+          SET status = 'Archived', updated_by = $1, updated_by_name = $2, updated_at = NOW()
+        WHERE status = 'Active'
+          AND (primary_devotee_id = $3 OR spouse_devotee_id = $3)
+        RETURNING id`,
+      [user.id, user.name || user.username, devoteeId]
+    );
+    return result.rows.map((row) => row.id);
+  }
+
+  async function logRemovalHistory(client, payload) {
+    const result = await client.query(
+      `INSERT INTO devotee_removal_history (
+         removal_id, devotee_id, devotee_name, devotee_code, category,
+         reason_code, reason, notes, status, merged_devotee_id, merged_devotee_name,
+         merged_devotee_code, couple_id, action, removed_by, removed_by_name,
+         removed_at, metadata
+       ) VALUES (
+         $1, $2, $3, $4, $5,
+         $6, $7, $8, $9, $10, $11,
+         $12, $13, $14, $15, $16,
+         NOW(), $17
+       )
+       RETURNING *`,
+      [
+        payload.removalId || null,
+        payload.devoteeId || null,
+        payload.devoteeName || null,
+        payload.devoteeCode || null,
+        payload.category,
+        payload.reasonCode || null,
+        payload.reason || null,
+        payload.notes || null,
+        payload.status || 'Removed',
+        payload.mergedDevoteeId || null,
+        payload.mergedDevoteeName || null,
+        payload.mergedDevoteeCode || null,
+        payload.coupleId || null,
+        payload.action || 'removed',
+        payload.user?.id || null,
+        payload.user?.name || payload.user?.username || null,
+        payload.metadata ? JSON.stringify(payload.metadata) : null,
+      ]
+    );
+    return result.rows[0];
+  }
+
   router.post('/:id/remove-from-tab', requirePermission('devotees_edit', 'removals'), async (req, res, next) => {
+    const targetId = Number(req.params.id);
+    const category = String(req.body?.category || '').trim().toLowerCase();
+    const reasonCode = String(req.body?.reason_code || '').trim().toLowerCase();
+    const customReason = req.body?.reason ? String(req.body.reason).trim() : '';
+    const notes = req.body?.notes ? String(req.body.notes).trim().slice(0, 2000) : null;
+    const mergedRaw =
+      req.body?.merged_devotee_id ?? req.body?.mergedDevoteeId ?? null;
+    const mergedId =
+      mergedRaw !== null && mergedRaw !== undefined && String(mergedRaw).trim() !== ''
+        ? Number(mergedRaw)
+        : null;
+    const anniversaryInput = normalizeAnniversaryDateInput(req.body?.anniversary_date);
+
     try {
-      const targetId = Number(req.params.id);
-      const category = String(req.body?.category || '').trim().toLowerCase();
-      const reason = req.body?.reason ? String(req.body.reason).trim() : null;
-
-      if (!['birthday', 'anniversary', 'parcel'].includes(category)) {
-        return res.status(400).json({ error: 'Invalid category (must be birthday, anniversary, or parcel)' });
+      if (!REMOVAL_CATEGORIES.includes(category)) {
+        return res
+          .status(400)
+          .json({ error: 'Invalid category (must be birthday, anniversary, or parcel)' });
+      }
+      if (!REMOVAL_REASON_LABELS[reasonCode]) {
+        return res.status(400).json({ error: 'Please select a reason for removal' });
+      }
+      if (reasonCode === 'other' && !customReason) {
+        return res.status(400).json({ error: 'Please describe the custom removal reason' });
+      }
+      if (reasonCode === 'married_consolidation' && category !== 'anniversary') {
+        return res.status(400).json({
+          error: 'Married – Anniversary Consolidation is only available for Anniversaries',
+        });
+      }
+      if (
+        (reasonCode === 'married_consolidation' || reasonCode === 'duplicate') &&
+        !mergedId
+      ) {
+        return res.status(400).json({
+          error:
+            reasonCode === 'married_consolidation'
+              ? 'Please select the primary member to merge this anniversary with'
+              : 'Please select the existing member this duplicate should merge into',
+        });
+      }
+      if (mergedId && mergedId === targetId) {
+        return res.status(400).json({ error: 'A member cannot be merged with themselves' });
       }
 
-      const devRes = await db.query(
-        'SELECT id, full_name, devotee_id FROM devotee_data WHERE id = $1 AND deleted_at IS NULL',
-        [targetId]
-      );
-      if (devRes.rows.length === 0) {
-        return res.status(404).json({ error: 'Devotee not found' });
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+
+        const sourceRes = await client.query(
+          `SELECT * FROM devotee_data
+            WHERE id = $1 AND deleted_at IS NULL
+            FOR UPDATE`,
+          [targetId]
+        );
+        const source = sourceRes.rows[0];
+        if (!source) throw httpError(404, 'Devotee not found');
+
+        let mergedTarget = null;
+        if (mergedId) {
+          const targetRes = await client.query(
+            `SELECT * FROM devotee_data
+              WHERE id = $1 AND deleted_at IS NULL
+              FOR UPDATE`,
+            [mergedId]
+          );
+          mergedTarget = targetRes.rows[0];
+          if (!mergedTarget) throw httpError(404, 'Selected member not found');
+          const alreadyRemoved = await client.query(
+            `SELECT 1 FROM devotee_removals WHERE devotee_id = $1 AND category = $2`,
+            [mergedTarget.id, category]
+          );
+          if (alreadyRemoved.rows.length > 0) {
+            throw httpError(
+              400,
+              `${mergedTarget.full_name} is already removed from ${category}. Restore that member first.`
+            );
+          }
+        }
+
+        const reasonText =
+          reasonCode === 'other'
+            ? customReason
+            : removalReasonLabel(reasonCode, customReason);
+
+        let status = REMOVAL_STATUS_BY_REASON[reasonCode] || 'Removed';
+        if (reasonCode === 'info_updated' && !mergedTarget) status = 'Archived';
+
+        let couple = null;
+        let anniversaryDate = anniversaryInput;
+
+        if (reasonCode === 'married_consolidation') {
+          anniversaryDate =
+            anniversaryDate ||
+            normalizeAnniversaryDateInput(mergedTarget.anniversary_date) ||
+            normalizeAnniversaryDateInput(source.anniversary_date);
+          if (!anniversaryDate) {
+            throw httpError(400, 'Please provide the couple’s wedding anniversary date');
+          }
+
+          couple = await upsertCouple(client, mergedTarget, source, anniversaryDate, req.user);
+
+          await client.query(
+            `UPDATE devotee_data
+                SET spouses_name = $1,
+                    marital_status = 'Married',
+                    anniversary_date = $2
+              WHERE id = $3`,
+            [source.full_name, anniversaryDate, mergedTarget.id]
+          );
+          await client.query(
+            `UPDATE devotee_data
+                SET spouses_name = $1,
+                    marital_status = 'Married',
+                    anniversary_date = $2
+              WHERE id = $3`,
+            [mergedTarget.full_name, anniversaryDate, source.id]
+          );
+
+          await consolidatePendingParcels(
+            client,
+            source,
+            mergedTarget,
+            'anniversary',
+            req.user
+          );
+        } else if (mergedTarget) {
+          // Duplicate / information-updated merges: fill only empty fields on
+          // the surviving profile and consolidate still-pending parcels.
+          await copyMissingProfileFields(client, source, mergedTarget);
+          await consolidatePendingParcels(
+            client,
+            source,
+            mergedTarget,
+            category,
+            req.user
+          );
+        } else if (category === 'anniversary') {
+          // Removing the primary member of a couple must not leave an active
+          // relationship pointing at a removed anniversary recipient.
+          const archivedCouples = await archiveCouplesForMember(
+            client,
+            source.id,
+            req.user,
+            reasonCode
+          );
+          couple = archivedCouples.length
+            ? { archived: true, ids: archivedCouples }
+            : null;
+        }
+
+        const removalRes = await client.query(
+          `INSERT INTO devotee_removals (
+             devotee_id, category, reason, reason_code, notes, status,
+             merged_devotee_id, couple_id, removed_by, removed_by_name,
+             removed_at, updated_at
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6,
+             $7, $8, $9, $10,
+             NOW(), NOW()
+           )
+           ON CONFLICT (devotee_id, category) DO UPDATE SET
+             reason = EXCLUDED.reason,
+             reason_code = EXCLUDED.reason_code,
+             notes = EXCLUDED.notes,
+             status = EXCLUDED.status,
+             merged_devotee_id = EXCLUDED.merged_devotee_id,
+             couple_id = EXCLUDED.couple_id,
+             removed_by = EXCLUDED.removed_by,
+             removed_by_name = EXCLUDED.removed_by_name,
+             removed_at = NOW(),
+             updated_at = NOW()
+           RETURNING *`,
+          [
+            source.id,
+            category,
+            reasonText,
+            reasonCode,
+            notes,
+            status,
+            mergedTarget?.id || null,
+            couple?.id || null,
+            req.user.id,
+            req.user.name || req.user.username,
+          ]
+        );
+        const removal = removalRes.rows[0];
+
+        const historyRow = await logRemovalHistory(client, {
+          removalId: removal.id,
+          devoteeId: source.id,
+          devoteeName: source.full_name,
+          devoteeCode: source.devotee_id,
+          category,
+          reasonCode,
+          reason: reasonText,
+          notes,
+          status,
+          mergedDevoteeId: mergedTarget?.id || null,
+          mergedDevoteeName: mergedTarget?.full_name || null,
+          mergedDevoteeCode: mergedTarget?.devotee_id || null,
+          coupleId: couple?.id || null,
+          action: 'removed',
+          user: req.user,
+          metadata: {
+            reason_label: reasonText,
+            anniversary_date: anniversaryDate || null,
+            source_name: source.full_name,
+            merged_name: mergedTarget?.full_name || null,
+          },
+        });
+
+        let auditDetails = `Moved ${source.full_name} (${source.devotee_id || `#${source.id}`}) from ${category} to Removal History · ${reasonText}`;
+        let auditAction = 'REMOVE_FROM_TAB';
+        if (reasonCode === 'married_consolidation') {
+          auditAction = 'MERGE_ANNIVERSARY_COUPLE';
+          auditDetails = `Linked ${source.full_name} (${source.devotee_id || `#${source.id}`}) as spouse of ${mergedTarget.full_name} (${mergedTarget.devotee_id || `#${mergedTarget.id}`}) with shared anniversary ${anniversaryDate}. Member A remains the anniversary parcel recipient.`;
+        } else if (reasonCode === 'duplicate') {
+          auditAction = 'MERGE_DUPLICATE_MEMBER';
+          auditDetails = `Merged duplicate ${source.full_name} (${source.devotee_id || `#${source.id}`}) into ${mergedTarget.full_name} (${mergedTarget.devotee_id || `#${mergedTarget.id}`}) from ${category}.`;
+        } else if (reasonCode === 'info_updated') {
+          auditAction = 'ARCHIVE_UPDATED_MEMBER';
+          auditDetails = `Archived updated profile ${source.full_name} (${source.devotee_id || `#${source.id}`}) from ${category}${mergedTarget ? ` and linked it to ${mergedTarget.full_name}` : ''}.`;
+        }
+        if (notes) auditDetails += ` Notes: ${notes}`;
+        await logAudit(client, req.user, auditAction, 'DEVOTEE', source.id, auditDetails);
+
+        await client.query('COMMIT');
+
+        res.json({
+          ok: true,
+          devotee_id: source.id,
+          category,
+          status,
+          reason_code: reasonCode,
+          reason_label: reasonText,
+          merged_devotee_id: mergedTarget?.id || null,
+          merged_devotee_name: mergedTarget?.full_name || null,
+          couple: couple && !couple.archived
+            ? {
+                id: couple.id,
+                primary_devotee_id: couple.primary_devotee_id,
+                spouse_devotee_id: couple.spouse_devotee_id,
+                anniversary_date: couple.anniversary_date,
+              }
+            : null,
+          removal,
+          history: historyRow,
+        });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
       }
-
-      await db.query(
-        `INSERT INTO devotee_removals (devotee_id, category, reason, removed_by, removed_by_name)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (devotee_id, category) DO UPDATE SET
-           reason = COALESCE(EXCLUDED.reason, devotee_removals.reason),
-           removed_by = EXCLUDED.removed_by,
-           removed_by_name = EXCLUDED.removed_by_name,
-           removed_at = NOW()`,
-        [targetId, category, reason, req.user.id, req.user.name || req.user.username]
-      );
-
-      await logAudit(
-        db,
-        req.user,
-        'REMOVE_FROM_TAB',
-        'DEVOTEE',
-        targetId,
-        `Moved ${devRes.rows[0].full_name} (${devRes.rows[0].devotee_id}) from ${category} to Removal Record`
-      );
-
-      res.json({ ok: true, devotee_id: targetId, category });
     } catch (err) {
+      if (err.status) {
+        return res.status(err.status).json({ error: err.message });
+      }
       next(err);
     }
   });
 
   router.delete('/:id/remove-from-tab/:category', requirePermission('devotees_edit', 'removals'), async (req, res, next) => {
+    const targetId = Number(req.params.id);
+    const category = String(req.params.category || '').trim().toLowerCase();
     try {
-      const targetId = Number(req.params.id);
-      const category = String(req.params.category || '').trim().toLowerCase();
-
-      if (!['birthday', 'anniversary', 'parcel'].includes(category)) {
+      if (!REMOVAL_CATEGORIES.includes(category)) {
         return res.status(400).json({ error: 'Invalid category' });
       }
 
-      const devCheck = await db.query(
-        'SELECT id FROM devotee_data WHERE id = $1 AND deleted_at IS NULL',
-        [targetId]
-      );
-      if (devCheck.rows.length === 0) {
-        return res.status(404).json({ error: 'Devotee not found' });
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+        const devRes = await client.query(
+          `SELECT id, devotee_id, full_name FROM devotee_data
+            WHERE id = $1 AND deleted_at IS NULL
+            FOR UPDATE`,
+          [targetId]
+        );
+        const devotee = devRes.rows[0];
+        if (!devotee) throw httpError(404, 'Devotee not found');
+
+        const removalRes = await client.query(
+          `SELECT * FROM devotee_removals
+            WHERE devotee_id = $1 AND category = $2
+            FOR UPDATE`,
+          [targetId, category]
+        );
+        const removal = removalRes.rows[0] || null;
+
+        if (removal?.couple_id) {
+          await client.query(
+            `UPDATE devotee_couples
+                SET status = 'Archived',
+                    updated_by = $1,
+                    updated_by_name = $2,
+                    updated_at = NOW()
+              WHERE id = $3 AND status = 'Active'`,
+            [req.user.id, req.user.name || req.user.username, removal.couple_id]
+          );
+        }
+
+        await client.query(
+          'DELETE FROM devotee_removals WHERE devotee_id = $1 AND category = $2',
+          [targetId, category]
+        );
+
+        await logRemovalHistory(client, {
+          removalId: removal?.id || null,
+          devoteeId: devotee.id,
+          devoteeName: devotee.full_name,
+          devoteeCode: devotee.devotee_id,
+          category,
+          reasonCode: removal?.reason_code || null,
+          reason: removal?.reason || null,
+          notes: removal?.notes || null,
+          status: 'Active',
+          mergedDevoteeId: removal?.merged_devotee_id || null,
+          coupleId: removal?.couple_id || null,
+          action: 'restored',
+          user: req.user,
+          metadata: { restored_from_status: removal?.status || null },
+        });
+
+        await logAudit(
+          client,
+          req.user,
+          'RESTORE_TO_TAB',
+          'DEVOTEE',
+          targetId,
+          `Restored ${devotee.full_name} (#${targetId}) back to ${category}`
+        );
+
+        await client.query('COMMIT');
+        res.json({ ok: true, devotee_id: targetId, category });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
       }
-
-      await db.query(
-        'DELETE FROM devotee_removals WHERE devotee_id = $1 AND category = $2',
-        [targetId, category]
-      );
-
-      await logAudit(
-        db,
-        req.user,
-        'RESTORE_TO_TAB',
-        'DEVOTEE',
-        targetId,
-        `Restored devotee #${targetId} back to ${category}`
-      );
-
-      res.json({ ok: true, devotee_id: targetId, category });
     } catch (err) {
+      if (err.status) {
+        return res.status(err.status).json({ error: err.message });
+      }
       next(err);
     }
   });

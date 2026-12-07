@@ -27,6 +27,7 @@ import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
+import RemoveMemberModal from '../components/RemoveMemberModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 
 const MONTH_NAMES = [
@@ -88,6 +89,7 @@ export default function Birthdays({ user, t }) {
   const [sendingToCall, setSendingToCall] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingDevotee, setEditingDevotee] = useState(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
   const lastSelectedIdxRef = useRef(null);
 
   const selectedDevotees = useMemo(
@@ -451,25 +453,9 @@ export default function Birthdays({ user, t }) {
     [allDevotees]
   );
 
-  const handleRemoveFromBirthdays = async (d) => {
+  const handleRemoveFromBirthdays = (d) => {
     if (!canEdit) return;
-    const ok = await confirm({
-      title: 'Remove from Birthdays?',
-      message: `Are you sure you want to move "${d.full_name}" from Birthdays to Removal Record? They will still remain in the main Devotees database.`,
-      confirmText: 'Yes, Remove',
-      variant: 'warning',
-    });
-    if (!ok) return;
-    try {
-      await apiRequest(`/api/devotees/${d.id}/remove-from-tab`, {
-        method: 'POST',
-        body: JSON.stringify({ category: 'birthday' }),
-      });
-      setAllDevotees((prev) => prev.filter((item) => item.id !== d.id));
-      toast.success(`${d.full_name} moved to Removal Record.`);
-    } catch (err) {
-      toast.error(err.message || 'Failed to remove record');
-    }
+    setRemoveTarget(d);
   };
 
   const handleParcelToggle = async (d) => {
@@ -1198,6 +1184,26 @@ export default function Birthdays({ user, t }) {
           } else {
             toast.error('All selected devotees already have an active parcel.');
           }
+        }}
+      />
+
+      <RemoveMemberModal
+        open={Boolean(removeTarget)}
+        member={removeTarget}
+        category="birthday"
+        onClose={() => setRemoveTarget(null)}
+        onCompleted={(res) => {
+          const label = res?.merged_devotee_name
+            ? ` and linked to ${res.merged_devotee_name}`
+            : '';
+          setAllDevotees((prev) =>
+            prev.filter((item) => item.id !== removeTarget?.id)
+          );
+          toast.success(
+            `${removeTarget?.full_name || 'Member'} moved to Removal History${label}.`
+          );
+          setRemoveTarget(null);
+          loadAll({ silent: true });
         }}
       />
 

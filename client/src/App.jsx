@@ -236,7 +236,7 @@ export default function App() {
                     { id: 'devotees', label: t.navDevotees || 'Devotees', icon: UsersIcon, perm: 'devotees', color: 'indigo' },
                     { id: 'birthdays', label: t.navBirthdays || 'Birthdays', icon: Cake, perm: 'birthdays', color: 'amber' },
                     { id: 'anniversaries', label: t.navAnniversaries || 'Anniversaries', icon: Heart, perm: 'anniversaries', color: 'rose' },
-                    { id: 'removals', label: t.navRemovals || 'Removal Record', icon: ArchiveX, perm: 'removals', color: 'orange' },
+                    { id: 'removals', label: t.navRemovals || 'Removal History', icon: ArchiveX, perm: 'removals', color: 'orange' },
                     { id: 'applications', label: t.navApplications || 'Applications', icon: ClipboardCheck, perm: 'applications', color: 'emerald' },
                   ]}
                   renderTab={(tab) => {

@@ -27,6 +27,7 @@ import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
 import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import DevoteeModal from '../components/DevoteeModal';
+import RemoveMemberModal from '../components/RemoveMemberModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 
 const MONTHS = [
@@ -104,6 +105,7 @@ export default function Anniversaries({ user, t }) {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingDevotee, setEditingDevotee] = useState(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
   const [sendingToCall, setSendingToCall] = useState(false);
   const lastSelectedIdxRef = useRef(null);
 
@@ -211,9 +213,30 @@ export default function Anniversaries({ user, t }) {
       const dedupedMeta = [];
 
       for (const { d, selfNames, spouse } of prepared) {
+        // An explicit married-couple relationship from the server always wins
+        // over the older spouse-name heuristic. The spouse is not returned as a
+        // separate row by /api/devotees/anniversaries.
+        if (d.couple?.spouse) {
+          deduped.push({
+            ...d,
+            partner_devotee: d.couple.spouse,
+            couple_id: d.couple.id,
+            is_married_couple: true,
+          });
+          dedupedMeta.push({
+            month: d.anniversary_month,
+            day: d.anniversary_day,
+            selfNames,
+            spouse,
+            explicit: true,
+          });
+          continue;
+        }
+
         let matchIdx = -1;
         if (selfNames.length > 0 && isValidSpouse(spouse)) {
           matchIdx = dedupedMeta.findIndex((ex) => {
+            if (ex.explicit) return false;
             if (
               ex.month !== d.anniversary_month ||
               ex.day !== d.anniversary_day
@@ -230,15 +253,24 @@ export default function Anniversaries({ user, t }) {
         if (matchIdx !== -1) {
           const existing = deduped[matchIdx];
           if (!existing.photo_url && d.photo_url) {
-            deduped[matchIdx] = { ...d, partner_devotee: existing };
+            deduped[matchIdx] = {
+              ...d,
+              partner_devotee: existing,
+              is_married_couple: true,
+            };
             dedupedMeta[matchIdx] = {
               month: d.anniversary_month,
               day: d.anniversary_day,
               selfNames,
               spouse,
+              explicit: false,
             };
           } else {
-            deduped[matchIdx] = { ...existing, partner_devotee: d };
+            deduped[matchIdx] = {
+              ...existing,
+              partner_devotee: d,
+              is_married_couple: true,
+            };
           }
           continue;
         }
@@ -248,6 +280,7 @@ export default function Anniversaries({ user, t }) {
           day: d.anniversary_day,
           selfNames,
           spouse,
+          explicit: false,
         });
       }
 
@@ -518,25 +551,9 @@ export default function Anniversaries({ user, t }) {
     [allDevotees]
   );
 
-  const handleRemoveFromAnniversaries = async (d) => {
+  const handleRemoveFromAnniversaries = (d) => {
     if (!canEdit) return;
-    const ok = await confirm({
-      title: 'Remove from Anniversaries?',
-      message: `Are you sure you want to move "${d.full_name}" from Anniversaries to Removal Record? They will still remain in the main Devotees database.`,
-      confirmText: 'Yes, Remove',
-      variant: 'warning',
-    });
-    if (!ok) return;
-    try {
-      await apiRequest(`/api/devotees/${d.id}/remove-from-tab`, {
-        method: 'POST',
-        body: JSON.stringify({ category: 'anniversary' }),
-      });
-      setAllDevotees((prev) => prev.filter((item) => item.id !== d.id));
-      toast.success(`${d.full_name} moved to Removal Record.`);
-    } catch (err) {
-      toast.error(err.message || 'Failed to remove record');
-    }
+    setRemoveTarget(d);
   };
 
   const handleParcelToggle = async (d) => {
@@ -1020,9 +1037,15 @@ export default function Anniversaries({ user, t }) {
                     d.initiated_name || d.spiritual_name || ''
                   ).trim();
                   const legalName = (d.full_name || '').trim();
-                  const displayName = initName
-                    ? `${initName} (${legalName})`
+                  const partner = d.partner_devotee;
+                  const partnerLegal = (partner?.full_name || '').trim();
+                  const isMarriedCouple = Boolean(d.is_married_couple && partnerLegal);
+                  const coupleLegalName = isMarriedCouple
+                    ? `${legalName} & ${partnerLegal}`
                     : legalName;
+                  const displayName = initName
+                    ? `${initName} (${coupleLegalName})`
+                    : coupleLegalName;
                   const initials = (legalName || initName || '?')
                     .split(/\s+/)
                     .filter(Boolean)
@@ -1098,6 +1121,12 @@ export default function Anniversaries({ user, t }) {
                               {isInactive && (
                                 <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-300">
                                   Inactive
+                                </span>
+                              )}
+                              {isMarriedCouple && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-300">
+                                  <Heart className="h-2.5 w-2.5" />
+                                  Married Couple
                                 </span>
                               )}
                               <VerifiedBadge
@@ -1333,6 +1362,26 @@ export default function Anniversaries({ user, t }) {
           } else {
             toast.error('All selected couples already have an active parcel.');
           }
+        }}
+      />
+
+      <RemoveMemberModal
+        open={Boolean(removeTarget)}
+        member={removeTarget}
+        category="anniversary"
+        onClose={() => setRemoveTarget(null)}
+        onCompleted={(res) => {
+          const label = res?.merged_devotee_name
+            ? ` and linked with ${res.merged_devotee_name} as a married couple`
+            : '';
+          setAllDevotees((prev) =>
+            prev.filter((item) => item.id !== removeTarget?.id)
+          );
+          toast.success(
+            `${removeTarget?.full_name || 'Member'} moved to Removal History${label}.`
+          );
+          setRemoveTarget(null);
+          loadAll({ silent: true });
         }}
       />
 

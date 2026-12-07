@@ -4,6 +4,7 @@ const { logAudit } = require('../db');
 const { invalidateDevoteeCache } = require('../devoteeCache');
 const { getLocalToday, parseDob } = require('../utils/birthday');
 const { ensureParcelManagementSchema } = require('../parcelManagementMigration');
+const { ensureDevoteeRelationshipSchema } = require('../devoteeRelationshipMigration');
 const { ensureCallingSchema } = require('../callingMigration');
 const { ensureLocationSchema } = require('../locationMigration');
 
@@ -301,7 +302,10 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
   router.use(async (_req, _res, next) => {
     try {
       if (!schemaReadyPromise) {
-        schemaReadyPromise = ensureParcelManagementSchema(db).catch((err) => {
+        schemaReadyPromise = Promise.all([
+          ensureParcelManagementSchema(db),
+          ensureDevoteeRelationshipSchema(db),
+        ]).catch((err) => {
           schemaReadyPromise = null;
           console.error('Parcel schema lazy check warning:', err?.message);
         });
@@ -966,6 +970,42 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           return res.status(404).json({ error: 'Devotee not found' });
         }
 
+        const removalCategory =
+          parcelCategory === 'Birthday Parcel'
+            ? 'birthday'
+            : parcelCategory === 'Anniversary Parcel'
+            ? 'anniversary'
+            : null;
+        if (removalCategory) {
+          const removedRes = await db.query(
+            `SELECT status FROM devotee_removals
+              WHERE devotee_id = $1 AND category = $2`,
+            [devoteeId, removalCategory]
+          );
+          if (removedRes.rows.length > 0) {
+            return res.status(409).json({
+              error: `${dev.full_name} has been removed from the ${removalCategory} list (${removedRes.rows[0].status || 'Removed'}). Restore the member before scheduling a new ${removalCategory} parcel.`,
+            });
+          }
+        }
+        if (parcelCategory === 'Anniversary Parcel') {
+          const spouseRes = await db.query(
+            `SELECT c.primary_name, p.full_name
+               FROM devotee_couples c
+               JOIN devotee_data p ON p.id = c.primary_devotee_id AND p.deleted_at IS NULL
+              WHERE c.status = 'Active' AND c.spouse_devotee_id = $1
+              LIMIT 1`,
+            [devoteeId]
+          );
+          if (spouseRes.rows.length > 0) {
+            return res.status(409).json({
+              error: `${dev.full_name} is linked as the spouse of ${spouseRes.rows[0].full_name || spouseRes.rows[0].primary_name}. One shared anniversary parcel must be created for ${
+                spouseRes.rows[0].full_name || spouseRes.rows[0].primary_name
+              } instead.`,
+            });
+          }
+        }
+
         const dupRes = await db.query(
           `SELECT id, parcel_code, workflow_status
            FROM parcels
@@ -1178,8 +1218,15 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             : parcelCategory === 'Anniversary Parcel'
             ? 'Birthday Parcel'
             : null;
+        const removalCategory =
+          parcelCategory === 'Birthday Parcel'
+            ? 'birthday'
+            : parcelCategory === 'Anniversary Parcel'
+            ? 'anniversary'
+            : null;
 
-        const [devRes, existingRes, otherExistingRes] = await Promise.all([
+        const [devRes, existingRes, otherExistingRes, removalRes, coupleRes] =
+          await Promise.all([
           db.query(
             `SELECT d.id, d.devotee_id, d.full_name, d.contact_no, d.town_city, d.full_address,
                     d.dob, d.anniversary_date,
@@ -1213,12 +1260,34 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
                 [ids, year, otherCategory]
               )
             : Promise.resolve({ rows: [] }),
-        ]);
+          removalCategory
+            ? db.query(
+                `SELECT devotee_id FROM devotee_removals
+                  WHERE devotee_id = ANY($1::int[]) AND category = $2`,
+                [ids, removalCategory]
+              )
+            : Promise.resolve({ rows: [] }),
+          removalCategory === 'anniversary'
+            ? db.query(
+                `SELECT c.spouse_devotee_id, c.primary_name
+                   FROM devotee_couples c
+                  WHERE c.status = 'Active' AND c.spouse_devotee_id = ANY($1::int[])`,
+                [ids]
+              )
+            : Promise.resolve({ rows: [] }),
+          ]);
 
         const devotees = devRes.rows;
         const foundIds = new Set(devotees.map((row) => row.id));
         const existing = new Map(existingRes.rows.map((row) => [row.devotee_id, row]));
         const otherExisting = new Map(otherExistingRes.rows.map((row) => [row.devotee_id, row]));
+        const removedIds = new Set(removalRes.rows.map((row) => Number(row.devotee_id)));
+        const spouseToPrimary = new Map(
+          coupleRes.rows.map((row) => [
+            Number(row.spouse_devotee_id),
+            row.primary_name || 'their spouse',
+          ])
+        );
         const created = [];
         const skipped = [];
         const failed = [];
@@ -1230,6 +1299,26 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         }
 
         for (const dev of devotees) {
+          if (removedIds.has(Number(dev.id))) {
+            skipped.push({
+              devotee_id: dev.id,
+              name: dev.full_name,
+              reason: `Removed from the ${removalCategory} list — future ${removalCategory} parcels are stopped`,
+            });
+            continue;
+          }
+
+          if (parcelCategory === 'Anniversary Parcel' && spouseToPrimary.has(Number(dev.id))) {
+            skipped.push({
+              devotee_id: dev.id,
+              name: dev.full_name,
+              reason: `Married couple — one shared anniversary parcel is sent to ${spouseToPrimary.get(
+                Number(dev.id)
+              )}`,
+            });
+            continue;
+          }
+
           const dup = existing.get(dev.id);
           if (dup) {
             skipped.push({

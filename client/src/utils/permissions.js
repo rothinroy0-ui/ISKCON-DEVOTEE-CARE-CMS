@@ -10,7 +10,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'devotees_edit', group: 'Devotee Care', label: 'Devotees (Add / Edit / Delete — Admin Only)', desc: 'Admin-only: Create, edit, delete & remove devotees' },
   { key: 'birthdays', group: 'Devotee Care', label: 'Birthdays', desc: 'View Birthdays tab & export Excel/PDF' },
   { key: 'anniversaries', group: 'Devotee Care', label: 'Anniversaries', desc: 'View Anniversaries tab & export Excel/PDF' },
-  { key: 'removals', group: 'Devotee Care', label: 'Removal Record', desc: 'View & restore removed records' },
+  { key: 'removals', group: 'Devotee Care', label: 'Removal History', desc: 'View & restore removed records, reasons and married-couple links' },
   { key: 'applications', group: 'Devotee Care', label: 'Applications', desc: 'Review, approve, reject & delete registrations' },
 
   // Parcel Care
