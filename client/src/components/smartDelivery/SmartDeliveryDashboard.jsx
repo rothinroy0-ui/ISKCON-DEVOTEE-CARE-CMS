@@ -21,6 +21,7 @@ import { apiRequest } from '../../api';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmModal';
 import LocationFixModal from './LocationFixModal';
+import TripSchedulerModal from './TripSchedulerModal';
 
 function statusBadge(status) {
   if (status === 'Delivered') return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
@@ -53,12 +54,8 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
   const [pageSize, setPageSize] = useState(15);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
 
-  // Create New Trip Modal
+  // Create New Trip Wizard Modal
   const [createOpen, setCreateOpen] = useState(false);
-  const [tripName, setTripName] = useState('');
-  const [tripDate, setTripDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [tripNotes, setTripNotes] = useState('');
-  const [creatingTrip, setCreatingTrip] = useState(false);
 
   // Location fix modal
   const [fixingRecord, setFixingRecord] = useState(null);
@@ -149,48 +146,18 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
     });
   };
 
-  const selectedRecords = useMemo(
-    () => transfers.filter((t) => selectedIds.has(t.id)),
-    [transfers, selectedIds]
-  );
+  const selectedIdsArray = useMemo(() => Array.from(selectedIds), [selectedIds]);
 
   const handleOpenCreateTrip = () => {
-    if (selectedIds.size === 0) {
-      toast.info('Select one or more devotees first using the checkboxes.');
-      return;
-    }
-    const today = new Date().toISOString().slice(0, 10);
-    setTripDate(today);
-    setTripName(`Smart Delivery Trip (${selectedIds.size} stops)`);
-    setTripNotes('');
     setCreateOpen(true);
   };
 
-  const handleCreateTripSubmit = async (e) => {
-    e.preventDefault();
-    if (selectedIds.size === 0) return;
-    setCreatingTrip(true);
-    try {
-      const res = await apiRequest('/api/smart-delivery/trips', {
-        method: 'POST',
-        body: JSON.stringify({
-          trip_name: tripName.trim() || `Smart Delivery Trip (${tripDate})`,
-          trip_date: tripDate,
-          notes: tripNotes.trim(),
-          transfer_ids: Array.from(selectedIds),
-        }),
-      });
-      toast.success(
-        `Trip ${res.trip.trip_code} created & optimized with ${res.members.length} devotee(s)!`
-      );
-      setCreateOpen(false);
-      setSelectedIds(new Set());
-      await loadTransfers();
-      onTripCreated?.(res.trip);
-    } catch (err) {
-      toast.error(err.message || 'Failed to create trip');
-    } finally {
-      setCreatingTrip(false);
+  const handleTripScheduled = async (payload) => {
+    setCreateOpen(false);
+    setSelectedIds(new Set());
+    await loadTransfers();
+    if (payload?.trip) {
+      onTripCreated?.(payload.trip);
     }
   };
 
@@ -554,130 +521,15 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
         )}
       </div>
 
-      {/* Create New Trip Modal */}
-      {createOpen && (
-        <div className="fixed inset-0 z-[1050] flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-xs">
-          <form
-            onSubmit={handleCreateTripSubmit}
-            className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-200"
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-600 text-white">
-                  <RouteIcon className="h-5 w-5" />
-                </span>
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    Create New Trip ({selectedRecords.length} Devotees)
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Automatically geocodes addresses and optimizes the visiting sequence.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3.5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-slate-700">
-                    Trip Name *
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={tripName}
-                    onChange={(e) => setTripName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-slate-700">
-                    Trip Date *
-                  </span>
-                  <input
-                    type="date"
-                    required
-                    value={tripDate}
-                    onChange={(e) => setTripDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <label className="block">
-                <span className="mb-1 block text-xs font-semibold text-slate-700">
-                  Trip Notes (Optional)
-                </span>
-                <input
-                  type="text"
-                  value={tripNotes}
-                  onChange={(e) => setTripNotes(e.target.value)}
-                  placeholder="Volunteer instructions or vehicle info..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                />
-              </label>
-
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
-                <div className="mb-2 text-xs font-bold text-slate-700">
-                  Selected Devotees ({selectedRecords.length})
-                </div>
-                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                  {selectedRecords.map((r, i) => (
-                    <div
-                      key={r.id}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs ring-1 ring-slate-200/70"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900">
-                          {i + 1}. {r.devotee_name}
-                        </div>
-                        <div className="truncate text-[11px] text-slate-500">
-                          {r.address}
-                        </div>
-                      </div>
-                      {Number.isFinite(Number(r.latitude)) ? (
-                        <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                          Pinned
-                        </span>
-                      ) : (
-                        <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                          Will Geocode
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={creatingTrip}
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
-              >
-                {creatingTrip && <Loader2 className="h-4 w-4 animate-spin" />}
-                {creatingTrip ? 'Optimizing & Creating Trip...' : 'Create & Optimize Trip'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* 2-Step Trip Scheduling & Route Preview Modal */}
+      <TripSchedulerModal
+        open={createOpen}
+        initialTransfers={transfers}
+        initialSelectedIds={selectedIdsArray}
+        onClose={() => setCreateOpen(false)}
+        onTripScheduled={handleTripScheduled}
+        onTransfersUpdated={loadTransfers}
+      />
 
       {/* Manual Coordinate Correction Modal */}
       <LocationFixModal

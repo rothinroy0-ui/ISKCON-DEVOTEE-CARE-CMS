@@ -146,11 +146,22 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
   const [selectedTripId, setSelectedTripId] = useState(() => {
     try {
       const tid = Number(new URLSearchParams(window.location.search).get('trip'));
-      return Number.isInteger(tid) && tid > 0 ? tid : null;
+      if (Number.isInteger(tid) && tid > 0) return tid;
+      const saved = Number(localStorage.getItem('smart_delivery_selected_trip_id'));
+      return Number.isInteger(saved) && saved > 0 ? saved : null;
     } catch {
       return null;
     }
   });
+  useEffect(() => {
+    try {
+      if (selectedTripId) {
+        localStorage.setItem('smart_delivery_selected_trip_id', String(selectedTripId));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedTripId]);
   const [historyFilter, setHistoryFilter] = useState(() => {
     try {
       const f = new URLSearchParams(window.location.search).get('filter');

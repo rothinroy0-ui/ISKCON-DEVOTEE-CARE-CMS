@@ -13,7 +13,11 @@ async function ensureSmartDeliverySchema(db) {
          to_regclass('public.delivery_history_logs') AS has_logs,
          to_regclass('public.smart_delivery_transfers') AS has_transfers,
          to_regclass('public.smart_delivery_trips') AS has_trips,
-         to_regclass('public.smart_delivery_trip_devotees') AS has_trip_devotees`
+         to_regclass('public.smart_delivery_trip_devotees') AS has_trip_devotees,
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'smart_delivery_trips' AND column_name = 'idempotency_key'
+         ) AS has_trip_v2`
     )
     .catch(() => ({
       rows: [
@@ -24,6 +28,7 @@ async function ensureSmartDeliverySchema(db) {
           has_transfers: null,
           has_trips: null,
           has_trip_devotees: null,
+          has_trip_v2: false,
         },
       ],
     }));
@@ -35,7 +40,8 @@ async function ensureSmartDeliverySchema(db) {
     row.has_logs &&
     row.has_transfers &&
     row.has_trips &&
-    row.has_trip_devotees
+    row.has_trip_devotees &&
+    row.has_trip_v2
   ) {
     return;
   }
@@ -231,6 +237,36 @@ async function ensureSmartDeliverySchema(db) {
   await db.query(
     'CREATE INDEX IF NOT EXISTS idx_sd_trip_devotees_seq ON smart_delivery_trip_devotees (trip_id, sequence_order)'
   );
+
+  // Additive v2 columns for scheduled starting locations, live trip progress,
+  // ETA tracking, idempotency protection, and parcel trip association.
+  await db.query(`
+    ALTER TABLE smart_delivery_trips
+      ADD COLUMN IF NOT EXISTS scheduled_time TEXT,
+      ADD COLUMN IF NOT EXISTS start_lat DOUBLE PRECISION NOT NULL DEFAULT 23.5784335,
+      ADD COLUMN IF NOT EXISTS start_lng DOUBLE PRECISION NOT NULL DEFAULT 87.296964,
+      ADD COLUMN IF NOT EXISTS start_label TEXT DEFAULT 'ISKCON Durgapur Temple',
+      ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION,
+      ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION,
+      ADD COLUMN IF NOT EXISTS last_delivered_lat DOUBLE PRECISION,
+      ADD COLUMN IF NOT EXISTS last_delivered_lng DOUBLE PRECISION,
+      ADD COLUMN IF NOT EXISTS covered_distance_m INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS remaining_distance_m INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS remaining_duration_s INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+
+    ALTER TABLE smart_delivery_trip_devotees
+      ADD COLUMN IF NOT EXISTS estimated_arrival_at TIMESTAMPTZ;
+
+    ALTER TABLE parcels
+      ADD COLUMN IF NOT EXISTS smart_trip_id INTEGER REFERENCES smart_delivery_trips(id) ON DELETE SET NULL;
+  `);
+
+  await db
+    .query(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_trips_idempotency ON smart_delivery_trips (idempotency_key) WHERE idempotency_key IS NOT NULL'
+    )
+    .catch(() => {});
 
   await db
     .query(`

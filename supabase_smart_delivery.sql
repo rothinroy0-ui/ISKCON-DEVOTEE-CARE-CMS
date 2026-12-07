@@ -159,6 +159,28 @@ CREATE INDEX IF NOT EXISTS idx_sd_transfers_status ON smart_delivery_transfers (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_trip_devotees_unique ON smart_delivery_trip_devotees (trip_id, transfer_id) WHERE transfer_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_sd_trip_devotees_seq ON smart_delivery_trip_devotees (trip_id, sequence_order);
 
+ALTER TABLE smart_delivery_trips
+  ADD COLUMN IF NOT EXISTS scheduled_time TEXT,
+  ADD COLUMN IF NOT EXISTS start_lat DOUBLE PRECISION NOT NULL DEFAULT 23.5784335,
+  ADD COLUMN IF NOT EXISTS start_lng DOUBLE PRECISION NOT NULL DEFAULT 87.296964,
+  ADD COLUMN IF NOT EXISTS start_label TEXT DEFAULT 'ISKCON Durgapur Temple',
+  ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS last_delivered_lat DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS last_delivered_lng DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS covered_distance_m INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS remaining_distance_m INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS remaining_duration_s INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+
+ALTER TABLE smart_delivery_trip_devotees
+  ADD COLUMN IF NOT EXISTS estimated_arrival_at TIMESTAMPTZ;
+
+ALTER TABLE parcels
+  ADD COLUMN IF NOT EXISTS smart_trip_id INTEGER REFERENCES smart_delivery_trips(id) ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_trips_idempotency ON smart_delivery_trips (idempotency_key) WHERE idempotency_key IS NOT NULL;
+
 ALTER TABLE delivery_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_stops ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_history_logs ENABLE ROW LEVEL SECURITY;

@@ -250,15 +250,16 @@ async function reverseGeocode(lat, lng) {
  * Uses Google Distance Matrix API if key configured, else OSRM Table API,
  * else road-factor Haversine fallback.
  */
-async function computeRoadMatrix(points) {
+async function computeRoadMatrix(points, { requireRoadRouting = false } = {}) {
   const n = points.length;
   const distances = Array.from({ length: n }, () => Array(n).fill(0));
   const durations = Array.from({ length: n }, () => Array(n).fill(0));
 
   if (n <= 1) {
-    return { distances, durations, provider: 'none' };
+    return { ok: true, distances, durations, provider: 'none', routingError: null };
   }
 
+  const providerErrors = [];
   const apiKey = getGoogleMapsKey();
   // Google Distance Matrix allows max 100 elements per request (e.g. 10x10)
   if (apiKey && n <= 10) {
@@ -295,12 +296,19 @@ async function computeRoadMatrix(points) {
             }
           }
           if (valid) {
-            return { distances, durations, provider: 'google' };
+            return { ok: true, distances, durations, provider: 'google', routingError: null };
           }
+          providerErrors.push('Google Distance Matrix returned incomplete rows');
+        } else {
+          providerErrors.push(
+            `Google Distance Matrix error: ${data?.status || 'UNKNOWN'} ${data?.error_message || ''}`.trim()
+          );
         }
+      } else {
+        providerErrors.push(`Google Distance Matrix HTTP ${resp.status}`);
       }
-    } catch {
-      // fall through to OSRM
+    } catch (err) {
+      providerErrors.push(`Google Distance Matrix unreachable: ${err?.message || err}`);
     }
   }
 
@@ -340,12 +348,30 @@ async function computeRoadMatrix(points) {
               }
             }
           }
-          return { distances, durations, provider: 'osrm' };
+          return { ok: true, distances, durations, provider: 'osrm', routingError: null };
         }
+        providerErrors.push(`OSRM Table error: ${data?.code || 'Invalid response'}`);
+      } else {
+        providerErrors.push(`OSRM Table HTTP ${resp.status}`);
       }
-    } catch {
-      // fall through to road-factor estimate
+    } catch (err) {
+      providerErrors.push(`OSRM Table unreachable: ${err?.message || err}`);
     }
+  } else {
+    providerErrors.push(`Too many coordinates (${n}) for single road matrix call`);
+  }
+
+  const routingError =
+    providerErrors.join(' | ') || 'Road routing service unavailable to calculate driving distances';
+
+  if (requireRoadRouting) {
+    return {
+      ok: false,
+      distances,
+      durations,
+      provider: 'error',
+      routingError,
+    };
   }
 
   for (let i = 0; i < n; i += 1) {
@@ -356,7 +382,13 @@ async function computeRoadMatrix(points) {
       durations[i][j] = est.durationS;
     }
   }
-  return { distances, durations, provider: 'fallback-estimate' };
+  return {
+    ok: true,
+    distances,
+    durations,
+    provider: 'fallback-estimate',
+    routingError,
+  };
 }
 
 /**
@@ -486,18 +518,21 @@ function solveNearestNeighbor2Opt(distances, count) {
  * Fetch real road geometry and exact leg metrics along a fixed ordered sequence
  * starting at `origin` -> `orderedStops[0]` -> ... -> `orderedStops[k-1]`.
  */
-async function fetchOrderedRouteGeometry(origin, orderedStops) {
+async function fetchOrderedRouteGeometry(origin, orderedStops, { requireRoadRouting = false } = {}) {
   const validStops = orderedStops.filter(hasValidCoords);
   if (validStops.length === 0) {
     return {
+      ok: true,
       geometry: [],
       legs: [],
       totalDistanceM: 0,
       totalDurationS: 0,
       provider: 'none',
+      routingError: null,
     };
   }
 
+  const providerErrors = [];
   const normOrigin = hasValidCoords(origin) ? normalizePoint(origin) : DEFAULT_ORIGIN;
   const pts = [normOrigin, ...validStops.map(normalizePoint)];
   const apiKey = getGoogleMapsKey();
@@ -531,16 +566,23 @@ async function fetchOrderedRouteGeometry(origin, orderedStops) {
           const totalDistanceM = legs.reduce((s, l) => s + l.distanceM, 0);
           const totalDurationS = legs.reduce((s, l) => s + l.durationS, 0);
           return {
+            ok: true,
             geometry: geometry.length > 1 ? geometry : pts.map((p) => [p.lat, p.lng]),
             legs,
             totalDistanceM,
             totalDurationS,
             provider: 'google',
+            routingError: null,
           };
         }
+        providerErrors.push(
+          `Google Directions error: ${data?.status || 'UNKNOWN'} ${data?.error_message || ''}`.trim()
+        );
+      } else {
+        providerErrors.push(`Google Directions HTTP ${resp.status}`);
       }
-    } catch {
-      // fall through to OSRM
+    } catch (err) {
+      providerErrors.push(`Google Directions unreachable: ${err?.message || err}`);
     }
   }
 
@@ -565,17 +607,39 @@ async function fetchOrderedRouteGeometry(origin, orderedStops) {
             durationS: Math.round(Number(leg.duration) || 0),
           }));
           return {
+            ok: true,
             geometry: coords,
             legs,
             totalDistanceM: Math.round(Number(route.distance) || 0),
             totalDurationS: Math.round(Number(route.duration) || 0),
             provider: 'osrm',
+            routingError: null,
           };
         }
+        providerErrors.push(`OSRM Route error: ${data?.code || 'Invalid response'}`);
+      } else {
+        providerErrors.push(`OSRM Route HTTP ${resp.status}`);
       }
-    } catch {
-      // fallback
+    } catch (err) {
+      providerErrors.push(`OSRM Route unreachable: ${err?.message || err}`);
     }
+  } else {
+    providerErrors.push(`Too many coordinates (${pts.length}) for single road route call`);
+  }
+
+  const routingError =
+    providerErrors.join(' | ') || 'Road routing service unavailable to compute road route';
+
+  if (requireRoadRouting) {
+    return {
+      ok: false,
+      geometry: [],
+      legs: [],
+      totalDistanceM: 0,
+      totalDurationS: 0,
+      provider: 'error',
+      routingError,
+    };
   }
 
   // Fallback straight-segment polyline with road-factor distances
@@ -589,25 +653,81 @@ async function fetchOrderedRouteGeometry(origin, orderedStops) {
     totalDurationS += est.durationS;
   }
   return {
+    ok: true,
     geometry: pts.map((p) => [p.lat, p.lng]),
     legs,
     totalDistanceM,
     totalDurationS,
     provider: 'fallback-estimate',
+    routingError,
   };
+}
+
+/**
+ * Compute cumulative distance, duration, and estimated arrival timestamps along an ordered sequence.
+ */
+function computeArrivalEstimates(
+  orderedStops,
+  { startDateStr = null, scheduledTimeStr = null, baseTimestamp = null } = {}
+) {
+  let baseMs = Number.isFinite(baseTimestamp) ? baseTimestamp : null;
+  if (!baseMs) {
+    const datePart =
+      typeof startDateStr === 'string' && /^\d{4}-\d{2}-\d{2}/.test(startDateStr)
+        ? startDateStr.slice(0, 10)
+        : new Date().toISOString().slice(0, 10);
+    const timePart =
+      typeof scheduledTimeStr === 'string' && /^\d{2}:\d{2}/.test(scheduledTimeStr)
+        ? scheduledTimeStr.slice(0, 5)
+        : '09:00';
+    const parsed = new Date(`${datePart}T${timePart}:00`);
+    baseMs = Number.isNaN(parsed.getTime()) ? Date.now() : parsed.getTime();
+  }
+
+  let cumulativeDistanceM = 0;
+  let cumulativeDurationS = 0;
+
+  return orderedStops.map((stop) => {
+    const legDist = Number(stop.distance_from_prev_m) || 0;
+    const legDur = Number(stop.duration_from_prev_s) || 0;
+    cumulativeDistanceM += legDist;
+    cumulativeDurationS += legDur;
+    const etaIso = hasValidCoords(stop)
+      ? new Date(baseMs + cumulativeDurationS * 1000).toISOString()
+      : null;
+
+    return {
+      ...stop,
+      cumulative_distance_m: cumulativeDistanceM,
+      cumulative_duration_s: cumulativeDurationS,
+      estimated_arrival_at: etaIso,
+    };
+  });
 }
 
 /**
  * Optimize delivery order for `stops` starting from `origin` using real road
  * distances and TSP optimization, or evaluate a fixed manual order.
  */
-async function computeOptimalOrEvaluatedRoute(origin, stops, { preserveOrder = false, pinnedFirstId = null } = {}) {
+async function computeOptimalOrEvaluatedRoute(
+  origin,
+  stops,
+  { preserveOrder = false, pinnedFirstId = null, requireRoadRouting = false } = {}
+) {
   const normOrigin = hasValidCoords(origin) ? normalizePoint(origin) : DEFAULT_ORIGIN;
   const withCoords = stops.filter(hasValidCoords);
   const withoutCoords = stops.filter((s) => !hasValidCoords(s));
+  const warnings = [];
+
+  if (withoutCoords.length > 0) {
+    warnings.push(
+      `${withoutCoords.length} stop(s) do not have valid coordinates and cannot be routed.`
+    );
+  }
 
   if (withCoords.length === 0) {
     return {
+      ok: true,
       orderedStops: withoutCoords,
       legs: [],
       geometry: [],
@@ -615,12 +735,15 @@ async function computeOptimalOrEvaluatedRoute(origin, stops, { preserveOrder = f
       totalDurationS: 0,
       provider: 'none',
       algorithm: preserveOrder ? 'manual' : 'none',
+      routingError: null,
+      warnings,
     };
   }
 
   let orderedWithCoords = [...withCoords];
   let algorithm = preserveOrder ? 'manual' : 'held-karp';
   let matrixProvider = 'osrm';
+  let matrixError = null;
 
   if (!preserveOrder) {
     let effectiveOrigin = normOrigin;
@@ -641,8 +764,23 @@ async function computeOptimalOrEvaluatedRoute(origin, stops, { preserveOrder = f
       algorithm = 'direct';
     } else if (remaining.length > 1) {
       const points = [effectiveOrigin, ...remaining.map(normalizePoint)];
-      const matrix = await computeRoadMatrix(points);
+      const matrix = await computeRoadMatrix(points, { requireRoadRouting });
+      if (!matrix.ok) {
+        return {
+          ok: false,
+          orderedStops: [],
+          legs: [],
+          geometry: [],
+          totalDistanceM: 0,
+          totalDurationS: 0,
+          provider: matrix.provider || 'error',
+          algorithm,
+          routingError: matrix.routingError || 'Road distance matrix calculation failed',
+          warnings,
+        };
+      }
       matrixProvider = matrix.provider;
+      matrixError = matrix.routingError;
 
       const orderIndices =
         remaining.length <= 12
@@ -657,7 +795,25 @@ async function computeOptimalOrEvaluatedRoute(origin, stops, { preserveOrder = f
     }
   }
 
-  const routeInfo = await fetchOrderedRouteGeometry(normOrigin, orderedWithCoords);
+  const routeInfo = await fetchOrderedRouteGeometry(normOrigin, orderedWithCoords, {
+    requireRoadRouting,
+  });
+
+  if (!routeInfo.ok) {
+    return {
+      ok: false,
+      orderedStops: [],
+      legs: [],
+      geometry: [],
+      totalDistanceM: 0,
+      totalDurationS: 0,
+      provider: routeInfo.provider || 'error',
+      algorithm,
+      routingError: routeInfo.routingError || 'Road directions calculation failed',
+      warnings,
+    };
+  }
+
   const enrichedWithCoords = orderedWithCoords.map((stop, idx) => ({
     ...stop,
     distance_from_prev_m: routeInfo.legs[idx]?.distanceM ?? 0,
@@ -670,14 +826,22 @@ async function computeOptimalOrEvaluatedRoute(origin, stops, { preserveOrder = f
     duration_from_prev_s: 0,
   }));
 
+  const finalProvider = routeInfo.provider !== 'none' ? routeInfo.provider : matrixProvider;
+  if (finalProvider === 'fallback-estimate') {
+    warnings.push('Estimated road distances used because live road routing was unavailable.');
+  }
+
   return {
+    ok: true,
     orderedStops: [...enrichedWithCoords, ...enrichedWithoutCoords],
     legs: routeInfo.legs,
     geometry: routeInfo.geometry,
     totalDistanceM: routeInfo.totalDistanceM,
     totalDurationS: routeInfo.totalDurationS,
-    provider: routeInfo.provider !== 'none' ? routeInfo.provider : matrixProvider,
+    provider: finalProvider,
     algorithm,
+    routingError: routeInfo.routingError || matrixError || null,
+    warnings,
   };
 }
 
@@ -691,5 +855,6 @@ module.exports = {
   reverseGeocode,
   computeRoadMatrix,
   fetchOrderedRouteGeometry,
+  computeArrivalEstimates,
   computeOptimalOrEvaluatedRoute,
 };

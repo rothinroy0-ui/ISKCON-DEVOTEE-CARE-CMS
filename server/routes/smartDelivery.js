@@ -6,8 +6,10 @@ const {
   DEFAULT_ORIGIN,
   getGoogleMapsKey,
   hasValidCoords,
+  haversineMeters,
   geocodeAddress,
   reverseGeocode,
+  computeArrivalEstimates,
   computeOptimalOrEvaluatedRoute,
 } = require('../routing');
 
@@ -1514,10 +1516,65 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
   // TRANSFERRED DEVOTEES POOL & AUTOMATED TRIP MANAGEMENT
   // =========================================================================
 
-  async function fetchFullSmartTrip(db, tripId) {
+  async function runInTransaction(fn) {
+    if (typeof db.connect !== 'function') {
+      return fn(db);
+    }
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  function getTripOriginPoint(trip, originOverride = null) {
+    const ovLat = originOverride?.latitude ?? originOverride?.lat;
+    const ovLng = originOverride?.longitude ?? originOverride?.lng;
+    if (originOverride && hasValidCoords({ latitude: ovLat, longitude: ovLng })) {
+      return {
+        latitude: Number(ovLat),
+        longitude: Number(ovLng),
+        label: originOverride.label || trip?.start_label || DEFAULT_ORIGIN.label,
+      };
+    }
+    if (trip && hasValidCoords({ latitude: trip.current_lat, longitude: trip.current_lng })) {
+      return {
+        latitude: Number(trip.current_lat),
+        longitude: Number(trip.current_lng),
+        label: trip.start_label || 'Current Location',
+      };
+    }
+    if (
+      trip &&
+      hasValidCoords({ latitude: trip.last_delivered_lat, longitude: trip.last_delivered_lng })
+    ) {
+      return {
+        latitude: Number(trip.last_delivered_lat),
+        longitude: Number(trip.last_delivered_lng),
+        label: trip.start_label || 'Last Delivered Stop',
+      };
+    }
+    if (trip && hasValidCoords({ latitude: trip.start_lat, longitude: trip.start_lng })) {
+      return {
+        latitude: Number(trip.start_lat),
+        longitude: Number(trip.start_lng),
+        label: trip.start_label || DEFAULT_ORIGIN.label,
+      };
+    }
+    return { ...DEFAULT_ORIGIN };
+  }
+
+  async function fetchFullSmartTrip(q, tripId) {
     const [tripRes, membersRes] = await Promise.all([
-      db.query('SELECT * FROM smart_delivery_trips WHERE id = $1', [tripId]),
-      db.query(
+      q.query('SELECT * FROM smart_delivery_trips WHERE id = $1', [tripId]),
+      q.query(
         `SELECT td.*,
                 t.parcel_code,
                 t.devotee_code,
@@ -1537,64 +1594,143 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
     const trip = tripRes.rows[0];
     if (!trip) return null;
     const members = membersRes.rows;
-    return { trip, members };
+    const nextDestination = members.find((m) => m.delivery_status === 'Pending') || null;
+    return { trip, members, nextDestination };
   }
 
-  async function recalculateSmartTripRoute(db, tripId, { preserveOrder = false } = {}) {
-    const data = await fetchFullSmartTrip(db, tripId);
+  async function recalculateSmartTripRoute(
+    q,
+    tripId,
+    {
+      preserveOrder = false,
+      originOverride = null,
+      requireRoadRouting = false,
+      onlyPendingAfterStart = false,
+      baseTimestamp = null,
+    } = {}
+  ) {
+    const data = await fetchFullSmartTrip(q, tripId);
     if (!data) return null;
-    const { members } = data;
+    const { trip, members } = data;
 
     if (members.length === 0) {
-      await db.query(
+      await q.query(
         `UPDATE smart_delivery_trips
             SET total_devotees = 0,
                 total_distance_m = 0,
                 total_duration_s = 0,
+                remaining_distance_m = 0,
+                remaining_duration_s = 0,
                 route_geometry = '[]'::jsonb,
                 updated_at = NOW()
           WHERE id = $1`,
         [tripId]
       );
-      return fetchFullSmartTrip(db, tripId);
+      return fetchFullSmartTrip(q, tripId);
     }
 
-    const result = await computeOptimalOrEvaluatedRoute(DEFAULT_ORIGIN, members, {
+    const activeExecution = onlyPendingAfterStart || trip.status === 'In Progress';
+    const doneStops = activeExecution
+      ? members.filter((m) => m.delivery_status !== 'Pending')
+      : [];
+    const targetStops = activeExecution
+      ? members.filter((m) => m.delivery_status === 'Pending')
+      : members;
+
+    const origin = getTripOriginPoint(trip, originOverride);
+
+    if (targetStops.length === 0) {
+      for (let i = 0; i < doneStops.length; i += 1) {
+        await q.query(
+          'UPDATE smart_delivery_trip_devotees SET sequence_order = $1, updated_at = NOW() WHERE id = $2',
+          [i + 1, doneStops[i].id]
+        );
+      }
+      await q.query(
+        `UPDATE smart_delivery_trips
+            SET total_devotees = $1,
+                remaining_distance_m = 0,
+                remaining_duration_s = 0,
+                route_geometry = '[]'::jsonb,
+                updated_at = NOW()
+          WHERE id = $2`,
+        [members.length, tripId]
+      );
+      return fetchFullSmartTrip(q, tripId);
+    }
+
+    const result = await computeOptimalOrEvaluatedRoute(origin, targetStops, {
       preserveOrder,
+      requireRoadRouting,
     });
 
-    for (let i = 0; i < result.orderedStops.length; i += 1) {
-      const m = result.orderedStops[i];
-      await db.query(
+    if (!result.ok) {
+      const err = new Error(result.routingError || 'Road routing service failed.');
+      err.status = 502;
+      err.code = 'ROUTING_API_FAILED';
+      throw err;
+    }
+
+    const withEtas = computeArrivalEstimates(result.orderedStops, {
+      startDateStr: trip.trip_date ? String(trip.trip_date).slice(0, 10) : null,
+      scheduledTimeStr: trip.scheduled_time || '09:00',
+      baseTimestamp: activeExecution ? baseTimestamp || Date.now() : baseTimestamp,
+    });
+
+    for (let i = 0; i < doneStops.length; i += 1) {
+      await q.query(
+        'UPDATE smart_delivery_trip_devotees SET sequence_order = $1, updated_at = NOW() WHERE id = $2',
+        [i + 1, doneStops[i].id]
+      );
+    }
+
+    for (let i = 0; i < withEtas.length; i += 1) {
+      const m = withEtas[i];
+      await q.query(
         `UPDATE smart_delivery_trip_devotees
             SET sequence_order = $1,
                 distance_from_prev_m = $2,
                 duration_from_prev_s = $3,
+                estimated_arrival_at = $4,
                 updated_at = NOW()
-          WHERE id = $4`,
+          WHERE id = $5`,
         [
-          i + 1,
+          doneStops.length + i + 1,
           Number(m.distance_from_prev_m) || 0,
           Number(m.duration_from_prev_s) || 0,
+          m.estimated_arrival_at || null,
           m.id,
         ]
       );
     }
 
-    await db.query(
+    const remainingDist = Number(result.totalDistanceM) || 0;
+    const remainingDur = Number(result.totalDurationS) || 0;
+    const totalDist = activeExecution
+      ? (Number(trip.covered_distance_m) || 0) + remainingDist
+      : remainingDist;
+    const totalDur = activeExecution
+      ? Math.max(Number(trip.total_duration_s) || 0, remainingDur)
+      : remainingDur;
+
+    await q.query(
       `UPDATE smart_delivery_trips
           SET total_devotees = $1,
               total_distance_m = $2,
               total_duration_s = $3,
-              routing_provider = $4,
-              optimization_algorithm = $5,
-              route_geometry = $6::jsonb,
+              remaining_distance_m = $4,
+              remaining_duration_s = $5,
+              routing_provider = $6,
+              optimization_algorithm = $7,
+              route_geometry = $8::jsonb,
               updated_at = NOW()
-        WHERE id = $7`,
+        WHERE id = $9`,
       [
         members.length,
-        Number(result.totalDistanceM) || 0,
-        Number(result.totalDurationS) || 0,
+        totalDist,
+        totalDur,
+        remainingDist,
+        remainingDur,
         result.provider || 'osrm',
         result.algorithm || (preserveOrder ? 'manual' : 'held-karp'),
         JSON.stringify(result.geometry || []),
@@ -1602,7 +1738,274 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
       ]
     );
 
-    return fetchFullSmartTrip(db, tripId);
+    return fetchFullSmartTrip(q, tripId);
+  }
+
+  /**
+   * Prepare selected devotee stops for preview or creation:
+   * - Accepts transfer_ids (and optionally ordered_transfer_ids)
+   * - Applies manual address/coord overrides
+   * - Geocodes missing coordinates cleanly (never inventing coordinates)
+   * - Returns resolved stops, unresolved stops, and duplicate active trip info
+   */
+  async function prepareTripStops(q, body = {}) {
+    const {
+      transfer_ids = [],
+      parcel_ids = [],
+      devotee_ids = [],
+      ordered_transfer_ids = [],
+      address_overrides = {},
+      start_lat,
+      start_lng,
+      start_label,
+    } = body;
+
+    let ids = Array.isArray(transfer_ids)
+      ? [...new Set(transfer_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+      : [];
+
+    // Allow selecting directly from Local Seva parcels or Devotee Directory inside Trip Scheduler
+    const parcelIds = Array.isArray(parcel_ids)
+      ? [...new Set(parcel_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+      : [];
+    if (parcelIds.length > 0) {
+      const pRes = await q.query(
+        `SELECT p.id AS parcel_id, p.devotee_id, p.parcel_code, p.devotee_code,
+                COALESCE(NULLIF(p.full_name, ''), d.full_name) AS devotee_name,
+                COALESCE(NULLIF(p.contact_no, ''), d.contact_no::text, '') AS phone,
+                COALESCE(d.whatsapp_no::text, '') AS whatsapp_no,
+                COALESCE(NULLIF(p.full_address, ''), d.full_address, '') AS address,
+                COALESCE(NULLIF(p.town_city, ''), d.town_city, '') AS city,
+                p.area, p.sub_area, p.pin_code, p.parcel_category, p.occasion, p.remarks,
+                p.workflow_status, dl.latitude, dl.longitude
+           FROM parcels p
+           LEFT JOIN devotee_data d ON d.id = p.devotee_id
+           LEFT JOIN devotee_locations dl ON dl.devotee_id = p.devotee_id AND dl.failed = FALSE
+          WHERE p.id = ANY($1::int[]) AND COALESCE(p.is_archived, FALSE) = FALSE`,
+        [parcelIds]
+      );
+      for (const row of pRes.rows) {
+        const ex = await q.query(
+          'SELECT id FROM smart_delivery_transfers WHERE parcel_id = $1 LIMIT 1',
+          [row.parcel_id]
+        );
+        if (ex.rows[0]?.id) {
+          ids.push(ex.rows[0].id);
+        } else {
+          const validCoords = hasValidCoords({ latitude: row.latitude, longitude: row.longitude });
+          const ins = await q.query(
+            `INSERT INTO smart_delivery_transfers
+               (devotee_id, parcel_id, parcel_code, devotee_code, devotee_name, phone, whatsapp_no, address, city, area, sub_area, pin_code, latitude, longitude, geocode_status, parcel_category, occasion, delivery_notes, delivery_status)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+             ON CONFLICT (parcel_id) WHERE parcel_id IS NOT NULL DO NOTHING
+             RETURNING id`,
+            [
+              row.devotee_id || null,
+              row.parcel_id,
+              row.parcel_code || null,
+              row.devotee_code || null,
+              String(row.devotee_name || 'Devotee').trim(),
+              String(row.phone || '').trim() || null,
+              String(row.whatsapp_no || '').trim() || null,
+              String(row.address || row.city || '').trim(),
+              String(row.city || '').trim() || null,
+              row.area || null,
+              row.sub_area || null,
+              row.pin_code || null,
+              validCoords ? Number(row.latitude) : null,
+              validCoords ? Number(row.longitude) : null,
+              validCoords ? 'geocoded' : 'pending',
+              row.parcel_category || 'Regular Devotee Parcel',
+              row.occasion || null,
+              row.remarks || null,
+              row.workflow_status === 'Delivered' ? 'Delivered' : 'Pending',
+            ]
+          );
+          if (ins.rows[0]?.id) ids.push(ins.rows[0].id);
+        }
+      }
+    }
+
+    const devIds = Array.isArray(devotee_ids)
+      ? [...new Set(devotee_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+      : [];
+    if (devIds.length > 0) {
+      const dRes = await q.query(
+        `SELECT d.id AS devotee_id, d.devotee_id AS devotee_code, d.full_name AS devotee_name,
+                COALESCE(d.contact_no::text, '') AS phone,
+                COALESCE(d.whatsapp_no::text, '') AS whatsapp_no,
+                COALESCE(d.full_address, '') AS address,
+                COALESCE(d.town_city, '') AS city,
+                dl.latitude, dl.longitude
+           FROM devotee_data d
+           LEFT JOIN devotee_locations dl ON dl.devotee_id = d.id AND dl.failed = FALSE
+          WHERE d.id = ANY($1::int[]) AND d.deleted_at IS NULL`,
+        [devIds]
+      );
+      for (const row of dRes.rows) {
+        const ex = await q.query(
+          'SELECT id FROM smart_delivery_transfers WHERE devotee_id = $1 AND parcel_id IS NULL LIMIT 1',
+          [row.devotee_id]
+        );
+        if (ex.rows[0]?.id) {
+          ids.push(ex.rows[0].id);
+        } else {
+          const validCoords = hasValidCoords({ latitude: row.latitude, longitude: row.longitude });
+          const ins = await q.query(
+            `INSERT INTO smart_delivery_transfers
+               (devotee_id, devotee_code, devotee_name, phone, whatsapp_no, address, city, latitude, longitude, geocode_status, parcel_category, delivery_status)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Manual Devotee Delivery','Pending')
+             RETURNING id`,
+            [
+              row.devotee_id,
+              row.devotee_code || null,
+              String(row.devotee_name || 'Devotee').trim(),
+              String(row.phone || '').trim() || null,
+              String(row.whatsapp_no || '').trim() || null,
+              String(row.address || row.city || '').trim(),
+              String(row.city || '').trim() || null,
+              validCoords ? Number(row.latitude) : null,
+              validCoords ? Number(row.longitude) : null,
+              validCoords ? 'geocoded' : 'pending',
+            ]
+          );
+          if (ins.rows[0]?.id) ids.push(ins.rows[0].id);
+        }
+      }
+    }
+
+    ids = [...new Set(ids)];
+
+    const originValid = hasValidCoords({ latitude: start_lat, longitude: start_lng });
+    const origin = originValid
+      ? {
+          latitude: Number(start_lat),
+          longitude: Number(start_lng),
+          label: String(start_label || '').trim() || 'Selected Starting Location',
+        }
+      : { ...DEFAULT_ORIGIN };
+
+    if (ids.length === 0) {
+      return { ids: [], stops: [], unresolvedStops: [], duplicateAssignments: [], origin };
+    }
+
+    const srcRes = await q.query(
+      'SELECT * FROM smart_delivery_transfers WHERE id = ANY($1::int[])',
+      [ids]
+    );
+
+    const byId = new Map(srcRes.rows.map((r) => [Number(r.id), r]));
+    const orderSource =
+      Array.isArray(ordered_transfer_ids) && ordered_transfer_ids.length > 0
+        ? ordered_transfer_ids.map(Number).filter((id) => byId.has(id))
+        : ids.filter((id) => byId.has(id));
+    for (const id of ids) {
+      if (byId.has(id) && !orderSource.includes(id)) orderSource.push(id);
+    }
+
+    const dupRes = await q.query(
+      `SELECT td.transfer_id, td.devotee_name, t.id AS trip_id, t.trip_code, t.trip_name, t.status AS trip_status
+         FROM smart_delivery_trip_devotees td
+         JOIN smart_delivery_trips t ON t.id = td.trip_id
+        WHERE td.transfer_id = ANY($1::int[])
+          AND t.status IN ('Planned', 'In Progress')
+          AND td.delivery_status = 'Pending'`,
+      [orderSource]
+    );
+
+    const preparedStops = [];
+    const unresolvedStops = [];
+
+    for (const tid of orderSource) {
+      const row = { ...byId.get(tid) };
+      const override = address_overrides?.[String(tid)] || address_overrides?.[tid] || null;
+      let updatedInDb = false;
+
+      if (override) {
+        if (override.address !== undefined) row.address = String(override.address).trim();
+        if (override.city !== undefined) row.city = String(override.city).trim() || null;
+        if (hasValidCoords({ latitude: override.latitude, longitude: override.longitude })) {
+          row.latitude = Number(override.latitude);
+          row.longitude = Number(override.longitude);
+          row.geocode_status = 'manual';
+          updatedInDb = true;
+        } else if (override.address !== undefined) {
+          // Force re-geocode when address text changed without manual pin
+          row.latitude = null;
+          row.longitude = null;
+          row.geocode_status = 'pending';
+        }
+      }
+
+      const rawAddr = String(row.address || '').trim();
+      if (!hasValidCoords(row)) {
+        if (!rawAddr || /^address not specified$/i.test(rawAddr)) {
+          row.geocode_status = 'failed';
+          row.geocode_error = 'Missing delivery address.';
+          await q.query(
+            "UPDATE smart_delivery_transfers SET geocode_status = 'failed', updated_at = NOW() WHERE id = $1",
+            [row.id]
+          );
+          unresolvedStops.push(row);
+        } else {
+          const geo = await geocodeAddress(rawAddr, row.city || '');
+          if (geo && hasValidCoords(geo)) {
+            row.latitude = geo.latitude;
+            row.longitude = geo.longitude;
+            row.geocode_status = 'geocoded';
+            row.geocode_provider = geo.provider;
+            updatedInDb = true;
+          } else {
+            row.geocode_status = 'failed';
+            row.geocode_error = `Could not resolve "${rawAddr}" to valid coordinates.`;
+            await q.query(
+              "UPDATE smart_delivery_transfers SET geocode_status = 'failed', updated_at = NOW() WHERE id = $1",
+              [row.id]
+            );
+            unresolvedStops.push(row);
+          }
+        }
+      }
+
+      if (updatedInDb) {
+        await q.query(
+          `UPDATE smart_delivery_transfers
+              SET address = $1,
+                  city = $2,
+                  latitude = $3,
+                  longitude = $4,
+                  geocode_status = $5,
+                  updated_at = NOW()
+            WHERE id = $6`,
+          [row.address, row.city || null, row.latitude, row.longitude, row.geocode_status, row.id]
+        );
+        if (row.devotee_id && hasValidCoords(row)) {
+          await q
+            .query(
+              `INSERT INTO devotee_locations (devotee_id, latitude, longitude, display_name, failed, source_address, geocoded_at)
+               VALUES ($1, $2, $3, $4, FALSE, $5, NOW())
+               ON CONFLICT (devotee_id) DO UPDATE SET
+                 latitude = EXCLUDED.latitude,
+                 longitude = EXCLUDED.longitude,
+                 display_name = EXCLUDED.display_name,
+                 failed = FALSE,
+                 geocoded_at = NOW()`,
+              [row.devotee_id, row.latitude, row.longitude, row.address, `${row.address}||${row.city || ''}`]
+            )
+            .catch(() => {});
+        }
+      }
+
+      preparedStops.push(row);
+    }
+
+    return {
+      ids: orderSource,
+      stops: preparedStops,
+      unresolvedStops,
+      duplicateAssignments: dupRes.rows,
+      origin,
+    };
   }
 
   // List transferred devotees for Smart Delivery Dashboard
@@ -1974,125 +2377,573 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
-  // Create New Trip using ONLY selected transferred devotees + automatic geocoding & optimization
+  // Preview & Optimize Trip Route before saving in DB (resolves coords, computes road route & ETAs)
+  router.post('/trips/preview', async (req, res, next) => {
+    try {
+      const {
+        trip_date,
+        scheduled_time = '09:00',
+        preserve_order = false,
+        require_road_routing = true,
+      } = req.body || {};
+
+      const prepared = await prepareTripStops(db, req.body || {});
+      if (prepared.ids.length === 0 || prepared.stops.length === 0) {
+        return res.status(400).json({
+          error: 'Select at least one devotee to calculate a delivery route.',
+          code: 'EMPTY_SELECTION',
+        });
+      }
+
+      const dateStr =
+        String(trip_date || '').trim() || new Date().toISOString().slice(0, 10);
+      const timeStr = String(scheduled_time || '09:00').trim() || '09:00';
+
+      const resolvedStops = prepared.stops.filter((s) => hasValidCoords(s));
+      let orderedStops = [];
+      let totalDistanceM = 0;
+      let totalDurationS = 0;
+      let routeGeometry = [];
+      let routingProvider = 'none';
+      let optimizationAlgorithm = 'none';
+      let routingWarnings = [];
+
+      if (resolvedStops.length > 0) {
+        const routeRes = await computeOptimalOrEvaluatedRoute(
+          prepared.origin,
+          resolvedStops,
+          {
+            preserveOrder: Boolean(preserve_order),
+            requireRoadRouting: Boolean(require_road_routing),
+          }
+        );
+
+        if (!routeRes.ok) {
+          return res.status(502).json({
+            error:
+              routeRes.routingError ||
+              'Road routing service failed to calculate driving distances.',
+            code: 'ROUTING_API_FAILED',
+            origin: prepared.origin,
+            unresolvedStops: prepared.unresolvedStops,
+            duplicateAssignments: prepared.duplicateAssignments,
+          });
+        }
+
+        orderedStops = computeArrivalEstimates(routeRes.orderedStops, {
+          startDateStr: dateStr,
+          scheduledTimeStr: timeStr,
+        });
+        totalDistanceM = routeRes.totalDistanceM;
+        totalDurationS = routeRes.totalDurationS;
+        routeGeometry = routeRes.geometry;
+        routingProvider = routeRes.provider;
+        optimizationAlgorithm = routeRes.algorithm;
+        routingWarnings = routeRes.warnings || [];
+      }
+
+      res.json({
+        origin: prepared.origin,
+        tripDate: dateStr,
+        scheduledTime: timeStr,
+        totalSelected: prepared.stops.length,
+        resolvedCount: orderedStops.length,
+        unresolvedStops: prepared.unresolvedStops,
+        orderedStops,
+        totalDistanceM,
+        totalDurationS,
+        routeGeometry,
+        routingProvider,
+        optimizationAlgorithm,
+        transferIds: prepared.ids,
+        duplicateAssignments: prepared.duplicateAssignments,
+        warnings: [
+          ...routingWarnings,
+          ...(prepared.unresolvedStops.length > 0
+            ? [
+                `${prepared.unresolvedStops.length} selected devotee address(es) could not be geocoded and need correction before scheduling.`,
+              ]
+            : []),
+          ...(prepared.duplicateAssignments.length > 0
+            ? [
+                `${prepared.duplicateAssignments.length} devotee(s) are already pending in an active trip.`,
+              ]
+            : []),
+        ],
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Create New Trip (idempotent + transactional + blocks unresolved coords unless fixed)
   router.post('/trips', async (req, res, next) => {
     try {
       const {
         trip_name,
         trip_date,
-        transfer_ids = [],
+        scheduled_time = '09:00',
         notes = '',
+        preserve_order = false,
+        require_road_routing = true,
+        allow_duplicate_assignment = false,
+        idempotency_key = null,
       } = req.body || {};
 
-      const ids = Array.isArray(transfer_ids)
-        ? [...new Set(transfer_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
-        : [];
-      if (ids.length === 0) {
-        return res.status(400).json({ error: 'Select at least one devotee to create a trip.' });
+      const cleanIdemKey = idempotency_key ? String(idempotency_key).trim().slice(0, 120) : null;
+      if (cleanIdemKey) {
+        const existingIdem = await db.query(
+          'SELECT id FROM smart_delivery_trips WHERE idempotency_key = $1 LIMIT 1',
+          [cleanIdemKey]
+        );
+        if (existingIdem.rows[0]?.id) {
+          const fullExisting = await fetchFullSmartTrip(db, existingIdem.rows[0].id);
+          if (fullExisting) {
+            return res.status(200).json({ ...fullExisting, deduplicated: true });
+          }
+        }
+      }
+
+      const prepared = await prepareTripStops(db, req.body || {});
+      if (prepared.ids.length === 0 || prepared.stops.length === 0) {
+        return res.status(400).json({
+          error: 'Select at least one devotee to create a trip.',
+          code: 'EMPTY_SELECTION',
+        });
+      }
+
+      if (!allow_duplicate_assignment && prepared.duplicateAssignments.length > 0) {
+        const names = prepared.duplicateAssignments
+          .map((d) => `${d.devotee_name} (${d.trip_code || d.trip_name})`)
+          .join(', ');
+        return res.status(409).json({
+          error: `Selected devotee(s) already pending in another active trip: ${names}.`,
+          code: 'DUPLICATE_ASSIGNMENT',
+          duplicateAssignments: prepared.duplicateAssignments,
+        });
+      }
+
+      if (prepared.unresolvedStops.length > 0) {
+        return res.status(422).json({
+          error: `${prepared.unresolvedStops.length} selected devotee address(es) could not be geocoded. Please fix the address or pin the location on the map before scheduling.`,
+          code: 'UNRESOLVED_ADDRESSES',
+          unresolvedStops: prepared.unresolvedStops,
+          transferIds: prepared.ids,
+        });
       }
 
       const dateStr =
         String(trip_date || '').trim() || new Date().toISOString().slice(0, 10);
+      const timeStr = String(scheduled_time || '09:00').trim() || '09:00';
       const cleanName =
-        String(trip_name || '').trim() ||
-        `Smart Delivery Trip (${dateStr})`;
+        String(trip_name || '').trim() || `Smart Delivery Trip (${dateStr})`;
 
-      const srcRes = await db.query(
-        'SELECT * FROM smart_delivery_transfers WHERE id = ANY($1::int[])',
-        [ids]
+      const routeRes = await computeOptimalOrEvaluatedRoute(
+        prepared.origin,
+        prepared.stops,
+        {
+          preserveOrder: Boolean(preserve_order),
+          requireRoadRouting: Boolean(require_road_routing),
+        }
       );
-      if (srcRes.rows.length === 0) {
-        return res.status(404).json({ error: 'No matching transferred devotees found.' });
+
+      if (!routeRes.ok) {
+        return res.status(502).json({
+          error:
+            routeRes.routingError ||
+            'Road routing service failed. Cannot schedule trip without real road distances.',
+          code: 'ROUTING_API_FAILED',
+        });
       }
 
-      // Create the trip header
-      const tripRes = await db.query(
-        `INSERT INTO smart_delivery_trips
-           (trip_name, trip_date, total_devotees, notes, created_by, created_by_name)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING *`,
-        [
-          cleanName,
-          dateStr,
-          srcRes.rows.length,
-          String(notes || '').trim() || null,
-          req.user.id,
-          req.user.name || req.user.username,
-        ]
-      );
-      const trip = tripRes.rows[0];
-      const tripCode = `TRP-${dateStr.replace(/-/g, '')}-${String(trip.id).padStart(3, '0')}`;
-      await db.query('UPDATE smart_delivery_trips SET trip_code = $1 WHERE id = $2', [
-        tripCode,
-        trip.id,
-      ]);
+      const orderedWithEtas = computeArrivalEstimates(routeRes.orderedStops, {
+        startDateStr: dateStr,
+        scheduledTimeStr: timeStr,
+      });
 
-      // Resolve missing coordinates via geocoding (never inventing coordinates if lookup fails)
-      for (let i = 0; i < srcRes.rows.length; i += 1) {
-        const t = srcRes.rows[i];
-        let lat = hasValidCoords(t) ? Number(t.latitude) : null;
-        let lng = hasValidCoords(t) ? Number(t.longitude) : null;
-        let geoStatus = t.geocode_status || (lat !== null ? 'geocoded' : 'pending');
-
-        if (lat === null || lng === null) {
-          const geo = await geocodeAddress(t.address, t.city || '');
-          if (geo) {
-            lat = geo.latitude;
-            lng = geo.longitude;
-            geoStatus = 'geocoded';
-            await db.query(
-              `UPDATE smart_delivery_transfers
-                  SET latitude = $1, longitude = $2, geocode_status = 'geocoded', updated_at = NOW()
-                WHERE id = $3`,
-              [lat, lng, t.id]
+      let full;
+      try {
+        full = await runInTransaction(async (client) => {
+          if (cleanIdemKey) {
+            const dupKey = await client.query(
+              'SELECT id FROM smart_delivery_trips WHERE idempotency_key = $1 LIMIT 1',
+              [cleanIdemKey]
             );
-          } else {
-            geoStatus = 'failed';
-            await db.query(
-              `UPDATE smart_delivery_transfers
-                  SET geocode_status = 'failed', updated_at = NOW()
-                WHERE id = $1`,
-              [t.id]
+            if (dupKey.rows[0]?.id) {
+              const existing = await fetchFullSmartTrip(client, dupKey.rows[0].id);
+              return { ...existing, deduplicated: true };
+            }
+          }
+
+          const tripRes = await client.query(
+            `INSERT INTO smart_delivery_trips
+               (trip_name, trip_date, scheduled_time, start_lat, start_lng, start_label,
+                current_lat, current_lng, total_devotees, total_distance_m, total_duration_s,
+                remaining_distance_m, remaining_duration_s, routing_provider, optimization_algorithm,
+                route_geometry, notes, idempotency_key, created_by, created_by_name)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19,$20)
+             RETURNING *`,
+            [
+              cleanName,
+              dateStr,
+              timeStr,
+              prepared.origin.latitude,
+              prepared.origin.longitude,
+              prepared.origin.label,
+              prepared.origin.latitude,
+              prepared.origin.longitude,
+              orderedWithEtas.length,
+              Number(routeRes.totalDistanceM) || 0,
+              Number(routeRes.totalDurationS) || 0,
+              Number(routeRes.totalDistanceM) || 0,
+              Number(routeRes.totalDurationS) || 0,
+              routeRes.provider || 'osrm',
+              routeRes.algorithm || (preserve_order ? 'manual' : 'held-karp'),
+              JSON.stringify(routeRes.geometry || []),
+              String(notes || '').trim() || null,
+              cleanIdemKey,
+              req.user.id,
+              req.user.name || req.user.username,
+            ]
+          );
+
+          const trip = tripRes.rows[0];
+          const tripCode = `TRP-${dateStr.replace(/-/g, '')}-${String(trip.id).padStart(3, '0')}`;
+          await client.query(
+            'UPDATE smart_delivery_trips SET trip_code = $1 WHERE id = $2',
+            [tripCode, trip.id]
+          );
+
+          const parcelIdsToLink = [];
+          for (let i = 0; i < orderedWithEtas.length; i += 1) {
+            const s = orderedWithEtas[i];
+            if (s.parcel_id) parcelIdsToLink.push(Number(s.parcel_id));
+            await client.query(
+              `INSERT INTO smart_delivery_trip_devotees
+                 (trip_id, transfer_id, devotee_id, parcel_id, devotee_name, phone, address, city,
+                  latitude, longitude, geocode_status, sequence_order, distance_from_prev_m,
+                  duration_from_prev_s, estimated_arrival_at, delivery_status, delivery_notes)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+               ON CONFLICT (trip_id, transfer_id) WHERE transfer_id IS NOT NULL DO NOTHING`,
+              [
+                trip.id,
+                s.id,
+                s.devotee_id || null,
+                s.parcel_id || null,
+                s.devotee_name,
+                s.phone || null,
+                s.address,
+                s.city || null,
+                Number(s.latitude),
+                Number(s.longitude),
+                s.geocode_status || 'geocoded',
+                i + 1,
+                Number(s.distance_from_prev_m) || 0,
+                Number(s.duration_from_prev_s) || 0,
+                s.estimated_arrival_at || null,
+                s.delivery_status === 'Delivered' ? 'Delivered' : 'Pending',
+                s.delivery_notes || null,
+              ]
             );
           }
-        }
 
-        await db.query(
-          `INSERT INTO smart_delivery_trip_devotees
-             (trip_id, transfer_id, devotee_id, parcel_id, devotee_name, phone, address, city, latitude, longitude, geocode_status, sequence_order, delivery_status, delivery_notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-           ON CONFLICT (trip_id, transfer_id) WHERE transfer_id IS NOT NULL DO NOTHING`,
-          [
+          if (parcelIdsToLink.length > 0) {
+            await client
+              .query(
+                `UPDATE parcels
+                    SET smart_trip_id = $1,
+                        updated_at = NOW()
+                  WHERE id = ANY($2::int[])`,
+                [trip.id, parcelIdsToLink]
+              )
+              .catch(() => {});
+          }
+
+          await logAudit(
+            client,
+            req.user,
+            'SMART_DELIVERY_TRIP_CREATE',
+            'smart_delivery_trips',
             trip.id,
-            t.id,
-            t.devotee_id || null,
-            t.parcel_id || null,
-            t.devotee_name,
-            t.phone || null,
-            t.address,
-            t.city || null,
-            lat,
-            lng,
-            geoStatus,
-            i + 1,
-            t.delivery_status || 'Pending',
-            t.delivery_notes || null,
-          ]
+            `Scheduled Smart Delivery trip ${tripCode} (${cleanName}) with ${orderedWithEtas.length} devotee(s)`
+          );
+
+          return fetchFullSmartTrip(client, trip.id);
+        });
+      } catch (txErr) {
+        if (cleanIdemKey && txErr?.code === '23505') {
+          const dupRow = await db.query(
+            'SELECT id FROM smart_delivery_trips WHERE idempotency_key = $1 LIMIT 1',
+            [cleanIdemKey]
+          );
+          if (dupRow.rows[0]?.id) {
+            const fullDup = await fetchFullSmartTrip(db, dupRow.rows[0].id);
+            if (fullDup) return res.status(200).json({ ...fullDup, deduplicated: true });
+          }
+        }
+        throw txErr;
+      }
+
+      if (full?.deduplicated) {
+        return res.status(200).json(full);
+      }
+      res.status(201).json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Start scheduled delivery trip with live GPS (or fallback to trip start_lat/lng)
+  router.post('/trips/:id/start', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const { current_lat, current_lng, reoptimize = false } = req.body || {};
+
+      const existing = await fetchFullSmartTrip(db, tripId);
+      if (!existing) return res.status(404).json({ error: 'Trip not found' });
+      const { trip, members } = existing;
+
+      if (members.length === 0) {
+        return res.status(400).json({ error: 'Cannot start a trip with no delivery stops.' });
+      }
+      const pendingStops = members.filter((m) => m.delivery_status === 'Pending');
+      if (pendingStops.length === 0) {
+        return res.status(400).json({ error: 'All stops on this trip are already completed.' });
+      }
+
+      const gpsValid = hasValidCoords({ latitude: current_lat, longitude: current_lng });
+      const nextLat = gpsValid ? Number(current_lat) : trip.current_lat ?? trip.start_lat ?? DEFAULT_ORIGIN.latitude;
+      const nextLng = gpsValid ? Number(current_lng) : trip.current_lng ?? trip.start_lng ?? DEFAULT_ORIGIN.longitude;
+
+      await db.query(
+        `UPDATE smart_delivery_trips
+            SET status = 'In Progress',
+                started_at = COALESCE(started_at, NOW()),
+                current_lat = $1,
+                current_lng = $2,
+                updated_at = NOW()
+          WHERE id = $3`,
+        [nextLat, nextLng, tripId]
+      );
+
+      const movedSignificantly =
+        gpsValid &&
+        hasValidCoords({ latitude: trip.start_lat, longitude: trip.start_lng }) &&
+        haversineMeters(
+          { lat: Number(nextLat), lng: Number(nextLng) },
+          { lat: Number(trip.start_lat), lng: Number(trip.start_lng) }
+        ) > 250;
+
+      const full = await recalculateSmartTripRoute(db, tripId, {
+        preserveOrder: !(Boolean(reoptimize) || movedSignificantly),
+        onlyPendingAfterStart: true,
+        originOverride: { latitude: nextLat, longitude: nextLng, label: gpsValid ? 'Live GPS Start' : trip.start_label },
+        baseTimestamp: Date.now(),
+      });
+
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Recalculate remaining Pending route from current GPS or last delivered location
+  router.post('/trips/:id/recalculate', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const { current_lat, current_lng, preserve_order = false } = req.body || {};
+
+      const curRes = await db.query('SELECT * FROM smart_delivery_trips WHERE id = $1', [tripId]);
+      const trip = curRes.rows[0];
+      if (!trip) return res.status(404).json({ error: 'Trip not found' });
+
+      const gpsValid = hasValidCoords({ latitude: current_lat, longitude: current_lng });
+      if (gpsValid) {
+        await db.query(
+          'UPDATE smart_delivery_trips SET current_lat = $1, current_lng = $2, updated_at = NOW() WHERE id = $3',
+          [Number(current_lat), Number(current_lng), tripId]
         );
       }
 
-      const full = await recalculateSmartTripRoute(db, trip.id, { preserveOrder: false });
+      const full = await recalculateSmartTripRoute(db, tripId, {
+        preserveOrder: Boolean(preserve_order),
+        onlyPendingAfterStart: trip.status === 'In Progress',
+        originOverride: gpsValid
+          ? { latitude: Number(current_lat), longitude: Number(current_lng), label: 'Current GPS' }
+          : null,
+        baseTimestamp: trip.status === 'In Progress' ? Date.now() : null,
+      });
 
-      await logAudit(
-        db,
-        req.user,
-        'SMART_DELIVERY_TRIP_CREATE',
-        'smart_delivery_trips',
-        trip.id,
-        `Created Smart Delivery trip ${tripCode} (${cleanName}) with ${srcRes.rows.length} devotee(s)`
-      );
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
 
-      res.status(201).json(full);
+  // Mark a stop Delivered or Not Delivered and automatically recalculate remaining route & advance
+  router.post('/trips/:id/devotees/:memberId/deliver', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const memberId = Number(req.params.memberId);
+      const {
+        delivery_status = 'Delivered',
+        delivery_notes,
+        current_lat,
+        current_lng,
+        preserve_order = false,
+      } = req.body || {};
+
+      const nextStatus = ['Delivered', 'Not Delivered'].includes(delivery_status)
+        ? delivery_status
+        : 'Delivered';
+
+      const txOutcome = await runInTransaction(async (client) => {
+        const curRes = await client.query(
+          'SELECT * FROM smart_delivery_trip_devotees WHERE id = $1 AND trip_id = $2',
+          [memberId, tripId]
+        );
+        const cur = curRes.rows[0];
+        if (!cur) return { errorStatus: 404, error: 'Trip devotee not found' };
+
+        if (cur.delivery_status === 'Delivered' && nextStatus === 'Delivered') {
+          return {
+            errorStatus: 409,
+            error: 'This delivery stop has already been marked as Delivered.',
+            code: 'ALREADY_DELIVERED',
+          };
+        }
+
+        await client.query(
+          `UPDATE smart_delivery_trip_devotees
+              SET delivery_status = $1,
+                  delivery_notes = COALESCE($2, delivery_notes),
+                  delivered_at = CASE WHEN $1 = 'Delivered' THEN COALESCE(delivered_at, NOW()) ELSE NULL END,
+                  updated_at = NOW()
+            WHERE id = $3`,
+          [
+            nextStatus,
+            delivery_notes !== undefined ? String(delivery_notes).trim() : null,
+            memberId,
+          ]
+        );
+
+        if (cur.transfer_id) {
+          await client.query(
+            `UPDATE smart_delivery_transfers
+                SET delivery_status = $1,
+                    delivery_notes = COALESCE($2, delivery_notes),
+                    updated_at = NOW()
+              WHERE id = $3`,
+            [
+              nextStatus,
+              delivery_notes !== undefined ? String(delivery_notes).trim() : null,
+              cur.transfer_id,
+            ]
+          );
+        }
+
+        if (cur.parcel_id) {
+          const wfStatus = nextStatus === 'Delivered' ? 'Delivered' : 'Failed';
+          const giftStatus = nextStatus === 'Delivered' ? 'delivered' : 'packed';
+          await client
+            .query(
+              `UPDATE parcels
+                  SET workflow_status = $1,
+                      gift_status = $2,
+                      delivery_date = CASE WHEN $1 = 'Delivered' THEN COALESCE(delivery_date, CURRENT_DATE) ELSE delivery_date END,
+                      updated_by = $3,
+                      updated_by_name = $4,
+                      updated_at = NOW()
+                WHERE id = $5`,
+              [wfStatus, giftStatus, req.user.id, req.user.name || req.user.username, cur.parcel_id]
+            )
+            .catch(() => {});
+          invalidateDevoteeCache();
+        }
+
+        const gpsValid = hasValidCoords({ latitude: current_lat, longitude: current_lng });
+        const anchorLat = gpsValid ? Number(current_lat) : cur.latitude;
+        const anchorLng = gpsValid ? Number(current_lng) : cur.longitude;
+        const coveredAdd = nextStatus === 'Delivered' ? Number(cur.distance_from_prev_m) || 0 : 0;
+
+        await client.query(
+          `UPDATE smart_delivery_trips
+              SET covered_distance_m = COALESCE(covered_distance_m, 0) + $1,
+                  last_delivered_lat = COALESCE($2, last_delivered_lat),
+                  last_delivered_lng = COALESCE($3, last_delivered_lng),
+                  current_lat = COALESCE($4, current_lat),
+                  current_lng = COALESCE($5, current_lng),
+                  updated_at = NOW()
+            WHERE id = $6`,
+          [
+            coveredAdd,
+            nextStatus === 'Delivered' ? cur.latitude : null,
+            nextStatus === 'Delivered' ? cur.longitude : null,
+            anchorLat,
+            anchorLng,
+            tripId,
+          ]
+        );
+
+        const countsRes = await client.query(
+          `SELECT COUNT(*) FILTER (WHERE delivery_status = 'Pending')::int AS pending_count,
+                  COUNT(*) FILTER (WHERE delivery_status = 'Not Delivered')::int AS failed_count
+             FROM smart_delivery_trip_devotees
+            WHERE trip_id = $1`,
+          [tripId]
+        );
+        const pendingCount = countsRes.rows[0]?.pending_count ?? 0;
+        const failedCount = countsRes.rows[0]?.failed_count ?? 0;
+
+        if (pendingCount === 0 && failedCount === 0) {
+          await client.query(
+            `UPDATE smart_delivery_trips
+                SET status = 'Completed',
+                    completed_at = COALESCE(completed_at, NOW()),
+                    remaining_distance_m = 0,
+                    remaining_duration_s = 0,
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [tripId]
+          );
+        }
+
+        await logAudit(
+          client,
+          req.user,
+          nextStatus === 'Delivered' ? 'SMART_DELIVERY_STOP_DELIVERED' : 'SMART_DELIVERY_STOP_FAILED',
+          'smart_delivery_trip_devotees',
+          memberId,
+          `Marked ${cur.devotee_name} as ${nextStatus} on trip #${tripId}`
+        );
+
+        return { ok: true, anchorLat, anchorLng, pendingCount };
+      });
+
+      if (txOutcome?.errorStatus) {
+        return res.status(txOutcome.errorStatus).json({
+          error: txOutcome.error,
+          code: txOutcome.code,
+        });
+      }
+
+      const full = await recalculateSmartTripRoute(db, tripId, {
+        preserveOrder: Boolean(preserve_order),
+        onlyPendingAfterStart: true,
+        originOverride: hasValidCoords({
+          latitude: txOutcome.anchorLat,
+          longitude: txOutcome.anchorLng,
+        })
+          ? {
+              latitude: txOutcome.anchorLat,
+              longitude: txOutcome.anchorLng,
+              label: 'Current Location',
+            }
+          : null,
+        baseTimestamp: Date.now(),
+      });
+
+      res.json(full);
     } catch (err) {
       next(err);
     }

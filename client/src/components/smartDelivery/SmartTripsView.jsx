@@ -57,6 +57,31 @@ function buildNavUrl(member) {
   return `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`;
 }
 
+function formatEta(iso) {
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}
+
+function getOptionalGps(timeoutMs = 3500) {
+  return new Promise((resolve) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      resolve(null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) =>
+        resolve({
+          current_lat: Number(pos.coords.latitude.toFixed(6)),
+          current_lng: Number(pos.coords.longitude.toFixed(6)),
+        }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 15000 }
+    );
+  });
+}
+
 export default function SmartTripsView({ selectedTripId = null, onSelectTripId }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -127,8 +152,81 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
     return trips.filter((t) => t.status === statusFilter);
   }, [trips, statusFilter]);
 
+  const handleStartTrip = async () => {
+    if (!tripDetail?.trip) return;
+    setBusy('start-trip');
+    try {
+      const gps = await getOptionalGps(3000);
+      const res = await apiRequest(`/api/smart-delivery/trips/${tripDetail.trip.id}/start`, {
+        method: 'POST',
+        body: JSON.stringify(gps || {}),
+      });
+      setTripDetail(res);
+      await loadTrips();
+      toast.success('Trip started! Next destination is ready for navigation.');
+    } catch (err) {
+      toast.error(err.message || 'Failed to start trip');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleRecalculateRemaining = async () => {
+    if (!tripDetail?.trip) return;
+    setBusy('recalc');
+    try {
+      const gps = await getOptionalGps(3000);
+      const res = await apiRequest(`/api/smart-delivery/trips/${tripDetail.trip.id}/recalculate`, {
+        method: 'POST',
+        body: JSON.stringify(gps || {}),
+      });
+      setTripDetail(res);
+      await loadTrips();
+      toast.success('Remaining route recalculated from current location.');
+    } catch (err) {
+      toast.error(err.message || 'Route recalculation failed');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleDeliverNextStop = async (member, delivery_status = 'Delivered') => {
+    if (!tripDetail?.trip || !member) return;
+    setBusy(`deliver-${member.id}`);
+    try {
+      const gps = await getOptionalGps(2500);
+      const res = await apiRequest(
+        `/api/smart-delivery/trips/${tripDetail.trip.id}/devotees/${member.id}/deliver`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            delivery_status,
+            ...(gps || {}),
+          }),
+        }
+      );
+      setTripDetail(res);
+      await loadTrips();
+      if (res.nextDestination) {
+        toast.success(
+          `${member.devotee_name} marked ${delivery_status}. Next: ${res.nextDestination.devotee_name}`
+        );
+      } else {
+        toast.success(`All stops handled! ${member.devotee_name} marked ${delivery_status}.`);
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to update delivery status');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const handleTripStatus = async (status) => {
     if (!tripDetail?.trip) return;
+    if (status === 'In Progress') {
+      await handleStartTrip();
+      return;
+    }
     setBusy(`status-${status}`);
     try {
       const res = await apiRequest(`/api/smart-delivery/trips/${tripDetail.trip.id}`, {
@@ -189,6 +287,13 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
 
   const handleMemberDeliveryStatus = async (member, delivery_status) => {
     if (!tripDetail?.trip) return;
+    if (
+      (delivery_status === 'Delivered' || delivery_status === 'Not Delivered') &&
+      member.delivery_status === 'Pending'
+    ) {
+      await handleDeliverNextStop(member, delivery_status);
+      return;
+    }
     setBusy(`member-${member.id}`);
     try {
       const res = await apiRequest(
@@ -438,14 +543,33 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5 text-slate-400" />
                       Trip Date: <strong>{String(trip.trip_date || '').slice(0, 10)}</strong>
+                      {trip.scheduled_time ? ` · ${trip.scheduled_time}` : ''}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                      Start: <strong>{trip.start_label || 'Temple Campus'}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Users className="h-3.5 w-3.5 text-slate-400" />
-                      Total Devotees: <strong>{members.length}</strong>
+                      Devotees: <strong>{members.length}</strong>
                     </span>
                     <span>
-                      Route: <strong>{formatKm(trip.total_distance_m)}</strong> ·{' '}
-                      <strong>{formatDuration(trip.total_duration_s)}</strong>
+                      {trip.status === 'In Progress' ? 'Remaining' : 'Route'}:{' '}
+                      <strong>
+                        {formatKm(
+                          trip.status === 'In Progress'
+                            ? trip.remaining_distance_m ?? trip.total_distance_m
+                            : trip.total_distance_m
+                        )}
+                      </strong>{' '}
+                      ·{' '}
+                      <strong>
+                        {formatDuration(
+                          trip.status === 'In Progress'
+                            ? trip.remaining_duration_s ?? trip.total_duration_s
+                            : trip.total_duration_s
+                        )}
+                      </strong>
                     </span>
                   </div>
                   {trip.notes && (
@@ -458,12 +582,31 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
                   {trip.status === 'Planned' && (
                     <button
                       type="button"
-                      disabled={busy === 'status-In Progress'}
-                      onClick={() => handleTripStatus('In Progress')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
+                      disabled={busy === 'start-trip'}
+                      onClick={handleStartTrip}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60"
                     >
-                      <Play className="h-3.5 w-3.5" />
-                      Start Trip
+                      {busy === 'start-trip' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                      {busy === 'start-trip' ? 'Starting...' : 'Start Trip'}
+                    </button>
+                  )}
+                  {trip.status === 'In Progress' && (
+                    <button
+                      type="button"
+                      disabled={busy === 'recalc'}
+                      onClick={handleRecalculateRemaining}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-60"
+                    >
+                      {busy === 'recalc' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      Recalculate Route
                     </button>
                   )}
                   {trip.status !== 'Completed' && (
@@ -510,13 +653,96 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
               )}
             </div>
 
+            {/* Live Delivery Next Destination Card */}
+            {trip.status === 'In Progress' &&
+              (() => {
+                const nextDest =
+                  tripDetail?.nextDestination ||
+                  members.find((m) => m.delivery_status === 'Pending') ||
+                  null;
+                if (!nextDest) return null;
+                return (
+                  <div className="rounded-3xl border-2 border-blue-200 bg-gradient-to-br from-blue-50 via-white to-indigo-50/70 p-5 shadow-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-[11px] font-extrabold text-white">
+                          <Navigation className="h-3 w-3" />
+                          NEXT DESTINATION · STOP #{nextDest.sequence_order}
+                        </span>
+                        <h3 className="mt-2 text-lg font-black text-slate-900">
+                          {nextDest.devotee_name}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-700">
+                          {nextDest.address}
+                          {nextDest.city ? `, ${nextDest.city}` : ''}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                          {nextDest.phone && (
+                            <a
+                              href={`tel:${String(nextDest.phone).replace(/\D/g, '')}`}
+                              className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline"
+                            >
+                              <Phone className="h-3.5 w-3.5" />
+                              {nextDest.phone}
+                            </a>
+                          )}
+                          <span>
+                            Leg Distance: <strong>{formatKm(nextDest.distance_from_prev_m)}</strong>
+                          </span>
+                          <span>
+                            Drive Time: <strong>{formatDuration(nextDest.duration_from_prev_s)}</strong>
+                          </span>
+                          {nextDest.estimated_arrival_at && (
+                            <span>
+                              ETA: <strong>{formatEta(nextDest.estimated_arrival_at)}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={buildNavUrl(nextDest)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-slate-800"
+                        >
+                          <Navigation className="h-3.5 w-3.5" />
+                          Navigate
+                        </a>
+                        <button
+                          type="button"
+                          disabled={busy === `deliver-${nextDest.id}`}
+                          onClick={() => handleDeliverNextStop(nextDest, 'Delivered')}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          {busy === `deliver-${nextDest.id}` ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          Mark as Delivered
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy === `deliver-${nextDest.id}`}
+                          onClick={() => handleDeliverNextStop(nextDest, 'Not Delivered')}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                        >
+                          Not Delivered
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
             {/* Interactive Map */}
             <DeliveryMap
               session={{
                 id: trip.id,
-                start_lat: 23.5784335,
-                start_lng: 87.296964,
-                start_label: 'ISKCON Durgapur Temple',
+                start_lat: Number(trip.current_lat ?? trip.start_lat ?? 23.5784335),
+                start_lng: Number(trip.current_lng ?? trip.start_lng ?? 87.296964),
+                start_label: trip.start_label || 'ISKCON Radhapur Temple',
               }}
               stops={mapStops}
               routeGeometry={trip.route_geometry || []}
@@ -626,6 +852,11 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
                                   m.duration_from_prev_s
                                 )}`
                               : '—'}
+                            {m.estimated_arrival_at && (
+                              <div className="text-[10px] font-semibold text-blue-700">
+                                ETA {formatEta(m.estimated_arrival_at)}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-3">
                             <select
