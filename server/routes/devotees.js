@@ -347,6 +347,60 @@ function createDevoteeRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  // Anniversary dataset for the Anniversaries page. It reuses the cached
+  // devotee rows, drops devotees already removed from the anniversary tab, and
+  // returns only anniversary records instead of the whole directory (~1 MB).
+  router.get('/anniversaries', async (_req, res, next) => {
+    try {
+      const refDate = getLocalToday();
+      const year = refDate.getFullYear();
+      const rows = await getDevoteeRows(db, year);
+
+      const removedMap = new Map();
+      const parcelMap = new Map();
+      const wishedMap = new Map();
+      for (const row of rows) {
+        removedMap.set(Number(row.id), row.removed_categories || []);
+        if (row.parcel_gift_status) parcelMap.set(Number(row.id), row.parcel_gift_status);
+        if (row.wish_year !== null && row.wish_year !== undefined) {
+          wishedMap.set(String(row.id), {
+            channel: row.wish_channel,
+            gift_status: row.wish_gift_status,
+          });
+        }
+      }
+
+      // Keep in sync with the fields used by client/src/pages/Anniversaries.jsx.
+      const FIELDS = [
+        'id', 'devotee_id', 'full_name', 'initiated_name', 'spiritual_name',
+        'spouses_name', 'spouse_photo', 'contact_no', 'phone', 'whatsapp_no',
+        'town_city', 'city', 'full_address', 'address', 'photo_url', 'is_verified',
+        'verified_at', 'verified_by_name', 'status', 'marital_status', 'dob',
+        'anniversary_date', 'anniversary_iso', 'anniversary_month',
+        'anniversary_day', 'days_until_anniversary', 'birth_month', 'birth_day',
+        'birthday_parcel_created', 'anniversary_parcel_created',
+        'anniversary_parcel_delivered', 'gift_status', 'removed_categories',
+      ];
+      const pick = (row) => {
+        const out = {};
+        for (const key of FIELDS) if (row[key] !== undefined) out[key] = row[key];
+        return out;
+      };
+
+      const list = rows
+        .filter(
+          (r) =>
+            String(r.anniversary_date || '').trim() !== '' &&
+            !(r.removed_categories || []).includes('anniversary')
+        )
+        .map((r) => pick(enrichDevotee(r, wishedMap, refDate, removedMap, parcelMap)));
+
+      res.json({ devotees: list, total: list.length });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/cities', async (_req, res, next) => {
     try {
       const result = await db.query(`

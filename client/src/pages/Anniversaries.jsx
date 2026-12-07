@@ -176,7 +176,9 @@ export default function Anniversaries({ user, t }) {
     if (!silent) setLoading(true);
     setError('');
     try {
-      const dev = await apiRequest('/api/devotees', { cache: false });
+      const dev = await apiRequest('/api/devotees/anniversaries', {
+        cache: false,
+      });
       const cleanName = (val) =>
         String(val || '')
           .toLowerCase()
@@ -194,33 +196,33 @@ export default function Anniversaries({ user, t }) {
           !d.removed_categories?.includes('anniversary')
       );
 
-      const deduped = [];
-
-      for (const d of raw) {
-        const selfNames = [
+      // Normalise each record once; the match loop below compares these
+      // cached values instead of re-running the regex for every pair.
+      const prepared = raw.map((d) => ({
+        d,
+        selfNames: [
           cleanName(d.full_name),
           cleanName(d.initiated_name || d.spiritual_name),
-        ].filter(Boolean);
-        const spouse = cleanName(d.spouses_name);
+        ].filter(Boolean),
+        spouse: cleanName(d.spouses_name),
+      }));
 
+      const deduped = [];
+      const dedupedMeta = [];
+
+      for (const { d, selfNames, spouse } of prepared) {
         let matchIdx = -1;
         if (selfNames.length > 0 && isValidSpouse(spouse)) {
-          matchIdx = deduped.findIndex((ex) => {
+          matchIdx = dedupedMeta.findIndex((ex) => {
             if (
-              ex.anniversary_month !== d.anniversary_month ||
-              ex.anniversary_day !== d.anniversary_day
+              ex.month !== d.anniversary_month ||
+              ex.day !== d.anniversary_day
             ) {
               return false;
             }
-            const exSelfNames = [
-              cleanName(ex.full_name),
-              cleanName(ex.initiated_name || ex.spiritual_name),
-            ].filter(Boolean);
-            const exSpouse = cleanName(ex.spouses_name);
-            if (!isValidSpouse(exSpouse)) return false;
-
-            const dSpouseMatchesEx = exSelfNames.includes(spouse);
-            const exSpouseMatchesD = selfNames.includes(exSpouse);
+            if (!isValidSpouse(ex.spouse)) return false;
+            const dSpouseMatchesEx = ex.selfNames.includes(spouse);
+            const exSpouseMatchesD = selfNames.includes(ex.spouse);
             return dSpouseMatchesEx && exSpouseMatchesD;
           });
         }
@@ -229,12 +231,24 @@ export default function Anniversaries({ user, t }) {
           const existing = deduped[matchIdx];
           if (!existing.photo_url && d.photo_url) {
             deduped[matchIdx] = { ...d, partner_devotee: existing };
+            dedupedMeta[matchIdx] = {
+              month: d.anniversary_month,
+              day: d.anniversary_day,
+              selfNames,
+              spouse,
+            };
           } else {
             deduped[matchIdx] = { ...existing, partner_devotee: d };
           }
           continue;
         }
         deduped.push(d);
+        dedupedMeta.push({
+          month: d.anniversary_month,
+          day: d.anniversary_day,
+          selfNames,
+          spouse,
+        });
       }
 
       deduped.sort(
@@ -566,6 +580,19 @@ export default function Anniversaries({ user, t }) {
     });
     toast.success('Devotee profile updated successfully!');
     await loadAll({ silent: true });
+  };
+
+  // The anniversary endpoint returns only the fields this page displays.
+  // Load the complete record before editing so the modal never saves a
+  // partial devotee over the existing data.
+  const openEditDevotee = async (d) => {
+    try {
+      const res = await apiRequest(`/api/devotees/${d.id}`);
+      setEditingDevotee(res.devotee || d);
+    } catch {
+      setEditingDevotee(d);
+    }
+    setEditOpen(true);
   };
 
   if (loading && allDevotees.length === 0) {
@@ -1200,8 +1227,7 @@ export default function Anniversaries({ user, t }) {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setEditingDevotee(d);
-                                    setEditOpen(true);
+                                    openEditDevotee(d);
                                   }}
                                   title="Edit devotee profile"
                                   className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
