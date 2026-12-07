@@ -1444,13 +1444,13 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                 <Sparkles className="h-5 w-5" />
               </span>
               <div>
-                <div className="text-sm font-extrabold tracking-tight">Delivery Seva</div>
+                <div className="text-sm font-extrabold tracking-tight">Smart Delivery</div>
                 <div
                   className={`text-[11px] font-medium ${
                     methodFilter === 'parcel_seva' ? 'text-amber-100' : 'text-slate-500'
                   }`}
                 >
-                  Special Parcel Seva
+                  Transferred Queue
                 </div>
               </div>
             </div>
@@ -1554,7 +1554,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
               : methodFilter === 'all'
               ? 'All Parcels Status'
               : methodFilter === 'parcel_seva'
-              ? 'Delivery Seva Status'
+              ? 'Smart Delivery Status'
               : 'Local Delivery Status'}
           </span>
           {localMode && (
@@ -1573,7 +1573,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                   : methodFilter === 'all'
                   ? 'All Parcels'
                   : methodFilter === 'parcel_seva'
-                  ? 'All Seva'
+                  ? 'All Transferred'
                   : 'All Local'
                 : bucket.label;
             return (
@@ -1869,37 +1869,38 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                   disabled={bulkBusy}
                   onClick={async () => {
                     if (selectedIds.size === 0) return;
-                    const transfer = methodFilter !== 'parcel_seva';
                     setBulkBusy(true);
                     try {
-                      const res = await apiRequest('/api/parcels/bulk-parcel-seva', {
+                      const res = await apiRequest('/api/smart-delivery/transfers', {
                         method: 'POST',
                         body: JSON.stringify({
-                          ids: Array.from(selectedIds),
-                          is_parcel_seva: transfer,
+                          parcel_ids: Array.from(selectedIds),
                         }),
                       });
-                      toast.success(
-                        transfer
-                          ? `${res.updated || 0} parcel(s) transferred to Parcel Seva.`
-                          : `${res.updated || 0} parcel(s) removed from Parcel Seva.`
-                      );
+                      const count = res.transferredCount || 0;
+                      const dupes = res.skippedDuplicates || 0;
+                      if (count > 0) {
+                        toast.success(
+                          `${count} devotee(s) transferred to Smart Delivery${
+                            dupes ? ` (${dupes} duplicate skipped)` : ''
+                          }.`
+                        );
+                      } else if (dupes > 0) {
+                        toast.info(
+                          `All ${dupes} selected devotee(s) are already in Smart Delivery.`
+                        );
+                      }
                       setSelectedIds(new Set());
-                      await loadAll();
                     } catch (err) {
-                      toast.error(err.message || 'Failed to update Parcel Seva');
+                      toast.error(err.message || 'Failed to transfer to Smart Delivery');
                     } finally {
                       setBulkBusy(false);
                     }
                   }}
-                  className={`inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 ${
-                    methodFilter === 'parcel_seva'
-                      ? 'bg-rose-600 hover:bg-rose-700'
-                      : 'bg-amber-600 hover:bg-amber-700'
-                  }`}
+                  className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {methodFilter === 'parcel_seva' ? 'REMOVE FROM PARCEL SEVA' : 'TRANSFER TO PARCEL SEVA'}
+                  <Navigation className="h-3.5 w-3.5" />
+                  TRANSFER TO SMART DELIVERY
                 </button>
                 <button
                   type="button"

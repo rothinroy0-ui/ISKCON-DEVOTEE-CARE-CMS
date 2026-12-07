@@ -31,7 +31,14 @@ export const KNOWN_PAGES = new Set([
   'temple-devotees',
 ]);
 
-const SMART_DELIVERY_TABS = new Set(['live', 'devotees', 'history', 'analytics']);
+const SMART_DELIVERY_TABS = new Set([
+  'queue',
+  'trips',
+  'live',
+  'devotees',
+  'history',
+  'analytics',
+]);
 
 const PATH_ALIASES = {
   '': 'dashboard',
@@ -68,10 +75,10 @@ export function parseLocationRoute(loc = window.location) {
       rawPath === 'deliveries' ||
       rawPath.startsWith('smart-delivery/')
     ) {
-      const seg = rawPath.split('/')[1] || 'live';
+      const seg = rawPath.split('/')[1] || 'queue';
       return {
         page: 'smart-delivery',
-        subTab: SMART_DELIVERY_TABS.has(seg) ? seg : 'live',
+        subTab: SMART_DELIVERY_TABS.has(seg) ? seg : 'queue',
         searchParams: params,
       };
     }
@@ -103,7 +110,7 @@ export function buildRouteUrl(page, { subTab = null, query = null } = {}) {
   const normalizedPage = PATH_ALIASES[page] || page || 'dashboard';
   let path = `/${normalizedPage}`;
 
-  if (normalizedPage === 'smart-delivery' && subTab && subTab !== 'live') {
+  if (normalizedPage === 'smart-delivery' && subTab && subTab !== 'queue') {
     if (SMART_DELIVERY_TABS.has(subTab)) {
       path = `/smart-delivery/${subTab}`;
     }

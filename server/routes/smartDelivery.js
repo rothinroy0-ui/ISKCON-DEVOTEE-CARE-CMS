@@ -1510,6 +1510,848 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  // =========================================================================
+  // TRANSFERRED DEVOTEES POOL & AUTOMATED TRIP MANAGEMENT
+  // =========================================================================
+
+  async function fetchFullSmartTrip(db, tripId) {
+    const [tripRes, membersRes] = await Promise.all([
+      db.query('SELECT * FROM smart_delivery_trips WHERE id = $1', [tripId]),
+      db.query(
+        `SELECT td.*,
+                t.parcel_code,
+                t.devotee_code,
+                t.area,
+                t.sub_area,
+                t.pin_code,
+                t.parcel_category,
+                t.occasion,
+                t.whatsapp_no
+           FROM smart_delivery_trip_devotees td
+           LEFT JOIN smart_delivery_transfers t ON t.id = td.transfer_id
+          WHERE td.trip_id = $1
+          ORDER BY td.sequence_order ASC, td.id ASC`,
+        [tripId]
+      ),
+    ]);
+    const trip = tripRes.rows[0];
+    if (!trip) return null;
+    const members = membersRes.rows;
+    return { trip, members };
+  }
+
+  async function recalculateSmartTripRoute(db, tripId, { preserveOrder = false } = {}) {
+    const data = await fetchFullSmartTrip(db, tripId);
+    if (!data) return null;
+    const { members } = data;
+
+    if (members.length === 0) {
+      await db.query(
+        `UPDATE smart_delivery_trips
+            SET total_devotees = 0,
+                total_distance_m = 0,
+                total_duration_s = 0,
+                route_geometry = '[]'::jsonb,
+                updated_at = NOW()
+          WHERE id = $1`,
+        [tripId]
+      );
+      return fetchFullSmartTrip(db, tripId);
+    }
+
+    const result = await computeOptimalOrEvaluatedRoute(DEFAULT_ORIGIN, members, {
+      preserveOrder,
+    });
+
+    for (let i = 0; i < result.orderedStops.length; i += 1) {
+      const m = result.orderedStops[i];
+      await db.query(
+        `UPDATE smart_delivery_trip_devotees
+            SET sequence_order = $1,
+                distance_from_prev_m = $2,
+                duration_from_prev_s = $3,
+                updated_at = NOW()
+          WHERE id = $4`,
+        [
+          i + 1,
+          Number(m.distance_from_prev_m) || 0,
+          Number(m.duration_from_prev_s) || 0,
+          m.id,
+        ]
+      );
+    }
+
+    await db.query(
+      `UPDATE smart_delivery_trips
+          SET total_devotees = $1,
+              total_distance_m = $2,
+              total_duration_s = $3,
+              routing_provider = $4,
+              optimization_algorithm = $5,
+              route_geometry = $6::jsonb,
+              updated_at = NOW()
+        WHERE id = $7`,
+      [
+        members.length,
+        Number(result.totalDistanceM) || 0,
+        Number(result.totalDurationS) || 0,
+        result.provider || 'osrm',
+        result.algorithm || (preserveOrder ? 'manual' : 'held-karp'),
+        JSON.stringify(result.geometry || []),
+        tripId,
+      ]
+    );
+
+    return fetchFullSmartTrip(db, tripId);
+  }
+
+  // List transferred devotees for Smart Delivery Dashboard
+  router.get('/transfers', async (_req, res, next) => {
+    try {
+      const result = await db.query(`
+        SELECT t.*,
+               latest_trip.trip_id,
+               latest_trip.trip_code,
+               latest_trip.trip_name,
+               latest_trip.trip_status
+          FROM smart_delivery_transfers t
+          LEFT JOIN LATERAL (
+            SELECT tr.id AS trip_id,
+                   tr.trip_code,
+                   tr.trip_name,
+                   tr.status AS trip_status
+              FROM smart_delivery_trip_devotees td
+              JOIN smart_delivery_trips tr ON tr.id = td.trip_id
+             WHERE td.transfer_id = t.id
+             ORDER BY td.id DESC
+             LIMIT 1
+          ) latest_trip ON TRUE
+         ORDER BY t.transferred_at DESC, t.id DESC
+      `);
+      res.json({ transfers: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Transfer devotees from Local Seva (parcels) or Devotee Directory into Smart Delivery
+  router.post('/transfers', async (req, res, next) => {
+    try {
+      const parcelIds = Array.isArray(req.body?.parcel_ids)
+        ? [...new Set(req.body.parcel_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+        : [];
+      const devoteeIds = Array.isArray(req.body?.devotee_ids)
+        ? [...new Set(req.body.devotee_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+        : [];
+
+      if (parcelIds.length === 0 && devoteeIds.length === 0) {
+        return res.status(400).json({ error: 'Select at least one devotee to transfer.' });
+      }
+
+      let transferredCount = 0;
+      let skippedDuplicates = 0;
+      const transferred = [];
+
+      if (parcelIds.length > 0) {
+        const srcRes = await db.query(
+          `SELECT p.id AS parcel_id,
+                  p.devotee_id,
+                  p.parcel_code,
+                  p.devotee_code,
+                  COALESCE(NULLIF(p.full_name, ''), d.full_name) AS devotee_name,
+                  COALESCE(NULLIF(p.contact_no, ''), d.contact_no::text, '') AS phone,
+                  COALESCE(d.whatsapp_no::text, '') AS whatsapp_no,
+                  COALESCE(NULLIF(p.full_address, ''), d.full_address, '') AS address,
+                  COALESCE(NULLIF(p.town_city, ''), d.town_city, '') AS city,
+                  p.area,
+                  p.sub_area,
+                  p.pin_code,
+                  p.parcel_category,
+                  p.occasion,
+                  p.remarks,
+                  p.workflow_status,
+                  dl.latitude,
+                  dl.longitude
+             FROM parcels p
+             LEFT JOIN devotee_data d ON d.id = p.devotee_id
+             LEFT JOIN devotee_locations dl ON dl.devotee_id = p.devotee_id AND dl.failed = FALSE
+            WHERE p.id = ANY($1::int[]) AND COALESCE(p.is_archived, FALSE) = FALSE`,
+          [parcelIds]
+        );
+
+        const existingRes = await db.query(
+          'SELECT parcel_id FROM smart_delivery_transfers WHERE parcel_id = ANY($1::int[])',
+          [parcelIds]
+        );
+        const existingParcelSet = new Set(existingRes.rows.map((r) => Number(r.parcel_id)));
+
+        for (const row of srcRes.rows) {
+          if (existingParcelSet.has(Number(row.parcel_id))) {
+            skippedDuplicates += 1;
+            continue;
+          }
+          const hasCoords = hasValidCoords({
+            latitude: row.latitude,
+            longitude: row.longitude,
+          });
+          const lat = hasCoords ? Number(row.latitude) : null;
+          const lng = hasCoords ? Number(row.longitude) : null;
+          const geoStatus = hasCoords ? 'geocoded' : 'pending';
+          const deliveryStatus =
+            row.workflow_status === 'Delivered'
+              ? 'Delivered'
+              : row.workflow_status === 'Failed' || row.workflow_status === 'Returned'
+              ? 'Not Delivered'
+              : 'Pending';
+
+          const ins = await db.query(
+            `INSERT INTO smart_delivery_transfers
+               (devotee_id, parcel_id, parcel_code, devotee_code, devotee_name, phone, whatsapp_no, address, city, area, sub_area, pin_code, latitude, longitude, geocode_status, parcel_category, occasion, delivery_notes, delivery_status, transferred_by, transferred_by_name)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+             ON CONFLICT (parcel_id) WHERE parcel_id IS NOT NULL DO NOTHING
+             RETURNING *`,
+            [
+              row.devotee_id || null,
+              row.parcel_id,
+              row.parcel_code || null,
+              row.devotee_code || null,
+              String(row.devotee_name || 'Devotee').trim(),
+              String(row.phone || '').trim() || null,
+              String(row.whatsapp_no || '').trim() || null,
+              String(row.address || row.city || 'Address not specified').trim(),
+              String(row.city || '').trim() || null,
+              row.area || null,
+              row.sub_area || null,
+              row.pin_code || null,
+              lat,
+              lng,
+              geoStatus,
+              row.parcel_category || 'Regular Devotee Parcel',
+              row.occasion || null,
+              row.remarks || null,
+              deliveryStatus,
+              req.user.id,
+              req.user.name || req.user.username,
+            ]
+          );
+
+          if (ins.rows.length > 0) {
+            transferredCount += 1;
+            transferred.push(ins.rows[0]);
+          } else {
+            skippedDuplicates += 1;
+          }
+        }
+      }
+
+      if (devoteeIds.length > 0) {
+        const devRes = await db.query(
+          `SELECT d.id AS devotee_id,
+                  d.devotee_id AS devotee_code,
+                  d.full_name AS devotee_name,
+                  COALESCE(d.contact_no::text, '') AS phone,
+                  COALESCE(d.whatsapp_no::text, '') AS whatsapp_no,
+                  COALESCE(d.full_address, '') AS address,
+                  COALESCE(d.town_city, '') AS city,
+                  dl.latitude,
+                  dl.longitude
+             FROM devotee_data d
+             LEFT JOIN devotee_locations dl ON dl.devotee_id = d.id AND dl.failed = FALSE
+            WHERE d.id = ANY($1::int[]) AND d.deleted_at IS NULL`,
+          [devoteeIds]
+        );
+
+        const existingDevRes = await db.query(
+          'SELECT devotee_id FROM smart_delivery_transfers WHERE parcel_id IS NULL AND devotee_id = ANY($1::int[])',
+          [devoteeIds]
+        );
+        const existingDevSet = new Set(existingDevRes.rows.map((r) => Number(r.devotee_id)));
+
+        for (const row of devRes.rows) {
+          if (existingDevSet.has(Number(row.devotee_id))) {
+            skippedDuplicates += 1;
+            continue;
+          }
+          const hasCoords = hasValidCoords({
+            latitude: row.latitude,
+            longitude: row.longitude,
+          });
+          const ins = await db.query(
+            `INSERT INTO smart_delivery_transfers
+               (devotee_id, devotee_code, devotee_name, phone, whatsapp_no, address, city, latitude, longitude, geocode_status, parcel_category, delivery_status, transferred_by, transferred_by_name)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Home Delivery', 'Pending', $11, $12)
+             ON CONFLICT (devotee_id) WHERE parcel_id IS NULL AND devotee_id IS NOT NULL DO NOTHING
+             RETURNING *`,
+            [
+              row.devotee_id,
+              row.devotee_code || null,
+              String(row.devotee_name || 'Devotee').trim(),
+              String(row.phone || '').trim() || null,
+              String(row.whatsapp_no || '').trim() || null,
+              String(row.address || row.city || 'Address not specified').trim(),
+              String(row.city || '').trim() || null,
+              hasCoords ? Number(row.latitude) : null,
+              hasCoords ? Number(row.longitude) : null,
+              hasCoords ? 'geocoded' : 'pending',
+              req.user.id,
+              req.user.name || req.user.username,
+            ]
+          );
+          if (ins.rows.length > 0) {
+            transferredCount += 1;
+            transferred.push(ins.rows[0]);
+          } else {
+            skippedDuplicates += 1;
+          }
+        }
+      }
+
+      await logAudit(
+        db,
+        req.user,
+        'SMART_DELIVERY_TRANSFER',
+        'smart_delivery_transfers',
+        transferred[0]?.id || null,
+        `Transferred ${transferredCount} devotee(s) to Smart Delivery (${skippedDuplicates} duplicate(s) skipped)`
+      );
+
+      res.status(201).json({
+        transferredCount,
+        skippedDuplicates,
+        transfers: transferred,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Update a transferred devotee's address, coordinates (manual correction), or status
+  router.patch('/transfers/:id', async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const curRes = await db.query(
+        'SELECT * FROM smart_delivery_transfers WHERE id = $1',
+        [id]
+      );
+      const cur = curRes.rows[0];
+      if (!cur) return res.status(404).json({ error: 'Transferred record not found' });
+
+      const {
+        address,
+        city,
+        latitude,
+        longitude,
+        delivery_status,
+        delivery_notes,
+        geocode = false,
+      } = req.body || {};
+
+      const nextAddress = address !== undefined ? String(address).trim() : cur.address;
+      const nextCity = city !== undefined ? String(city).trim() : cur.city || '';
+      let nextLat = cur.latitude;
+      let nextLng = cur.longitude;
+      let nextGeoStatus = cur.geocode_status;
+
+      if (hasValidCoords({ latitude, longitude })) {
+        nextLat = Number(latitude);
+        nextLng = Number(longitude);
+        nextGeoStatus = 'manual';
+      } else if (geocode) {
+        const geo = await geocodeAddress(nextAddress, nextCity);
+        if (geo) {
+          nextLat = geo.latitude;
+          nextLng = geo.longitude;
+          nextGeoStatus = 'geocoded';
+        } else {
+          nextLat = null;
+          nextLng = null;
+          nextGeoStatus = 'failed';
+        }
+      }
+
+      const nextStatus = ['Pending', 'Delivered', 'Not Delivered'].includes(delivery_status)
+        ? delivery_status
+        : cur.delivery_status;
+
+      const upd = await db.query(
+        `UPDATE smart_delivery_transfers
+            SET address = $1,
+                city = $2,
+                latitude = $3,
+                longitude = $4,
+                geocode_status = $5,
+                delivery_status = $6,
+                delivery_notes = COALESCE($7, delivery_notes),
+                updated_at = NOW()
+          WHERE id = $8
+          RETURNING *`,
+        [
+          nextAddress,
+          nextCity || null,
+          nextLat,
+          nextLng,
+          nextGeoStatus,
+          nextStatus,
+          delivery_notes !== undefined ? String(delivery_notes).trim() : null,
+          id,
+        ]
+      );
+
+      // Persist verified/manual pin back to devotee_locations if devotee_id is known
+      if (cur.devotee_id && hasValidCoords({ latitude: nextLat, longitude: nextLng })) {
+        await db
+          .query(
+            `INSERT INTO devotee_locations (devotee_id, latitude, longitude, display_name, failed, source_address, geocoded_at)
+             VALUES ($1, $2, $3, $4, FALSE, $5, NOW())
+             ON CONFLICT (devotee_id) DO UPDATE SET
+               latitude = EXCLUDED.latitude,
+               longitude = EXCLUDED.longitude,
+               display_name = EXCLUDED.display_name,
+               failed = FALSE,
+               geocoded_at = NOW()`,
+            [cur.devotee_id, nextLat, nextLng, nextAddress, `${nextAddress}||${nextCity}`]
+          )
+          .catch(() => {});
+      }
+
+      // Sync to any trip member rows referencing this transfer
+      await db.query(
+        `UPDATE smart_delivery_trip_devotees
+            SET address = $1,
+                city = $2,
+                latitude = $3,
+                longitude = $4,
+                geocode_status = $5,
+                delivery_status = $6,
+                updated_at = NOW()
+          WHERE transfer_id = $7`,
+        [nextAddress, nextCity || null, nextLat, nextLng, nextGeoStatus, nextStatus, id]
+      );
+
+      res.json({ transfer: upd.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Remove a record from Smart Delivery transferred pool (never deletes Local Seva or Devotee Directory)
+  router.delete('/transfers/:id', async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const del = await db.query(
+        'DELETE FROM smart_delivery_transfers WHERE id = $1 RETURNING id',
+        [id]
+      );
+      if (del.rows.length === 0) {
+        return res.status(404).json({ error: 'Transferred record not found' });
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // List all automated Smart Delivery trips
+  router.get('/trips', async (_req, res, next) => {
+    try {
+      const result = await db.query(`
+        SELECT t.*,
+               COUNT(td.id)::int AS member_count,
+               COUNT(td.id) FILTER (WHERE td.delivery_status = 'Delivered')::int AS delivered_count,
+               COUNT(td.id) FILTER (WHERE td.delivery_status = 'Pending')::int AS pending_count,
+               COUNT(td.id) FILTER (WHERE td.delivery_status = 'Not Delivered')::int AS not_delivered_count
+          FROM smart_delivery_trips t
+          LEFT JOIN smart_delivery_trip_devotees td ON td.trip_id = t.id
+         GROUP BY t.id
+         ORDER BY
+           CASE t.status WHEN 'In Progress' THEN 0 WHEN 'Planned' THEN 1 ELSE 2 END,
+           t.trip_date DESC,
+           t.id DESC
+      `);
+      res.json({ trips: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Create New Trip using ONLY selected transferred devotees + automatic geocoding & optimization
+  router.post('/trips', async (req, res, next) => {
+    try {
+      const {
+        trip_name,
+        trip_date,
+        transfer_ids = [],
+        notes = '',
+      } = req.body || {};
+
+      const ids = Array.isArray(transfer_ids)
+        ? [...new Set(transfer_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+        : [];
+      if (ids.length === 0) {
+        return res.status(400).json({ error: 'Select at least one devotee to create a trip.' });
+      }
+
+      const dateStr =
+        String(trip_date || '').trim() || new Date().toISOString().slice(0, 10);
+      const cleanName =
+        String(trip_name || '').trim() ||
+        `Smart Delivery Trip (${dateStr})`;
+
+      const srcRes = await db.query(
+        'SELECT * FROM smart_delivery_transfers WHERE id = ANY($1::int[])',
+        [ids]
+      );
+      if (srcRes.rows.length === 0) {
+        return res.status(404).json({ error: 'No matching transferred devotees found.' });
+      }
+
+      // Create the trip header
+      const tripRes = await db.query(
+        `INSERT INTO smart_delivery_trips
+           (trip_name, trip_date, total_devotees, notes, created_by, created_by_name)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING *`,
+        [
+          cleanName,
+          dateStr,
+          srcRes.rows.length,
+          String(notes || '').trim() || null,
+          req.user.id,
+          req.user.name || req.user.username,
+        ]
+      );
+      const trip = tripRes.rows[0];
+      const tripCode = `TRP-${dateStr.replace(/-/g, '')}-${String(trip.id).padStart(3, '0')}`;
+      await db.query('UPDATE smart_delivery_trips SET trip_code = $1 WHERE id = $2', [
+        tripCode,
+        trip.id,
+      ]);
+
+      // Resolve missing coordinates via geocoding (never inventing coordinates if lookup fails)
+      for (let i = 0; i < srcRes.rows.length; i += 1) {
+        const t = srcRes.rows[i];
+        let lat = hasValidCoords(t) ? Number(t.latitude) : null;
+        let lng = hasValidCoords(t) ? Number(t.longitude) : null;
+        let geoStatus = t.geocode_status || (lat !== null ? 'geocoded' : 'pending');
+
+        if (lat === null || lng === null) {
+          const geo = await geocodeAddress(t.address, t.city || '');
+          if (geo) {
+            lat = geo.latitude;
+            lng = geo.longitude;
+            geoStatus = 'geocoded';
+            await db.query(
+              `UPDATE smart_delivery_transfers
+                  SET latitude = $1, longitude = $2, geocode_status = 'geocoded', updated_at = NOW()
+                WHERE id = $3`,
+              [lat, lng, t.id]
+            );
+          } else {
+            geoStatus = 'failed';
+            await db.query(
+              `UPDATE smart_delivery_transfers
+                  SET geocode_status = 'failed', updated_at = NOW()
+                WHERE id = $1`,
+              [t.id]
+            );
+          }
+        }
+
+        await db.query(
+          `INSERT INTO smart_delivery_trip_devotees
+             (trip_id, transfer_id, devotee_id, parcel_id, devotee_name, phone, address, city, latitude, longitude, geocode_status, sequence_order, delivery_status, delivery_notes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           ON CONFLICT (trip_id, transfer_id) WHERE transfer_id IS NOT NULL DO NOTHING`,
+          [
+            trip.id,
+            t.id,
+            t.devotee_id || null,
+            t.parcel_id || null,
+            t.devotee_name,
+            t.phone || null,
+            t.address,
+            t.city || null,
+            lat,
+            lng,
+            geoStatus,
+            i + 1,
+            t.delivery_status || 'Pending',
+            t.delivery_notes || null,
+          ]
+        );
+      }
+
+      const full = await recalculateSmartTripRoute(db, trip.id, { preserveOrder: false });
+
+      await logAudit(
+        db,
+        req.user,
+        'SMART_DELIVERY_TRIP_CREATE',
+        'smart_delivery_trips',
+        trip.id,
+        `Created Smart Delivery trip ${tripCode} (${cleanName}) with ${srcRes.rows.length} devotee(s)`
+      );
+
+      res.status(201).json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Get single trip details
+  router.get('/trips/:id', async (req, res, next) => {
+    try {
+      const full = await fetchFullSmartTrip(db, Number(req.params.id));
+      if (!full) return res.status(404).json({ error: 'Trip not found' });
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Update trip metadata or Start Trip / Complete Trip status
+  router.patch('/trips/:id', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const { trip_name, trip_date, status, notes } = req.body || {};
+      const curRes = await db.query(
+        'SELECT * FROM smart_delivery_trips WHERE id = $1',
+        [tripId]
+      );
+      const cur = curRes.rows[0];
+      if (!cur) return res.status(404).json({ error: 'Trip not found' });
+
+      const nextStatus = ['Planned', 'In Progress', 'Completed'].includes(status)
+        ? status
+        : cur.status;
+
+      await db.query(
+        `UPDATE smart_delivery_trips
+            SET trip_name = COALESCE($1, trip_name),
+                trip_date = COALESCE($2, trip_date),
+                status = $3,
+                notes = COALESCE($4, notes),
+                started_at = CASE WHEN $3 = 'In Progress' THEN COALESCE(started_at, NOW()) ELSE started_at END,
+                completed_at = CASE WHEN $3 = 'Completed' THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
+                updated_at = NOW()
+          WHERE id = $5`,
+        [
+          trip_name ? String(trip_name).trim() : null,
+          trip_date || null,
+          nextStatus,
+          notes !== undefined ? String(notes).trim() : null,
+          tripId,
+        ]
+      );
+
+      const full = await fetchFullSmartTrip(db, tripId);
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Re-optimize a trip's visiting sequence
+  router.post('/trips/:id/optimize', async (req, res, next) => {
+    try {
+      const full = await recalculateSmartTripRoute(db, Number(req.params.id), {
+        preserveOrder: false,
+      });
+      if (!full) return res.status(404).json({ error: 'Trip not found' });
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Manual reordering of trip devotees
+  router.post('/trips/:id/reorder', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const orderedMemberIds = Array.isArray(req.body?.orderedMemberIds)
+        ? req.body.orderedMemberIds.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+        : [];
+      if (orderedMemberIds.length === 0) {
+        return res.status(400).json({ error: 'Provide orderedMemberIds array' });
+      }
+
+      let seq = 1;
+      for (const memberId of orderedMemberIds) {
+        await db.query(
+          'UPDATE smart_delivery_trip_devotees SET sequence_order = $1, updated_at = NOW() WHERE id = $2 AND trip_id = $3',
+          [seq++, memberId, tripId]
+        );
+      }
+
+      const full = await recalculateSmartTripRoute(db, tripId, { preserveOrder: true });
+      if (!full) return res.status(404).json({ error: 'Trip not found' });
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Update delivery status or manual coordinates for a devotee inside a trip
+  router.patch('/trips/:id/devotees/:memberId', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const memberId = Number(req.params.memberId);
+      const curRes = await db.query(
+        'SELECT * FROM smart_delivery_trip_devotees WHERE id = $1 AND trip_id = $2',
+        [memberId, tripId]
+      );
+      const cur = curRes.rows[0];
+      if (!cur) return res.status(404).json({ error: 'Trip devotee not found' });
+
+      const {
+        delivery_status,
+        delivery_notes,
+        address,
+        city,
+        latitude,
+        longitude,
+      } = req.body || {};
+
+      const nextStatus = ['Pending', 'Delivered', 'Not Delivered'].includes(delivery_status)
+        ? delivery_status
+        : cur.delivery_status;
+      const nextAddress = address !== undefined ? String(address).trim() : cur.address;
+      const nextCity = city !== undefined ? String(city).trim() : cur.city || '';
+      const coordsChanged = hasValidCoords({ latitude, longitude });
+      const nextLat = coordsChanged ? Number(latitude) : cur.latitude;
+      const nextLng = coordsChanged ? Number(longitude) : cur.longitude;
+      const nextGeoStatus = coordsChanged ? 'manual' : cur.geocode_status;
+
+      await db.query(
+        `UPDATE smart_delivery_trip_devotees
+            SET delivery_status = $1,
+                delivery_notes = COALESCE($2, delivery_notes),
+                address = $3,
+                city = $4,
+                latitude = $5,
+                longitude = $6,
+                geocode_status = $7,
+                delivered_at = CASE WHEN $1 = 'Delivered' THEN COALESCE(delivered_at, NOW()) ELSE NULL END,
+                updated_at = NOW()
+          WHERE id = $8`,
+        [
+          nextStatus,
+          delivery_notes !== undefined ? String(delivery_notes).trim() : null,
+          nextAddress,
+          nextCity || null,
+          nextLat,
+          nextLng,
+          nextGeoStatus,
+          memberId,
+        ]
+      );
+
+      // Sync back to transferred pool
+      if (cur.transfer_id) {
+        await db.query(
+          `UPDATE smart_delivery_transfers
+              SET delivery_status = $1,
+                  address = $2,
+                  city = $3,
+                  latitude = $4,
+                  longitude = $5,
+                  geocode_status = $6,
+                  updated_at = NOW()
+            WHERE id = $7`,
+          [nextStatus, nextAddress, nextCity || null, nextLat, nextLng, nextGeoStatus, cur.transfer_id]
+        );
+      }
+
+      // Persist manual location fix into devotee_locations if devotee_id exists
+      if (cur.devotee_id && coordsChanged) {
+        await db
+          .query(
+            `INSERT INTO devotee_locations (devotee_id, latitude, longitude, display_name, failed, source_address, geocoded_at)
+             VALUES ($1, $2, $3, $4, FALSE, $5, NOW())
+             ON CONFLICT (devotee_id) DO UPDATE SET
+               latitude = EXCLUDED.latitude,
+               longitude = EXCLUDED.longitude,
+               display_name = EXCLUDED.display_name,
+               failed = FALSE,
+               geocoded_at = NOW()`,
+            [cur.devotee_id, nextLat, nextLng, nextAddress, `${nextAddress}||${nextCity}`]
+          )
+          .catch(() => {});
+      }
+
+      // Sync parcel delivery status when marked Delivered or Not Delivered
+      if (cur.parcel_id && (nextStatus === 'Delivered' || nextStatus === 'Not Delivered')) {
+        const wfStatus = nextStatus === 'Delivered' ? 'Delivered' : 'Failed';
+        const giftStatus = nextStatus === 'Delivered' ? 'delivered' : 'packed';
+        await db
+          .query(
+            `UPDATE parcels
+                SET workflow_status = $1,
+                    gift_status = $2,
+                    delivery_date = CASE WHEN $1 = 'Delivered' THEN COALESCE(delivery_date, CURRENT_DATE) ELSE delivery_date END,
+                    updated_by = $3,
+                    updated_by_name = $4,
+                    updated_at = NOW()
+              WHERE id = $5`,
+            [wfStatus, giftStatus, req.user.id, req.user.name || req.user.username, cur.parcel_id]
+          )
+          .catch(() => {});
+        invalidateDevoteeCache();
+      }
+
+      const full = coordsChanged
+        ? await recalculateSmartTripRoute(db, tripId, { preserveOrder: true })
+        : await fetchFullSmartTrip(db, tripId);
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Remove a devotee from a trip (never deletes original Local Seva or Devotee Directory records)
+  router.delete('/trips/:id/devotees/:memberId', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const memberId = Number(req.params.memberId);
+      const del = await db.query(
+        'DELETE FROM smart_delivery_trip_devotees WHERE id = $1 AND trip_id = $2 RETURNING id, devotee_name',
+        [memberId, tripId]
+      );
+      if (del.rows.length === 0) {
+        return res.status(404).json({ error: 'Trip devotee not found' });
+      }
+      const full = await recalculateSmartTripRoute(db, tripId, { preserveOrder: true });
+      res.json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Delete an entire trip (never deletes original Local Seva, Devotee Directory, or transfer records)
+  router.delete('/trips/:id', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const del = await db.query(
+        'DELETE FROM smart_delivery_trips WHERE id = $1 RETURNING id, trip_code, trip_name',
+        [tripId]
+      );
+      if (del.rows.length === 0) {
+        return res.status(404).json({ error: 'Trip not found' });
+      }
+      await logAudit(
+        db,
+        req.user,
+        'SMART_DELIVERY_TRIP_DELETE',
+        'smart_delivery_trips',
+        tripId,
+        `Deleted trip ${del.rows[0].trip_code || tripId} (${del.rows[0].trip_name})`
+      );
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 

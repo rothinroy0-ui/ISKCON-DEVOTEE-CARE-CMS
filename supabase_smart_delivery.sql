@@ -75,10 +75,93 @@ CREATE TABLE IF NOT EXISTS delivery_history_logs (
   event_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Transferred devotees pool from Local Seva -> Smart Delivery
+CREATE TABLE IF NOT EXISTS smart_delivery_transfers (
+  id SERIAL PRIMARY KEY,
+  devotee_id INTEGER REFERENCES devotee_data(id) ON DELETE SET NULL,
+  parcel_id INTEGER REFERENCES parcels(id) ON DELETE SET NULL,
+  parcel_code TEXT,
+  devotee_code TEXT,
+  devotee_name TEXT NOT NULL,
+  phone TEXT,
+  whatsapp_no TEXT,
+  address TEXT NOT NULL,
+  city TEXT,
+  area TEXT,
+  sub_area TEXT,
+  pin_code TEXT,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  geocode_status TEXT NOT NULL DEFAULT 'pending' CHECK (geocode_status IN ('pending', 'geocoded', 'manual', 'failed')),
+  parcel_category TEXT,
+  occasion TEXT,
+  delivery_notes TEXT,
+  delivery_status TEXT NOT NULL DEFAULT 'Pending' CHECK (delivery_status IN ('Pending', 'Delivered', 'Not Delivered')),
+  transferred_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  transferred_by_name TEXT,
+  transferred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Automated Trips created from selected transferred devotees
+CREATE TABLE IF NOT EXISTS smart_delivery_trips (
+  id SERIAL PRIMARY KEY,
+  trip_code TEXT UNIQUE,
+  trip_name TEXT NOT NULL,
+  trip_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  status TEXT NOT NULL DEFAULT 'Planned' CHECK (status IN ('Planned', 'In Progress', 'Completed')),
+  total_devotees INTEGER NOT NULL DEFAULT 0,
+  total_distance_m INTEGER NOT NULL DEFAULT 0,
+  total_duration_s INTEGER NOT NULL DEFAULT 0,
+  routing_provider TEXT DEFAULT 'osrm',
+  optimization_algorithm TEXT DEFAULT 'held-karp',
+  route_geometry JSONB DEFAULT '[]'::jsonb,
+  notes TEXT,
+  started_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_name TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Trip <-> Devotee relationship table
+CREATE TABLE IF NOT EXISTS smart_delivery_trip_devotees (
+  id SERIAL PRIMARY KEY,
+  trip_id INTEGER NOT NULL REFERENCES smart_delivery_trips(id) ON DELETE CASCADE,
+  transfer_id INTEGER REFERENCES smart_delivery_transfers(id) ON DELETE SET NULL,
+  devotee_id INTEGER REFERENCES devotee_data(id) ON DELETE SET NULL,
+  parcel_id INTEGER REFERENCES parcels(id) ON DELETE SET NULL,
+  devotee_name TEXT NOT NULL,
+  phone TEXT,
+  address TEXT NOT NULL,
+  city TEXT,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  geocode_status TEXT NOT NULL DEFAULT 'pending' CHECK (geocode_status IN ('pending', 'geocoded', 'manual', 'failed')),
+  sequence_order INTEGER NOT NULL DEFAULT 1,
+  delivery_status TEXT NOT NULL DEFAULT 'Pending' CHECK (delivery_status IN ('Pending', 'Delivered', 'Not Delivered')),
+  distance_from_prev_m INTEGER DEFAULT 0,
+  duration_from_prev_s INTEGER DEFAULT 0,
+  delivery_notes TEXT,
+  delivered_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_delivery_stops_session_seq ON delivery_stops (session_id, sequence_order);
 CREATE INDEX IF NOT EXISTS idx_delivery_stops_status ON delivery_stops (session_id, status);
 CREATE INDEX IF NOT EXISTS idx_delivery_history_session ON delivery_history_logs (session_id, event_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_transfers_parcel_unique ON smart_delivery_transfers (parcel_id) WHERE parcel_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_transfers_devotee_unique ON smart_delivery_transfers (devotee_id) WHERE parcel_id IS NULL AND devotee_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_sd_transfers_status ON smart_delivery_transfers (delivery_status, transferred_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_trip_devotees_unique ON smart_delivery_trip_devotees (trip_id, transfer_id) WHERE transfer_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_sd_trip_devotees_seq ON smart_delivery_trip_devotees (trip_id, sequence_order);
 
 ALTER TABLE delivery_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_stops ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_history_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE smart_delivery_transfers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE smart_delivery_trips ENABLE ROW LEVEL SECURITY;
+ALTER TABLE smart_delivery_trip_devotees ENABLE ROW LEVEL SECURITY;

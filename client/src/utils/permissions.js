@@ -17,7 +17,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'parcels', group: 'Parcel Care', label: 'All Parcels', desc: 'View & manage All Parcels, edit, dispatch & reports' },
   { key: 'parcels_durgapur', group: 'Parcel Care', label: 'Durgapur Care', desc: 'Access Durgapur Care (Home Delivery) tab' },
   { key: 'parcels_courier', group: 'Parcel Care', label: 'Courier Care', desc: 'Access Courier Care (Courier) tab' },
-  { key: 'parcels_seva', group: 'Parcel Care', label: 'Parcel Seva', desc: 'Access Parcel Seva tab' },
+  { key: 'parcels_seva', group: 'Parcel Care', label: 'Smart Delivery Queue (Parcel Tab)', desc: 'Access Smart Delivery transferred queue tab inside Parcel Care' },
   { key: 'parcels_lots', group: 'Parcel Care', label: 'Parcel Lot Management', desc: 'Create lots, add parcels and record dispatch rounds' },
   { key: 'smart_delivery', group: 'Parcel Care', label: 'Smart Route Delivery', desc: 'Optimize delivery routes and run live step-by-step parcel delivery' },
 
