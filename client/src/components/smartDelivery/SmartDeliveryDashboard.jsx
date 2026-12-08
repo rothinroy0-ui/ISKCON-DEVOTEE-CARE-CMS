@@ -53,6 +53,7 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [deletingBulk, setDeletingBulk] = useState(false);
 
   // Create New Trip Wizard Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -156,8 +157,32 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
     setCreateOpen(false);
     setSelectedIds(new Set());
     await loadTransfers();
-    if (payload?.trip) {
-      onTripCreated?.(payload.trip);
+    onTripCreated?.(payload);
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    const ok = await confirm({
+      title: `Delete ${ids.length} Transferred Devotee(s)?`,
+      message: `Remove ${ids.length} selected devotee(s) from the Smart Delivery queue? Original records in Parcel Care and the Devotee Directory will remain untouched.`,
+      confirmText: `Delete (${ids.length})`,
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setDeletingBulk(true);
+    try {
+      const res = await apiRequest('/api/smart-delivery/transfers/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      toast.info(`Deleted ${res.deletedCount || ids.length} record(s) from Smart Delivery.`);
+      setSelectedIds(new Set());
+      await loadTransfers();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete selected records');
+    } finally {
+      setDeletingBulk(false);
     }
   };
 
@@ -208,8 +233,8 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
             Transferred Devotees — Smart Delivery Queue ({transfers.length})
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Select devotees transferred from Local Seva and click{' '}
-            <strong>Create New Trip</strong> to generate an optimized route.
+            Devotees sent from Parcel Care appear here. Select devotees and click{' '}
+            <strong>Create Auto Trip</strong> to load them into Live Delivery &amp; Map with all route settings, or delete unwanted entries.
           </p>
           <div className="mt-2.5 flex flex-wrap gap-2 text-[11px] font-bold">
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-amber-800 ring-1 ring-amber-200">
@@ -224,18 +249,35 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreateTrip}
-          className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-extrabold shadow-md transition ${
-            selectedIds.size > 0
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-500/25 hover:opacity-95'
-              : 'bg-slate-900 text-white hover:bg-slate-800'
-          }`}
-        >
-          <Plus className="h-4 w-4" />
-          Create New Trip{selectedIds.size > 0 ? ` (${selectedIds.size} selected)` : ''}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedIds.size > 0 && (
+            <button
+              type="button"
+              disabled={deletingBulk}
+              onClick={handleBulkDelete}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+            >
+              {deletingBulk ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              Delete Selected ({selectedIds.size})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleOpenCreateTrip}
+            className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-extrabold shadow-md transition ${
+              selectedIds.size > 0
+                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-500/25 hover:opacity-95'
+                : 'bg-slate-900 text-white hover:bg-slate-800'
+            }`}
+          >
+            <Plus className="h-4 w-4" />
+            Create Auto Trip{selectedIds.size > 0 ? ` (${selectedIds.size} selected)` : ''}
+          </button>
+        </div>
       </div>
 
       {/* Search, Filters & Selection Controls */}
@@ -316,9 +358,9 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
             <div className="rounded-2xl border border-dashed border-slate-200 py-12 text-center text-xs text-slate-500">
               {transfers.length === 0 ? (
                 <>
-                  No devotees transferred yet. Go to{' '}
-                  <strong>Parcel Care → Local Seva</strong>, select devotees, and click{' '}
-                  <strong>Transfer to Smart Delivery</strong>.
+                  No devotees sent yet. Go to{' '}
+                  <strong>Parcel Care → Local Seva / All Parcels</strong>, select devotees, and click{' '}
+                  <strong>Send to Smart Delivery</strong>.
                 </>
               ) : (
                 'No matching devotees for the current search/filter.'
@@ -464,7 +506,7 @@ export default function SmartDeliveryDashboard({ onTripCreated, onOpenTrip }) {
                           title="Remove from Smart Delivery queue"
                         >
                           <Trash2 className="h-3 w-3" />
-                          Remove
+                          Delete
                         </button>
                       </td>
                     </tr>

@@ -134,19 +134,18 @@ function computeSessionStats(session, stops) {
 }
 
 async function fetchFullSession(db, sessionId) {
-  const [sessRes, stopsRes, histRes] = await Promise.all([
-    db.query('SELECT * FROM delivery_sessions WHERE id = $1', [sessionId]),
-    db.query(
-      'SELECT * FROM delivery_stops WHERE session_id = $1 ORDER BY sequence_order ASC, id ASC',
-      [sessionId]
-    ),
-    db.query(
-      'SELECT * FROM delivery_history_logs WHERE session_id = $1 ORDER BY event_at DESC, id DESC LIMIT 100',
-      [sessionId]
-    ),
-  ]);
+  const sessRes = await db.query('SELECT * FROM delivery_sessions WHERE id = $1', [sessionId]);
   const session = sessRes.rows[0];
   if (!session) return null;
+
+  const stopsRes = await db.query(
+    'SELECT * FROM delivery_stops WHERE session_id = $1 ORDER BY sequence_order ASC, id ASC',
+    [sessionId]
+  );
+  const histRes = await db.query(
+    'SELECT * FROM delivery_history_logs WHERE session_id = $1 ORDER BY event_at DESC, id DESC LIMIT 100',
+    [sessionId]
+  );
 
   const stops = stopsRes.rows;
   const currentStop =
@@ -1572,27 +1571,26 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
   }
 
   async function fetchFullSmartTrip(q, tripId) {
-    const [tripRes, membersRes] = await Promise.all([
-      q.query('SELECT * FROM smart_delivery_trips WHERE id = $1', [tripId]),
-      q.query(
-        `SELECT td.*,
-                t.parcel_code,
-                t.devotee_code,
-                t.area,
-                t.sub_area,
-                t.pin_code,
-                t.parcel_category,
-                t.occasion,
-                t.whatsapp_no
-           FROM smart_delivery_trip_devotees td
-           LEFT JOIN smart_delivery_transfers t ON t.id = td.transfer_id
-          WHERE td.trip_id = $1
-          ORDER BY td.sequence_order ASC, td.id ASC`,
-        [tripId]
-      ),
-    ]);
+    const tripRes = await q.query('SELECT * FROM smart_delivery_trips WHERE id = $1', [tripId]);
     const trip = tripRes.rows[0];
     if (!trip) return null;
+
+    const membersRes = await q.query(
+      `SELECT td.*,
+              t.parcel_code,
+              t.devotee_code,
+              t.area,
+              t.sub_area,
+              t.pin_code,
+              t.parcel_category,
+              t.occasion,
+              t.whatsapp_no
+         FROM smart_delivery_trip_devotees td
+         LEFT JOIN smart_delivery_transfers t ON t.id = td.transfer_id
+        WHERE td.trip_id = $1
+        ORDER BY td.sequence_order ASC, td.id ASC`,
+      [tripId]
+    );
     const members = membersRes.rows;
     const nextDestination = members.find((m) => m.delivery_status === 'Pending') || null;
     return { trip, members, nextDestination };
@@ -2354,6 +2352,25 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  // Bulk delete selected records from Smart Delivery transferred queue (never deletes original Parcel/Devotee records)
+  router.post('/transfers/bulk-delete', async (req, res, next) => {
+    try {
+      const ids = Array.isArray(req.body?.ids)
+        ? [...new Set(req.body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+        : [];
+      if (ids.length === 0) {
+        return res.status(400).json({ error: 'Select one or more devotees to delete.' });
+      }
+      const del = await db.query(
+        'DELETE FROM smart_delivery_transfers WHERE id = ANY($1::int[]) RETURNING id',
+        [ids]
+      );
+      res.json({ ok: true, deletedCount: del.rowCount || 0 });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // List all automated Smart Delivery trips
   router.get('/trips', async (_req, res, next) => {
     try {
@@ -2476,7 +2493,102 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
-  // Create New Trip (idempotent + transactional + blocks unresolved coords unless fixed)
+  async function createAutoSessionFromTrip(q, trip, members, user) {
+    if (trip.session_id) {
+      const existing = await fetchFullSession(q, trip.session_id);
+      if (existing) return existing;
+    }
+
+    const startLat = hasValidCoords({ latitude: trip.start_lat, longitude: trip.start_lng })
+      ? Number(trip.start_lat)
+      : DEFAULT_ORIGIN.lat;
+    const startLng = hasValidCoords({ latitude: trip.start_lat, longitude: trip.start_lng })
+      ? Number(trip.start_lng)
+      : DEFAULT_ORIGIN.lng;
+    const startLabel = trip.start_label || DEFAULT_ORIGIN.label;
+
+    const sessRes = await q.query(
+      `INSERT INTO delivery_sessions
+         (title, status, volunteer_id, volunteer_name, start_lat, start_lng, start_label,
+          current_lat, current_lng, total_distance_m, remaining_distance_m, remaining_duration_s,
+          routing_provider, optimization_algorithm, route_geometry, created_by, created_by_name)
+       VALUES ($1,'draft',$2,$3,$4,$5,$6,$4,$5,$7,$8,$9,$10,$11,$12::jsonb,$2,$3)
+       RETURNING *`,
+      [
+        trip.trip_name || `Smart Delivery (${String(trip.trip_date || '').slice(0, 10)})`,
+        user?.id || null,
+        user?.name || user?.username || null,
+        startLat,
+        startLng,
+        startLabel,
+        Number(trip.total_distance_m) || 0,
+        Number(trip.remaining_distance_m ?? trip.total_distance_m) || 0,
+        Number(trip.remaining_duration_s ?? trip.total_duration_s) || 0,
+        trip.routing_provider || 'osrm',
+        trip.optimization_algorithm || 'held-karp',
+        JSON.stringify(trip.route_geometry || []),
+      ]
+    );
+
+    const sess = sessRes.rows[0];
+    const datePart = String(trip.trip_date || new Date().toISOString().slice(0, 10))
+      .slice(0, 10)
+      .replace(/-/g, '');
+    const sessionCode = `DLV-${datePart}-${String(sess.id).padStart(3, '0')}`;
+    await q.query('UPDATE delivery_sessions SET session_code = $1 WHERE id = $2', [
+      sessionCode,
+      sess.id,
+    ]);
+
+    for (let i = 0; i < members.length; i += 1) {
+      const m = members[i];
+      const stopStatus =
+        m.delivery_status === 'Delivered'
+          ? 'delivered'
+          : m.delivery_status === 'Not Delivered'
+          ? 'skipped'
+          : 'pending';
+      const hasCoords = hasValidCoords({ latitude: m.latitude, longitude: m.longitude });
+      await q.query(
+        `INSERT INTO delivery_stops
+           (session_id, devotee_id, parcel_id, devotee_name, phone, address, city,
+            latitude, longitude, geocode_status, formatted_address, parcel_details,
+            parcel_count, special_instructions, status, sequence_order,
+            distance_from_prev_m, duration_from_prev_s, delivery_notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        [
+          sess.id,
+          m.devotee_id || null,
+          m.parcel_id || null,
+          m.devotee_name || 'Devotee',
+          m.phone || '—',
+          m.address || m.city || 'Address not specified',
+          m.city || null,
+          hasCoords ? Number(m.latitude) : null,
+          hasCoords ? Number(m.longitude) : null,
+          hasCoords ? m.geocode_status || 'geocoded' : 'pending',
+          m.address || null,
+          m.parcel_category || m.parcel_code || 'Prasadam & Spiritual Books',
+          1,
+          m.occasion || null,
+          stopStatus,
+          m.sequence_order || i + 1,
+          Number(m.distance_from_prev_m) || 0,
+          Number(m.duration_from_prev_s) || 0,
+          m.delivery_notes || null,
+        ]
+      );
+    }
+
+    await q.query('UPDATE smart_delivery_trips SET session_id = $1 WHERE id = $2', [
+      sess.id,
+      trip.id,
+    ]);
+
+    return fetchFullSession(q, sess.id);
+  }
+
+  // Create New Trip (idempotent + transactional + creates linked live Auto Trip session)
   router.post('/trips', async (req, res, next) => {
     try {
       const {
@@ -2499,7 +2611,10 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
         if (existingIdem.rows[0]?.id) {
           const fullExisting = await fetchFullSmartTrip(db, existingIdem.rows[0].id);
           if (fullExisting) {
-            return res.status(200).json({ ...fullExisting, deduplicated: true });
+            const sessionPayload = fullExisting.trip?.session_id
+              ? await fetchFullSession(db, fullExisting.trip.session_id)
+              : null;
+            return res.status(200).json({ ...fullExisting, sessionPayload, deduplicated: true });
           }
         }
       }
@@ -2659,6 +2774,14 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
               .catch(() => {});
           }
 
+          const fullCreated = await fetchFullSmartTrip(client, trip.id);
+          const sessionPayload = await createAutoSessionFromTrip(
+            client,
+            fullCreated.trip,
+            fullCreated.members,
+            req.user
+          );
+
           await logAudit(
             client,
             req.user,
@@ -2668,7 +2791,7 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
             `Scheduled Smart Delivery trip ${tripCode} (${cleanName}) with ${orderedWithEtas.length} devotee(s)`
           );
 
-          return fetchFullSmartTrip(client, trip.id);
+          return { ...fullCreated, sessionPayload };
         });
       } catch (txErr) {
         if (cleanIdemKey && txErr?.code === '23505') {
@@ -2678,7 +2801,12 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
           );
           if (dupRow.rows[0]?.id) {
             const fullDup = await fetchFullSmartTrip(db, dupRow.rows[0].id);
-            if (fullDup) return res.status(200).json({ ...fullDup, deduplicated: true });
+            if (fullDup) {
+              const sessionPayload = fullDup.trip?.session_id
+                ? await fetchFullSession(db, fullDup.trip.session_id)
+                : null;
+              return res.status(200).json({ ...fullDup, sessionPayload, deduplicated: true });
+            }
           }
         }
         throw txErr;
@@ -2688,6 +2816,21 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
         return res.status(200).json(full);
       }
       res.status(201).json(full);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Open or create the full Auto Trip live session for a scheduled trip
+  router.post('/trips/:id/open-session', async (req, res, next) => {
+    try {
+      const tripId = Number(req.params.id);
+      const existing = await fetchFullSmartTrip(db, tripId);
+      if (!existing) return res.status(404).json({ error: 'Trip not found' });
+      const sessionPayload = await runInTransaction(async (client) =>
+        createAutoSessionFromTrip(client, existing.trip, existing.members, req.user)
+      );
+      res.json({ sessionPayload });
     } catch (err) {
       next(err);
     }

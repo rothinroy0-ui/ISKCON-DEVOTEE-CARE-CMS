@@ -278,7 +278,7 @@ export default function App() {
                   hasPermission(user, 'seva_view')) && (
                   <SmartDelivery
                     user={user}
-                    initialTab={route.subTab || 'live'}
+                    initialTab={route.subTab || 'queue'}
                     onTabChange={handleSmartDeliveryTabChange}
                   />
                 )}

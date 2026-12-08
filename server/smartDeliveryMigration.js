@@ -16,8 +16,8 @@ async function ensureSmartDeliverySchema(db) {
          to_regclass('public.smart_delivery_trip_devotees') AS has_trip_devotees,
          EXISTS (
            SELECT 1 FROM information_schema.columns
-           WHERE table_schema = 'public' AND table_name = 'smart_delivery_trips' AND column_name = 'idempotency_key'
-         ) AS has_trip_v2`
+           WHERE table_schema = 'public' AND table_name = 'smart_delivery_trips' AND column_name = 'session_id'
+         ) AS has_trip_v3`
     )
     .catch(() => ({
       rows: [
@@ -28,7 +28,7 @@ async function ensureSmartDeliverySchema(db) {
           has_transfers: null,
           has_trips: null,
           has_trip_devotees: null,
-          has_trip_v2: false,
+          has_trip_v3: false,
         },
       ],
     }));
@@ -41,7 +41,7 @@ async function ensureSmartDeliverySchema(db) {
     row.has_transfers &&
     row.has_trips &&
     row.has_trip_devotees &&
-    row.has_trip_v2
+    row.has_trip_v3
   ) {
     return;
   }
@@ -253,7 +253,8 @@ async function ensureSmartDeliverySchema(db) {
       ADD COLUMN IF NOT EXISTS covered_distance_m INTEGER NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS remaining_distance_m INTEGER NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS remaining_duration_s INTEGER NOT NULL DEFAULT 0,
-      ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+      ADD COLUMN IF NOT EXISTS idempotency_key TEXT,
+      ADD COLUMN IF NOT EXISTS session_id INTEGER REFERENCES delivery_sessions(id) ON DELETE SET NULL;
 
     ALTER TABLE smart_delivery_trip_devotees
       ADD COLUMN IF NOT EXISTS estimated_arrival_at TIMESTAMPTZ;

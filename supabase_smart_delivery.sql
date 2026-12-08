@@ -171,7 +171,8 @@ ALTER TABLE smart_delivery_trips
   ADD COLUMN IF NOT EXISTS covered_distance_m INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS remaining_distance_m INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS remaining_duration_s INTEGER NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+  ADD COLUMN IF NOT EXISTS idempotency_key TEXT,
+  ADD COLUMN IF NOT EXISTS session_id INTEGER REFERENCES delivery_sessions(id) ON DELETE SET NULL;
 
 ALTER TABLE smart_delivery_trip_devotees
   ADD COLUMN IF NOT EXISTS estimated_arrival_at TIMESTAMPTZ;

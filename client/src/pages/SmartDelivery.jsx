@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmModal';
 import { TEMPLE } from '../utils/geo';
 import DeliveryMap from '../components/smartDelivery/DeliveryMap';
 import DevoteeStopModal from '../components/smartDelivery/DevoteeStopModal';
@@ -129,8 +130,9 @@ function stopLabel(status) {
   return 'Pending';
 }
 
-export default function SmartDelivery({ user, initialTab = 'live', onTabChange }) {
+export default function SmartDelivery({ user, initialTab = 'queue', onTabChange }) {
   const toast = useToast();
+  const confirm = useConfirm();
 
   // Sessions & active session state
   const [sessions, setSessions] = useState([]);
@@ -139,9 +141,9 @@ export default function SmartDelivery({ user, initialTab = 'live', onTabChange }
   const [busyAction, setBusyAction] = useState('');
 
   // UI view state (synced with URL)
-  const validTabs = ['live', 'devotees', 'history', 'analytics', 'queue', 'trips'];
+  const validTabs = ['queue', 'live', 'devotees', 'history', 'analytics', 'trips'];
   const [activeTab, setActiveTab] = useState(() =>
-    validTabs.includes(initialTab) ? initialTab : 'live'
+    validTabs.includes(initialTab) ? initialTab : 'queue'
   );
   const [selectedTripId, setSelectedTripId] = useState(() => {
     try {
@@ -636,6 +638,41 @@ export default function SmartDelivery({ user, initialTab = 'live', onTabChange }
     }
   };
 
+  const handleDeleteSession = async () => {
+    if (!session) return;
+    const ok = await confirm({
+      title: `Delete Delivery Session "${session.title}"?`,
+      message:
+        'Delete this Auto Trip session and its stops from Smart Delivery? Original Parcel Care and Devotee records remain untouched.',
+      confirmText: 'Delete Session',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setBusyAction('delete-session');
+    try {
+      await apiRequest(`/api/smart-delivery/sessions/${session.id}`, {
+        method: 'DELETE',
+      });
+      toast.info(`Deleted session "${session.title}".`);
+      const remaining = sessions.filter((s) => s.id !== session.id);
+      setSessions(remaining);
+      if (remaining[0]) {
+        await loadSessionById(remaining[0].id, { syncUrl: false });
+      } else {
+        setActiveData(null);
+        try {
+          localStorage.removeItem(LAST_SESSION_KEY);
+        } catch {
+          // ignore
+        }
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete delivery session');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   const handleCompleteSession = async () => {
     if (!session) return;
     setBusyAction('complete');
@@ -889,19 +926,21 @@ export default function SmartDelivery({ user, initialTab = 'live', onTabChange }
               New Session
             </button>
 
-            <button
-              type="button"
-              disabled={busyAction === 'demo'}
-              onClick={() => handleCreateSession({ seedSample: true })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 disabled:opacity-60"
-            >
-              {busyAction === 'demo' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              Load 6 Sample Devotees
-            </button>
+            {session && (
+              <button
+                type="button"
+                disabled={busyAction === 'delete-session'}
+                onClick={handleDeleteSession}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+              >
+                {busyAction === 'delete-session' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Delete Session
+              </button>
+            )}
           </div>
         </div>
 
@@ -964,12 +1003,12 @@ export default function SmartDelivery({ user, initialTab = 'live', onTabChange }
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-2 shadow-sm ring-1 ring-slate-200/80">
         <div className="flex flex-wrap gap-1.5">
           {[
-            { id: 'live', label: 'Live Delivery & Map', icon: Navigation },
+            { id: 'queue', label: 'Transferred Devotees', icon: Package },
+            { id: 'live', label: 'Auto Trip & Live Map', icon: Navigation },
             { id: 'devotees', label: `Devotee Management (${stops.length})`, icon: Users },
             { id: 'history', label: 'Delivery History', icon: History },
             { id: 'analytics', label: 'Route Breakdown', icon: BarChart3 },
-            { id: 'queue', label: 'Transferred Devotees', icon: Package },
-            { id: 'trips', label: 'Trips & Route Details', icon: RouteIcon },
+            { id: 'trips', label: 'Scheduled Trips', icon: RouteIcon },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1037,7 +1076,21 @@ export default function SmartDelivery({ user, initialTab = 'live', onTabChange }
       {/* TAB A: TRANSFERRED DEVOTEES DASHBOARD (Default) */}
       {activeTab === 'queue' && (
         <SmartDeliveryDashboard
-          onTripCreated={(trip) => selectTripAndOpen(trip.id)}
+          onTripCreated={(payload) => {
+            if (payload?.trip?.id) {
+              setSelectedTripId(payload.trip.id);
+            }
+            if (payload?.sessionPayload?.session) {
+              applySessionPayload(payload.sessionPayload);
+              setActiveTab('live');
+              onTabChangeRef.current?.(
+                'live',
+                buildUrlQuery(payload.sessionPayload.session.id, historyFilter, 'live')
+              );
+            } else if (payload?.trip?.id) {
+              selectTripAndOpen(payload.trip.id);
+            }
+          }}
           onOpenTrip={(tripId) => selectTripAndOpen(tripId)}
         />
       )}
@@ -1051,6 +1104,16 @@ export default function SmartDelivery({ user, initialTab = 'live', onTabChange }
             onTabChange?.('trips', buildUrlQuery(activeData?.session?.id, historyFilter, 'trips', id), {
               replace: true,
             });
+          }}
+          onOpenAutoTrip={(sessionPayload) => {
+            if (sessionPayload?.session) {
+              applySessionPayload(sessionPayload);
+              setActiveTab('live');
+              onTabChangeRef.current?.(
+                'live',
+                buildUrlQuery(sessionPayload.session.id, historyFilter, 'live')
+              );
+            }
           }}
         />
       )}
@@ -1073,11 +1136,11 @@ export default function SmartDelivery({ user, initialTab = 'live', onTabChange }
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <button
                   type="button"
-                  onClick={() => handleCreateSession({ seedSample: true })}
+                  onClick={() => selectTab('queue')}
                   className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-md hover:bg-blue-700"
                 >
-                  <Sparkles className="h-4 w-4" />
-                  Try Demo with 6 Sample Devotees
+                  <Package className="h-4 w-4" />
+                  Select from Transferred Devotees
                 </button>
                 <button
                   type="button"

@@ -82,7 +82,7 @@ function getOptionalGps(timeoutMs = 3500) {
   });
 }
 
-export default function SmartTripsView({ selectedTripId = null, onSelectTripId }) {
+export default function SmartTripsView({ selectedTripId = null, onSelectTripId, onOpenAutoTrip }) {
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -216,6 +216,24 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
       }
     } catch (err) {
       toast.error(err.message || 'Failed to update delivery status');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleOpenInAutoTrip = async () => {
+    if (!tripDetail?.trip) return;
+    setBusy('open-auto');
+    try {
+      const res = await apiRequest(`/api/smart-delivery/trips/${tripDetail.trip.id}/open-session`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (res?.sessionPayload) {
+        onOpenAutoTrip?.(res.sessionPayload);
+      }
+    } catch (err) {
+      toast.error(err.message || 'Could not open trip in Auto Trip');
     } finally {
       setBusy('');
     }
@@ -579,6 +597,21 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId }
 
                 {/* Start Trip, Complete Trip, Re-Optimize, Delete Trip */}
                 <div className="flex flex-wrap items-center gap-2">
+                  {onOpenAutoTrip && (
+                    <button
+                      type="button"
+                      disabled={busy === 'open-auto'}
+                      onClick={handleOpenInAutoTrip}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 disabled:opacity-60"
+                    >
+                      {busy === 'open-auto' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Navigation className="h-3.5 w-3.5" />
+                      )}
+                      Open Live Auto Trip
+                    </button>
+                  )}
                   {trip.status === 'Planned' && (
                     <button
                       type="button"

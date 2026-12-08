@@ -44,7 +44,6 @@ import {
   parcelStatusForStorage,
 } from '../utils/parcelStatus';
 import BulkEditParcelsModal from '../components/BulkEditParcelsModal';
-import LocalTripPlanner from '../components/LocalTripPlanner';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import {
   TEMPLE,
@@ -437,35 +436,13 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
 
   // Local Home Delivery uses status/location filters.
   const localMode = methodFilter === 'self_delivery';
-  const [localSubTab, setLocalSubTab] = useState(() => {
-    try {
-      if (initialSubTab === 'trip-plan') return 'trip_plan';
-      const sub = new URLSearchParams(window.location.search).get('sub');
-      if (sub === 'trip_plan') return 'trip_plan';
-    } catch {
-      // ignore
-    }
-    return 'list';
-  }); // 'list' | 'trip_plan'
 
-  useEffect(() => {
-    if (initialSubTab === 'trip-plan') {
-      setMethodFilter('self_delivery');
-      setLocalSubTab('trip_plan');
-    } else if (initialSubTab === null) {
-      const sub = new URLSearchParams(window.location.search).get('sub');
-      if (sub !== 'trip_plan') setLocalSubTab('list');
-    }
-  }, [initialSubTab]);
-
-  const syncParcelUrl = (nextMethod, nextSubTab) => {
+  const syncParcelUrl = (nextMethod) => {
     const sp = new URLSearchParams();
     if (nextMethod && nextMethod !== defaultMethodFilter) {
       sp.set('method', nextMethod);
     }
-    const subSlug =
-      nextMethod === 'self_delivery' && nextSubTab === 'trip_plan' ? 'trip-plan' : null;
-    onSubTabChange?.(subSlug, sp);
+    onSubTabChange?.(null, sp);
   };
 
   // Selection & Bulk Assignment
@@ -1273,7 +1250,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
             onClick={() => {
               setMethodFilter('all');
               setSelectedIds(new Set());
-              syncParcelUrl('all', localSubTab);
+              syncParcelUrl('all');
             }}
             className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'all'
@@ -1321,7 +1298,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
               setMethodFilter('self_delivery');
               setStatusFilter('all');
               setSelectedIds(new Set());
-              syncParcelUrl('self_delivery', localSubTab);
+              syncParcelUrl('self_delivery');
             }}
             className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'self_delivery'
@@ -1346,7 +1323,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                     methodFilter === 'self_delivery' ? 'text-emerald-100' : 'text-slate-500'
                   }`}
                 >
-                  Home Delivery &amp; Trip Plan
+                  Home Delivery
                 </div>
               </div>
             </div>
@@ -1368,7 +1345,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
             onClick={() => {
               setMethodFilter('delhivery');
               setSelectedIds(new Set());
-              syncParcelUrl('delhivery', localSubTab);
+              syncParcelUrl('delhivery');
             }}
             className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
               methodFilter === 'delhivery'
@@ -1410,73 +1387,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
         )}
       </div>
 
-      {/* Local Seva Sub-Navigation: Parcel List | Trip Plan */}
-      {methodFilter === 'self_delivery' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-2.5 shadow-sm ring-1 ring-emerald-200/80">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setLocalSubTab('list');
-                syncParcelUrl(methodFilter, 'list');
-              }}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-                localSubTab === 'list'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <Bike className="h-3.5 w-3.5" />
-              Local Parcels ({durgapurCareCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setLocalSubTab('trip_plan');
-                syncParcelUrl(methodFilter, 'trip_plan');
-              }}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-                localSubTab === 'trip_plan'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-100'
-              }`}
-            >
-              <RouteIcon className="h-3.5 w-3.5" />
-              Trip Plan ({trips.length})
-            </button>
-          </div>
-          {localSubTab === 'list' && selectedIds.size > 0 && canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setLocalSubTab('trip_plan');
-                syncParcelUrl(methodFilter, 'trip_plan');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700"
-            >
-              <RouteIcon className="h-3.5 w-3.5" />
-              Build Trip Plan ({selectedIds.size} selected)
-            </button>
-          )}
-        </div>
-      )}
-
-      {methodFilter === 'self_delivery' && localSubTab === 'trip_plan' ? (
-        <LocalTripPlanner
-          parcels={parcels}
-          trips={trips}
-          volunteers={volunteers}
-          selectedIds={selectedIds}
-          locationMap={locationMap}
-          canEdit={canEdit}
-          onCreateTrip={handleCreateTripFromPlanner}
-          onUpdateTripStatus={handleUpdateTripStatus}
-          onUpdateParcelStatus={handleQuickStatusChange}
-          onCallStop={openCallModal}
-          onClearSelection={() => setSelectedIds(new Set())}
-        />
-      ) : (
-        <>
       {/* Parcel status cards / chips (All Parcels, Local Seva, Courier Seva) */}
       <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
         <div className="mb-2 flex items-center gap-2 px-1">
@@ -1818,7 +1728,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                       const dupes = res.skippedDuplicates || 0;
                       if (count > 0) {
                         toast.success(
-                          `${count} devotee(s) transferred to Smart Delivery${
+                          `${count} devotee(s) sent to Smart Delivery${
                             dupes ? ` (${dupes} duplicate skipped)` : ''
                           }.`
                         );
@@ -1829,7 +1739,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                       }
                       setSelectedIds(new Set());
                     } catch (err) {
-                      toast.error(err.message || 'Failed to transfer to Smart Delivery');
+                      toast.error(err.message || 'Failed to send to Smart Delivery');
                     } finally {
                       setBulkBusy(false);
                     }
@@ -1837,7 +1747,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                   className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   <Navigation className="h-3.5 w-3.5" />
-                  TRANSFER TO SMART DELIVERY
+                  SEND TO SMART DELIVERY
                 </button>
                 <button
                   type="button"
@@ -1862,16 +1772,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                   <PhoneCall className="h-3.5 w-3.5" />
                   SEND TO PRE-CALLING
                 </button>
-                {methodFilter === 'self_delivery' && (
-                  <button
-                    type="button"
-                    onClick={() => setLocalSubTab('trip_plan')}
-                    className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-                  >
-                    <RouteIcon className="h-3.5 w-3.5" />
-                    CREATE TRIP PLAN
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set())}
@@ -2281,8 +2181,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
             )}
           </div>
         </div>
-        </>
-      )}
 
       {scanOpen && (
         <div className="fixed inset-0 z-[68] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
