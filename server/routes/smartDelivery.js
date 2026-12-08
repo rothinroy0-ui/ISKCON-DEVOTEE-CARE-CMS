@@ -1142,6 +1142,8 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
         actorName: req.user.name || req.user.username,
       });
 
+      await syncSessionToLinkedTrip(db, sessionId, null, null, 'In Progress');
+
       res.json(full);
     } catch (err) {
       next(err);
@@ -1239,6 +1241,8 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
         ]
       );
 
+      await syncSessionToLinkedTrip(db, sessionId, stop, 'Delivered', null);
+
       await logDeliveryEvent(db, {
         sessionId,
         stopId,
@@ -1275,6 +1279,7 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
             WHERE id = $1`,
           [sessionId]
         );
+        await syncSessionToLinkedTrip(db, sessionId, null, null, 'Completed');
         const completedSession = await fetchFullSession(db, sessionId);
         return res.json(completedSession);
       }
@@ -1317,6 +1322,8 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
           WHERE id = $2`,
         [String(reason || '').trim(), stopId]
       );
+
+      await syncSessionToLinkedTrip(db, sessionId, stop, 'Not Delivered', null);
 
       await logDeliveryEvent(db, {
         sessionId,
@@ -1462,6 +1469,7 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
           WHERE id = $1`,
         [sessionId]
       );
+      await syncSessionToLinkedTrip(db, sessionId, null, null, 'Completed');
       const full = await fetchFullSession(db, sessionId);
       if (!full) return res.status(404).json({ error: 'Delivery session not found' });
       res.json(full);
@@ -1571,7 +1579,10 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
   }
 
   async function fetchFullSmartTrip(q, tripId) {
-    const tripRes = await q.query('SELECT * FROM smart_delivery_trips WHERE id = $1', [tripId]);
+    const tripRes = await q.query(
+      "SELECT *, TO_CHAR(trip_date, 'YYYY-MM-DD') AS trip_date_str FROM smart_delivery_trips WHERE id = $1",
+      [tripId]
+    );
     const trip = tripRes.rows[0];
     if (!trip) return null;
 
@@ -2371,11 +2382,83 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  // Sync delivery session updates back into linked Smart Delivery Trip Lots & Transfers
+  async function syncSessionToLinkedTrip(
+    q,
+    sessionId,
+    stop = null,
+    nextDeliveryStatus = null,
+    tripStatusOverride = null
+  ) {
+    try {
+      const tripRes = await q.query(
+        'SELECT id, status FROM smart_delivery_trips WHERE session_id = $1',
+        [sessionId]
+      );
+      if (tripRes.rows.length === 0) return;
+
+      const tripIds = tripRes.rows.map((r) => r.id);
+      if (stop && nextDeliveryStatus) {
+        for (const tid of tripIds) {
+          await q.query(
+            `UPDATE smart_delivery_trip_devotees
+                SET delivery_status = $1,
+                    delivery_notes = COALESCE(NULLIF($2, ''), delivery_notes),
+                    delivered_at = CASE WHEN $1 = 'Delivered' THEN COALESCE(delivered_at, NOW()) ELSE NULL END,
+                    updated_at = NOW()
+              WHERE trip_id = $3
+                AND (
+                  (parcel_id IS NOT NULL AND parcel_id = $4)
+                  OR (devotee_id IS NOT NULL AND devotee_id = $5)
+                  OR LOWER(devotee_name) = LOWER($6)
+                )`,
+            [
+              nextDeliveryStatus,
+              stop.delivery_notes || '',
+              tid,
+              stop.parcel_id || -1,
+              stop.devotee_id || -1,
+              stop.devotee_name || '',
+            ]
+          );
+        }
+
+        if (stop.parcel_id || stop.devotee_id) {
+          await q.query(
+            `UPDATE smart_delivery_transfers
+                SET delivery_status = $1,
+                    updated_at = NOW()
+              WHERE (parcel_id IS NOT NULL AND parcel_id = $2)
+                 OR (parcel_id IS NULL AND devotee_id IS NOT NULL AND devotee_id = $3)`,
+            [nextDeliveryStatus, stop.parcel_id || -1, stop.devotee_id || -1]
+          );
+        }
+      }
+
+      if (tripStatusOverride) {
+        for (const tid of tripIds) {
+          await q.query(
+            `UPDATE smart_delivery_trips
+                SET status = $1,
+                    started_at = CASE WHEN $1 = 'In Progress' THEN COALESCE(started_at, NOW()) ELSE started_at END,
+                    completed_at = CASE WHEN $1 = 'Completed' THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
+                    updated_at = NOW()
+              WHERE id = $2`,
+            [tripStatusOverride, tid]
+          );
+        }
+      }
+    } catch (err) {
+      console.error('syncSessionToLinkedTrip warning:', err?.message);
+    }
+  }
+
   // List all automated Smart Delivery trips
   router.get('/trips', async (_req, res, next) => {
     try {
       const result = await db.query(`
         SELECT t.*,
+               TO_CHAR(t.trip_date, 'YYYY-MM-DD') AS trip_date_str,
                COUNT(td.id)::int AS member_count,
                COUNT(td.id) FILTER (WHERE td.delivery_status = 'Delivered')::int AS delivered_count,
                COUNT(td.id) FILTER (WHERE td.delivery_status = 'Pending')::int AS pending_count,
@@ -2389,6 +2472,115 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
            t.id DESC
       `);
       res.json({ trips: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Lot-wise Delivery History & Date-wise Trips Summary across all Trips/Lots
+  router.get('/trips/lot-history', async (req, res, next) => {
+    try {
+      const { dateFrom, dateTo } = req.query || {};
+      const where = [];
+      const params = [];
+      if (dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(String(dateFrom))) {
+        params.push(String(dateFrom));
+        where.push(`t.trip_date >= $${params.length}::date`);
+      }
+      if (dateTo && /^\d{4}-\d{2}-\d{2}$/.test(String(dateTo))) {
+        params.push(String(dateTo));
+        where.push(`t.trip_date <= $${params.length}::date`);
+      }
+      const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+
+      const tripsRes = await db.query(
+        `SELECT t.*,
+                TO_CHAR(t.trip_date, 'YYYY-MM-DD') AS trip_date_str,
+                COUNT(td.id)::int AS member_count,
+                COUNT(td.id) FILTER (WHERE td.delivery_status = 'Delivered')::int AS delivered_count,
+                COUNT(td.id) FILTER (WHERE td.delivery_status = 'Pending')::int AS pending_count,
+                COUNT(td.id) FILTER (WHERE td.delivery_status = 'Not Delivered')::int AS not_delivered_count
+           FROM smart_delivery_trips t
+           LEFT JOIN smart_delivery_trip_devotees td ON td.trip_id = t.id
+          ${whereSql}
+          GROUP BY t.id
+          ORDER BY t.trip_date DESC, t.id DESC`,
+        params
+      );
+
+      const lots = tripsRes.rows;
+      const tripIds = lots.map((l) => l.id);
+      let membersByTrip = new Map();
+
+      if (tripIds.length > 0) {
+        const memRes = await db.query(
+          `SELECT td.*,
+                  t.parcel_code,
+                  t.devotee_code,
+                  t.parcel_category
+             FROM smart_delivery_trip_devotees td
+             LEFT JOIN smart_delivery_transfers t ON t.id = td.transfer_id
+            WHERE td.trip_id = ANY($1::int[])
+            ORDER BY td.trip_id ASC, td.sequence_order ASC, td.id ASC`,
+          [tripIds]
+        );
+        for (const row of memRes.rows) {
+          if (!membersByTrip.has(row.trip_id)) membersByTrip.set(row.trip_id, []);
+          membersByTrip.get(row.trip_id).push(row);
+        }
+      }
+
+      const dayMap = new Map();
+      const enrichedLots = lots.map((lot) => {
+        const dateKey =
+          lot.trip_date_str ||
+          (lot.trip_date instanceof Date
+            ? lot.trip_date.toISOString().slice(0, 10)
+            : String(lot.trip_date || '').slice(0, 10));
+        const lotMembers = membersByTrip.get(lot.id) || [];
+        const item = {
+          ...lot,
+          trip_date_str: dateKey,
+          members: lotMembers,
+        };
+
+        if (!dayMap.has(dateKey)) {
+          dayMap.set(dateKey, {
+            date: dateKey,
+            trip_count: 0,
+            total_devotees: 0,
+            delivered_count: 0,
+            pending_count: 0,
+            not_delivered_count: 0,
+            total_distance_m: 0,
+            trips: [],
+          });
+        }
+        const agg = dayMap.get(dateKey);
+        agg.trip_count += 1;
+        agg.total_devotees += Number(lot.member_count || lot.total_devotees || 0);
+        agg.delivered_count += Number(lot.delivered_count || 0);
+        agg.pending_count += Number(lot.pending_count || 0);
+        agg.not_delivered_count += Number(lot.not_delivered_count || 0);
+        agg.total_distance_m += Number(lot.total_distance_m || 0);
+        agg.trips.push({
+          id: lot.id,
+          trip_code: lot.trip_code,
+          trip_name: lot.trip_name,
+          status: lot.status,
+          member_count: Number(lot.member_count || 0),
+          delivered_count: Number(lot.delivered_count || 0),
+          total_distance_m: Number(lot.total_distance_m || 0),
+        });
+
+        return item;
+      });
+
+      const dailySummary = Array.from(dayMap.values()).sort((a, b) =>
+        b.date.localeCompare(a.date)
+      );
+
+      res.json({ lots: enrichedLots, dailySummary });
     } catch (err) {
       next(err);
     }
@@ -2531,9 +2723,13 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
     );
 
     const sess = sessRes.rows[0];
-    const datePart = String(trip.trip_date || new Date().toISOString().slice(0, 10))
-      .slice(0, 10)
-      .replace(/-/g, '');
+    const rawDate =
+      trip.trip_date instanceof Date
+        ? trip.trip_date.toISOString().slice(0, 10)
+        : String(trip.trip_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const datePart = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? rawDate.replace(/-/g, '')
+      : new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const sessionCode = `DLV-${datePart}-${String(sess.id).padStart(3, '0')}`;
     await q.query('UPDATE delivery_sessions SET session_code = $1 WHERE id = $2', [
       sessionCode,

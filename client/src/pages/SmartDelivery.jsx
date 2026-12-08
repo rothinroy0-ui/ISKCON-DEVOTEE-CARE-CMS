@@ -40,6 +40,7 @@ import DevoteeStopModal from '../components/smartDelivery/DevoteeStopModal';
 import BulkAddModal from '../components/smartDelivery/BulkAddModal';
 import SmartDeliveryDashboard from '../components/smartDelivery/SmartDeliveryDashboard';
 import SmartTripsView from '../components/smartDelivery/SmartTripsView';
+import LotDeliveryHistory from '../components/smartDelivery/LotDeliveryHistory';
 
 const LAST_SESSION_KEY = 'smart_delivery_active_session_id';
 
@@ -226,8 +227,6 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
   const [stopModalOpen, setStopModalOpen] = useState(false);
   const [editingStop, setEditingStop] = useState(null);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
-  const [newSessionModal, setNewSessionModal] = useState(false);
-  const [newSessionTitle, setNewSessionTitle] = useState('');
 
   // Confirmation dialogs (prevent accidental duplicate delivery / capture notes)
   const [confirmDeliverStop, setConfirmDeliverStop] = useState(null);
@@ -400,46 +399,6 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
     }
     return { lat: TEMPLE.lat, lng: TEMPLE.lng };
   }, [gpsLocation, session]);
-
-  // Session actions
-  const handleCreateSession = async ({ seedSample = false, title = '' } = {}) => {
-    setBusyAction(seedSample ? 'demo' : 'create-session');
-    try {
-      const payload = await apiRequest('/api/smart-delivery/sessions', {
-        method: 'POST',
-        body: JSON.stringify({
-          title:
-            title ||
-            (seedSample
-              ? `Sample 6-Devotee Route (${new Date().toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })})`
-              : `Prasadam Delivery — ${new Date().toLocaleDateString('en-GB', {
-                  day: '2-digit',
-                  month: 'short',
-                })}`),
-          seedSample,
-          start_lat: gpsLocation?.lat || TEMPLE.lat,
-          start_lng: gpsLocation?.lng || TEMPLE.lng,
-          start_label: gpsLocation ? 'Current GPS Start' : TEMPLE.label,
-        }),
-      });
-      applySessionPayload(payload);
-      setNewSessionModal(false);
-      setNewSessionTitle('');
-      setActiveTab('live');
-      toast.success(
-        seedSample
-          ? 'Loaded 6 sample devotees! Click "Optimize Route" to calculate the shortest road sequence.'
-          : 'Created new delivery session.'
-      );
-    } catch (err) {
-      toast.error(err.message || 'Could not create session');
-    } finally {
-      setBusyAction('');
-    }
-  };
 
   const handleOptimizeRoute = async () => {
     if (!session) return;
@@ -907,7 +866,8 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
               <select
                 value={session?.id || ''}
                 onChange={(e) => loadSessionById(Number(e.target.value), { syncUrl: true })}
-                className="max-w-[230px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+                className="max-w-[260px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+                title="Switch between created Auto Trips"
               >
                 {sessions.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -916,15 +876,6 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
                 ))}
               </select>
             )}
-
-            <button
-              type="button"
-              onClick={() => setNewSessionModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Session
-            </button>
 
             {session && (
               <button
@@ -938,7 +889,7 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
                 ) : (
                   <Trash2 className="h-3.5 w-3.5" />
                 )}
-                Delete Session
+                Delete Trip
               </button>
             )}
           </div>
@@ -1006,7 +957,7 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
             { id: 'queue', label: 'Transferred Devotees', icon: Package },
             { id: 'live', label: 'Auto Trip & Live Map', icon: Navigation },
             { id: 'devotees', label: `Devotee Management (${stops.length})`, icon: Users },
-            { id: 'history', label: 'Delivery History', icon: History },
+            { id: 'history', label: 'Delivery History (Lots & Chart)', icon: History },
             { id: 'analytics', label: 'Route Breakdown', icon: BarChart3 },
             { id: 'trips', label: 'Scheduled Trips', icon: RouteIcon },
           ].map((tab) => {
@@ -1118,8 +1069,26 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
         />
       )}
 
+      {/* TAB C: LOT-WISE DELIVERY HISTORY & DATE CHART (always available) */}
+      {activeTab === 'history' && (
+        <div className="space-y-5">
+          <LotDeliveryHistory
+            onOpenAutoTrip={(sessionPayload) => {
+              if (sessionPayload?.session) {
+                applySessionPayload(sessionPayload);
+                setActiveTab('live');
+                onTabChangeRef.current?.(
+                  'live',
+                  buildUrlQuery(sessionPayload.session.id, historyFilter, 'live')
+                );
+              }
+            }}
+          />
+        </div>
+      )}
+
       {/* LIVE DELIVERY RUNNER TABS */}
-      {['live', 'devotees', 'history', 'analytics'].includes(activeTab) && (
+      {['live', 'devotees', 'analytics'].includes(activeTab) && (
         <>
           {/* Empty State if no live runner session exists yet */}
           {!session ? (
@@ -1128,10 +1097,10 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
                 <RouteIcon className="h-8 w-8" />
               </div>
               <h2 className="mt-4 text-lg font-extrabold text-slate-900">
-                Start Your First Live Delivery Runner
+                No Active Auto Trip Selected
               </h2>
               <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-500">
-                Add devotees with delivery addresses, optimize the shortest road path, and follow step-by-step live delivery navigation.
+                Select devotees in <strong>Transferred Devotees</strong> and click <strong>Create Auto Trip</strong> to calculate the optimal road route and start live delivery navigation.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <button
@@ -1141,14 +1110,6 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
                 >
                   <Package className="h-4 w-4" />
                   Select from Transferred Devotees
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewSessionModal(true)}
-                  className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  <Plus className="h-4 w-4" />
-                  Create Empty Delivery Run
                 </button>
               </div>
             </div>
@@ -2081,49 +2042,6 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* New Session Modal */}
-      {newSessionModal && (
-        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleCreateSession({ title: newSessionTitle.trim(), seedSample: false });
-            }}
-            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-200"
-          >
-            <h3 className="text-base font-extrabold text-slate-900">
-              Create New Delivery Session
-            </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Give this delivery trip a name (e.g. Sunday Prasadam Distribution).
-            </p>
-            <input
-              type="text"
-              value={newSessionTitle}
-              onChange={(e) => setNewSessionTitle(e.target.value)}
-              placeholder="e.g. Durgapur Morning Prasadam Route"
-              className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
-            />
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNewSessionModal(false)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busyAction === 'create-session'}
-                className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-700"
-              >
-                Create Session
-              </button>
-            </div>
-          </form>
         </div>
       )}
 

@@ -21,6 +21,7 @@ import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmModal';
 import DeliveryMap from './DeliveryMap';
 import LocationFixModal from './LocationFixModal';
+import DateTripsChart from './DateTripsChart';
 
 function tripBadge(status) {
   if (status === 'Completed') return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
@@ -92,6 +93,7 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId, 
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [busy, setBusy] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedDate, setSelectedDate] = useState('');
   const [fixingMember, setFixingMember] = useState(null);
 
   const loadTrips = useCallback(async () => {
@@ -147,10 +149,54 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId, 
     }
   }, [selectedTripId]);
 
+  const dailySummary = useMemo(() => {
+    const map = new Map();
+    for (const t of trips) {
+      const dateKey = t.trip_date_str || String(t.trip_date || '').slice(0, 10) || 'Unknown';
+      if (!map.has(dateKey)) {
+        map.set(dateKey, {
+          date: dateKey,
+          trip_count: 0,
+          total_devotees: 0,
+          delivered_count: 0,
+          pending_count: 0,
+          not_delivered_count: 0,
+          total_distance_m: 0,
+          trips: [],
+        });
+      }
+      const agg = map.get(dateKey);
+      const memCnt = Number(t.member_count ?? t.total_devotees ?? 0);
+      const delCnt = Number(t.delivered_count || 0);
+      const pendCnt = Number(t.pending_count ?? Math.max(0, memCnt - delCnt));
+      const failCnt = Number(t.not_delivered_count || 0);
+      agg.trip_count += 1;
+      agg.total_devotees += memCnt;
+      agg.delivered_count += delCnt;
+      agg.pending_count += pendCnt;
+      agg.not_delivered_count += failCnt;
+      agg.total_distance_m += Number(t.total_distance_m || 0);
+      agg.trips.push({
+        id: t.id,
+        trip_code: t.trip_code,
+        trip_name: t.trip_name,
+        status: t.status,
+        member_count: memCnt,
+        delivered_count: delCnt,
+        total_distance_m: Number(t.total_distance_m || 0),
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+  }, [trips]);
+
   const filteredTrips = useMemo(() => {
-    if (statusFilter === 'all') return trips;
-    return trips.filter((t) => t.status === statusFilter);
-  }, [trips, statusFilter]);
+    return trips.filter((t) => {
+      if (statusFilter !== 'all' && t.status !== statusFilter) return false;
+      const dateKey = t.trip_date_str || String(t.trip_date || '').slice(0, 10);
+      if (selectedDate && dateKey !== selectedDate) return false;
+      return true;
+    });
+  }, [trips, statusFilter, selectedDate]);
 
   const handleStartTrip = async () => {
     if (!tripDetail?.trip) return;
@@ -425,7 +471,19 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId, 
   ).length;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+    <div className="space-y-5">
+      <DateTripsChart
+        dailySummary={dailySummary}
+        selectedDate={selectedDate}
+        onSelectDate={(d) => setSelectedDate(d)}
+        onSelectTrip={(id) => {
+          onSelectTripId?.(id);
+          loadTripDetail(id);
+        }}
+        title="Scheduled Trips by Date — Daily Overview Chart"
+      />
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       {/* Left Sidebar: Saved Trips */}
       <div className="space-y-3 lg:col-span-4">
         <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
@@ -490,7 +548,7 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId, 
                           <span className="font-mono font-bold text-slate-700">
                             {t.trip_code}
                           </span>
-                          <span>· {String(t.trip_date || '').slice(0, 10)}</span>
+                          <span>· {t.trip_date_str || String(t.trip_date || '').slice(0, 10)}</span>
                         </div>
                       </div>
                       <span
@@ -560,7 +618,7 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId, 
                   <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-600">
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                      Trip Date: <strong>{String(trip.trip_date || '').slice(0, 10)}</strong>
+                      Trip Date: <strong>{trip.trip_date_str || String(trip.trip_date || '').slice(0, 10)}</strong>
                       {trip.scheduled_time ? ` · ${trip.scheduled_time}` : ''}
                     </span>
                     <span className="inline-flex items-center gap-1">
@@ -946,6 +1004,7 @@ export default function SmartTripsView({ selectedTripId = null, onSelectTripId, 
         onClose={() => setFixingMember(null)}
         onSave={handleSaveFixedLocation}
       />
+      </div>
     </div>
   );
 }
