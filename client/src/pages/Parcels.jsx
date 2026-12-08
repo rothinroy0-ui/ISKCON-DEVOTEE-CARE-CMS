@@ -400,7 +400,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
   const canAllParcels = hasPermission(user, 'parcels');
   const canDurgapurCare = hasPermission(user, 'parcels_durgapur') || canAllParcels;
   const canCourierCare = hasPermission(user, 'parcels_courier') || canAllParcels;
-  const canParcelSeva = hasPermission(user, 'parcels_seva') || canAllParcels;
 
   const defaultMethodFilter = canAllParcels
     ? 'all'
@@ -408,15 +407,13 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
     ? 'self_delivery'
     : canCourierCare
     ? 'delhivery'
-    : canParcelSeva
-    ? 'parcel_seva'
     : 'all';
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState(() => {
     try {
       const m = new URLSearchParams(window.location.search).get('method');
-      if (m && ['all', 'self_delivery', 'delhivery', 'parcel_seva'].includes(m)) {
+      if (m && ['all', 'self_delivery', 'delhivery'].includes(m)) {
         return m;
       }
       if (initialSubTab === 'trip-plan') return 'self_delivery';
@@ -438,9 +435,8 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
   const [preCallFilter, setPreCallFilter] = useState('all');
   const [locationRows, setLocationRows] = useState([]);
 
-  // Local Home Delivery and Parcel Seva share one status/filter experience.
-  const localMode =
-    methodFilter === 'self_delivery' || methodFilter === 'parcel_seva';
+  // Local Home Delivery uses status/location filters.
+  const localMode = methodFilter === 'self_delivery';
   const [localSubTab, setLocalSubTab] = useState(() => {
     try {
       if (initialSubTab === 'trip-plan') return 'trip_plan';
@@ -718,8 +714,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
       list = list.filter((p) => p.delivery_method === 'delhivery');
     } else if (methodFilter === 'self_delivery') {
       list = list.filter((p) => p.delivery_method !== 'delhivery');
-    } else if (methodFilter === 'parcel_seva') {
-      list = list.filter((p) => Boolean(p.is_parcel_seva));
     }
     if (cityFilter !== 'all') {
       list = list.filter((p) => String(p.town_city || '').trim() === cityFilter);
@@ -1268,15 +1262,11 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
     () => parcels.filter((p) => p.delivery_method === 'delhivery').length,
     [parcels]
   );
-  const parcelSevaCount = useMemo(
-    () => parcels.filter((p) => Boolean(p.is_parcel_seva)).length,
-    [parcels]
-  );
 
   return (
     <div className="space-y-6">
-      {/* 4-Way Parcel Division: All Parcels | Local Seva | Courier Seva | Delivery Seva */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 3-Way Parcel Division: All Parcels | Local Seva | Courier Seva */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {canAllParcels && (
           <button
             type="button"
@@ -1418,53 +1408,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
             </span>
           </button>
         )}
-
-        {canParcelSeva && (
-          <button
-            type="button"
-            onClick={() => {
-              setMethodFilter('parcel_seva');
-              setSelectedIds(new Set());
-              syncParcelUrl('parcel_seva', localSubTab);
-            }}
-            className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
-              methodFilter === 'parcel_seva'
-                ? 'border-amber-500 bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md ring-2 ring-amber-500/30'
-                : 'border-slate-200 border-l-4 border-l-amber-500 bg-white text-slate-800 hover:bg-amber-50/40'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <span
-                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                  methodFilter === 'parcel_seva'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-amber-50 text-amber-600'
-                }`}
-              >
-                <Sparkles className="h-5 w-5" />
-              </span>
-              <div>
-                <div className="text-sm font-extrabold tracking-tight">Smart Delivery</div>
-                <div
-                  className={`text-[11px] font-medium ${
-                    methodFilter === 'parcel_seva' ? 'text-amber-100' : 'text-slate-500'
-                  }`}
-                >
-                  Transferred Queue
-                </div>
-              </div>
-            </div>
-            <span
-              className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
-                methodFilter === 'parcel_seva'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-amber-50 text-amber-700'
-              }`}
-            >
-              {parcelSevaCount}
-            </span>
-          </button>
-        )}
       </div>
 
       {/* Local Seva Sub-Navigation: Parcel List | Trip Plan */}
@@ -1534,7 +1477,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
         />
       ) : (
         <>
-      {/* Parcel status cards / chips (All Parcels, Local Seva, Courier Seva, Delivery Seva) */}
+      {/* Parcel status cards / chips (All Parcels, Local Seva, Courier Seva) */}
       <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/80">
         <div className="mb-2 flex items-center gap-2 px-1">
           <MapPin
@@ -1543,8 +1486,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                 ? 'text-sky-600'
                 : methodFilter === 'all'
                 ? 'text-indigo-600'
-                : methodFilter === 'parcel_seva'
-                ? 'text-amber-600'
                 : 'text-emerald-600'
             }`}
           />
@@ -1553,8 +1494,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
               ? 'Courier Delivery Status'
               : methodFilter === 'all'
               ? 'All Parcels Status'
-              : methodFilter === 'parcel_seva'
-              ? 'Smart Delivery Status'
               : 'Local Delivery Status'}
           </span>
           {localMode && (
@@ -1572,8 +1511,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                   ? 'All Courier'
                   : methodFilter === 'all'
                   ? 'All Parcels'
-                  : methodFilter === 'parcel_seva'
-                  ? 'All Transferred'
                   : 'All Local'
                 : bucket.label;
             return (

@@ -121,6 +121,12 @@ export default function App() {
     []
   );
 
+  const handleSmartDeliveryTabChange = useCallback(
+    (subTab, query, { replace = false } = {}) =>
+      navigate('smart-delivery', { subTab, query, replace }),
+    [navigate]
+  );
+
   // Sync with browser Back / Forward buttons
   useEffect(() => {
     const onPopState = () => {
@@ -272,10 +278,8 @@ export default function App() {
                   hasPermission(user, 'seva_view')) && (
                   <SmartDelivery
                     user={user}
-                    initialTab={route.subTab || 'queue'}
-                    onTabChange={(subTab, query, { replace = false } = {}) =>
-                      navigate('smart-delivery', { subTab, query, replace })
-                    }
+                    initialTab={route.subTab || 'live'}
+                    onTabChange={handleSmartDeliveryTabChange}
                   />
                 )}
               {['calling-care', 'calling-devotee', 'calling-parcel', 'calling-parcel-pre', 'calling-parcel-post'].includes(activePage) && (

@@ -129,7 +129,7 @@ function stopLabel(status) {
   return 'Pending';
 }
 
-export default function SmartDelivery({ user, initialTab = 'queue', onTabChange }) {
+export default function SmartDelivery({ user, initialTab = 'live', onTabChange }) {
   const toast = useToast();
 
   // Sessions & active session state
@@ -139,9 +139,9 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
   const [busyAction, setBusyAction] = useState('');
 
   // UI view state (synced with URL)
-  const validTabs = ['queue', 'trips', 'live', 'devotees', 'history', 'analytics'];
+  const validTabs = ['live', 'devotees', 'history', 'analytics', 'queue', 'trips'];
   const [activeTab, setActiveTab] = useState(() =>
-    validTabs.includes(initialTab) ? initialTab : 'queue'
+    validTabs.includes(initialTab) ? initialTab : 'live'
   );
   const [selectedTripId, setSelectedTripId] = useState(() => {
     try {
@@ -282,18 +282,30 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
     });
   }, []);
 
+  const onTabChangeRef = useRef(onTabChange);
+  const activeTabRef = useRef(activeTab);
+  const historyFilterRef = useRef(historyFilter);
+  const toastRef = useRef(toast);
+  onTabChangeRef.current = onTabChange;
+  activeTabRef.current = activeTab;
+  historyFilterRef.current = historyFilter;
+  toastRef.current = toast;
+
   const loadSessionById = useCallback(
     async (id, { syncUrl = false } = {}) => {
       if (!id) return;
       const payload = await apiRequest(`/api/smart-delivery/sessions/${id}`);
       applySessionPayload(payload);
       if (syncUrl) {
-        onTabChange?.(activeTab, buildUrlQuery(id, historyFilter, activeTab), {
-          replace: true,
-        });
+        const curTab = activeTabRef.current;
+        onTabChangeRef.current?.(
+          curTab,
+          buildUrlQuery(id, historyFilterRef.current, curTab),
+          { replace: true }
+        );
       }
     },
-    [applySessionPayload, onTabChange, activeTab, buildUrlQuery, historyFilter]
+    [applySessionPayload, buildUrlQuery]
   );
 
   const refreshAll = useCallback(async () => {
@@ -320,11 +332,11 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
         setActiveData(null);
       }
     } catch (err) {
-      toast.error(err.message || 'Failed to load delivery sessions');
+      toastRef.current?.error(err.message || 'Failed to load delivery sessions');
     } finally {
       setLoading(false);
     }
-  }, [loadSessionById, toast]);
+  }, [loadSessionById]);
 
   useEffect(() => {
     refreshAll();
@@ -952,12 +964,12 @@ export default function SmartDelivery({ user, initialTab = 'queue', onTabChange 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-2 shadow-sm ring-1 ring-slate-200/80">
         <div className="flex flex-wrap gap-1.5">
           {[
-            { id: 'queue', label: 'Transferred Devotees', icon: Package },
-            { id: 'trips', label: 'Trips & Route Details', icon: RouteIcon },
             { id: 'live', label: 'Live Delivery & Map', icon: Navigation },
-            { id: 'devotees', label: `Custom Stops (${stops.length})`, icon: Users },
+            { id: 'devotees', label: `Devotee Management (${stops.length})`, icon: Users },
             { id: 'history', label: 'Delivery History', icon: History },
             { id: 'analytics', label: 'Route Breakdown', icon: BarChart3 },
+            { id: 'queue', label: 'Transferred Devotees', icon: Package },
+            { id: 'trips', label: 'Trips & Route Details', icon: RouteIcon },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
