@@ -116,7 +116,7 @@ export default function Users({ currentUser, t }) {
           <div>
             <h3 className="text-base font-bold text-slate-900">{t.navUsers}</h3>
             <p className="text-xs text-slate-500">
-              Manage staff accounts & permissions (Admin, Editor, Viewer)
+              Manage staff accounts &amp; role permissions (Mobile Number login · Admin, Staff, Editor, Viewer)
             </p>
           </div>
         </div>
@@ -163,7 +163,7 @@ export default function Users({ currentUser, t }) {
                     </td>
                     <td className="px-5 py-4">
                       <div className="font-semibold text-slate-900">{u.name}</div>
-                      {u.email && <div className="text-xs text-slate-400">{u.email}</div>}
+                      {u.email && <div className="text-xs text-slate-500">{u.email}</div>}
                     </td>
                     <td className="px-5 py-4 text-slate-600">@{u.username}</td>
                     <td className="px-5 py-4">

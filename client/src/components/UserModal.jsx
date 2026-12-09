@@ -28,7 +28,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
         name: user.name || '',
         username: user.username || '',
         email: user.email || '',
-        phone: user.phone || '',
+        phone: user.phone || user.username || '',
         password: '',
         role,
         permissions: Array.isArray(user.permissions)
@@ -137,41 +137,20 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              {t.username} *
+              Mobile / WhatsApp Number (Login ID) *
             </label>
             <input
               required
-              disabled={Boolean(user)}
-              type="text"
-              value={form.username}
-              onChange={(e) => setForm({ ...form, username: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              {t.email}
-            </label>
-            <input
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Mobile / WhatsApp Number
-            </label>
-            <input
               type="tel"
+              inputMode="numeric"
               placeholder="e.g. 9876543210"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
             />
+            <p className="mt-1 text-[11px] text-slate-400">
+              10-digit mobile number used as the login username.
+            </p>
           </div>
 
           <div>
@@ -182,8 +161,22 @@ export default function UserModal({ isOpen, onClose, onSave, user, t }) {
               required={!user}
               minLength={6}
               type="password"
+              placeholder={user ? 'Leave blank to keep current password' : 'Minimum 6 characters'}
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              {t.email} <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input
+              type="email"
+              placeholder="e.g. devotee@example.com"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
             />
           </div>

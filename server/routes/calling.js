@@ -1,6 +1,7 @@
 const express = require('express');
 const { logAudit } = require('../db');
 const { ensureCallingSchema } = require('../callingMigration');
+const { normalizePhotoUrl } = require('../utils/photo');
 
 const OUTCOMES = [
   'Not Called',
@@ -26,18 +27,6 @@ function cleanText(raw) {
 function badDate(raw) {
   if (raw === undefined || raw === null || raw === '') return false;
   return !/^\d{4}-\d{2}-\d{2}$/.test(String(raw).trim());
-}
-
-function normalizePhotoUrl(raw) {
-  if (!raw) return '';
-  const s = String(raw).trim();
-  const driveMatch =
-    s.match(/drive\.google\.com\/open\?id=([^&\s]+)/i) ||
-    s.match(/drive\.google\.com\/file\/d\/([^/\s]+)/i);
-  if (driveMatch) {
-    return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w200`;
-  }
-  return s;
 }
 
 function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
@@ -661,15 +650,27 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
 
       let created = 0;
       let skipped = 0;
+      let skippedLocal = 0;
       const entries = [];
 
       for (const parcelId of parcelIds) {
         const existsParcel = await db.query(
-          'SELECT id FROM parcels WHERE id = $1 AND COALESCE(is_archived, FALSE) = FALSE LIMIT 1',
+          'SELECT id, delivery_method FROM parcels WHERE id = $1 AND COALESCE(is_archived, FALSE) = FALSE LIMIT 1',
           [parcelId]
         );
         if (!existsParcel.rows.length) {
           skipped += 1;
+          continue;
+        }
+        // Local Seva (Durgapur self-delivery) parcels are delivered personally by admin and do not use Pre-Calling
+        if (existsParcel.rows[0].delivery_method !== 'delhivery') {
+          if (parcelIds.length === 1) {
+            return res.status(400).json({
+              error: 'Local Seva (Durgapur) deliveries are handled directly by admin and do not use Pre-Calling',
+            });
+          }
+          skipped += 1;
+          skippedLocal += 1;
           continue;
         }
         const inserted = await db.query(
@@ -693,6 +694,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         created: parcelIds.length === 1 ? created > 0 : created,
         created_count: created,
         skipped,
+        skipped_local: skippedLocal,
         total: parcelIds.length,
         entries,
       });

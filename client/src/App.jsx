@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { apiRequest, getToken, setToken } from './api';
+import { apiRequest, getToken, invalidateApiCache, setToken } from './api';
 import { translations } from './i18n';
 import Layout from './components/Layout';
 import PageSkeleton from './components/PageSkeleton';
@@ -56,6 +56,40 @@ const CallingParcel = lazy(() => import('./pages/CallingParcel'));
 const Reports = lazy(() => import('./pages/Reports'));
 const TempleDevotees = lazy(() => import('./pages/TempleDevotees'));
 const SmartDelivery = lazy(() => import('./pages/SmartDelivery'));
+
+const PROFILE_CACHE_KEY = 'cms_portal_profile_v2';
+
+function readCachedProfile() {
+  try {
+    const raw = localStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.user ? parsed.user : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(user) {
+  try {
+    if (user) {
+      localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ user, at: Date.now() }));
+    } else {
+      localStorage.removeItem(PROFILE_CACHE_KEY);
+    }
+  } catch {
+    // ignore storage errors (private mode / quota)
+  }
+}
+
+function clearSupabaseAuthStorage() {
+  try {
+    localStorage.removeItem('iskcon_devotee_care_auth');
+    localStorage.removeItem('cms_portal_user');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 class PageErrorBoundary extends React.Component {
   constructor(props) {
@@ -139,9 +173,9 @@ export default function App() {
   // Normalize root / or legacy ?page= URLs cleanly on initial load without dropping deep links
   useEffect(() => {
     const parsed = parseLocationRoute(window.location);
-    const hasLegacyQuery = new URLSearchParams(window.location.search).has('page');
+    const sp = new URLSearchParams(window.location.search);
+    const hasLegacyQuery = sp.has('page');
     if (window.location.pathname === '/' || hasLegacyQuery) {
-      const sp = new URLSearchParams(window.location.search);
       sp.delete('page');
       sp.delete('tab');
       const canonical = buildRouteUrl(parsed.page, {
@@ -155,10 +189,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    clearSupabaseAuthStorage();
     const handleUnauthorized = () => {
       setToken('');
       setUser(null);
-      // Keep current URL & route so re-logging in returns user to the exact page they were on
     };
     window.addEventListener('cms:unauthorized', handleUnauthorized);
 
@@ -167,12 +201,32 @@ export default function App() {
       setCheckingAuth(false);
       return () => window.removeEventListener('cms:unauthorized', handleUnauthorized);
     }
+
+    // Optimistic restore: paint the shell from the last known profile, then let
+    // /api/auth/me confirm it. The server still enforces the token and RLS on
+    // every request, so this only speeds up the first paint — it never grants
+    // access that the API would not also grant.
+    const cachedProfile = readCachedProfile();
+    if (cachedProfile) {
+      setUser(cachedProfile);
+      setCheckingAuth(false);
+    }
+
     apiRequest('/api/auth/me')
-      .then((res) => setUser(res.user))
+      .then((res) => {
+        if (res?.user) {
+          setUser(res.user);
+          writeCachedProfile(res.user);
+        }
+      })
       .catch((err) => {
         if (err?.status === 401 || err?.status === 403) {
           setToken('');
+          writeCachedProfile(null);
+          setUser(null);
         }
+        // Network / server errors keep the cached profile so the app still works
+        // offline; the next API call will fail closed if the token is invalid.
       })
       .finally(() => setCheckingAuth(false));
 
@@ -195,18 +249,36 @@ export default function App() {
         if (res?.marquee) setMarquee(res.marquee);
       })
       .catch(() => {});
-  }, [user]);
+  }, [user?.id]);
 
-  const handleLogout = () => {
+  const handleUpdateUser = useCallback((nextUser) => {
+    setUser(nextUser);
+    writeCachedProfile(nextUser);
+  }, []);
+
+  const handleLogout = async () => {
+    await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setToken('');
+    writeCachedProfile(null);
+    invalidateApiCache();
     setUser(null);
     navigate('dashboard', { replace: true });
   };
 
   if (checkingAuth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Loading SevaCMS...
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-cream-100 px-6 text-center">
+        <img
+          src="/logo.png"
+          alt="ISKCON Devotee Care"
+          width="64"
+          height="64"
+          className="h-16 w-16 rounded-2xl object-contain shadow-sm ring-1 ring-saffron-200"
+        />
+        <div>
+          <p className="text-sm font-bold text-saffron-700">ISKCON Devotee Care</p>
+          <p className="mt-1 text-xs text-slate-500">Loading Devotee Care…</p>
+        </div>
       </div>
     );
   }
@@ -214,7 +286,7 @@ export default function App() {
   if (!user) {
     return (
       <ToastProvider>
-        <Login onLogin={setUser} t={t} />
+        <Login onLogin={(nextUser) => { setUser(nextUser); writeCachedProfile(nextUser); }} />
       </ToastProvider>
     );
   }
@@ -225,7 +297,7 @@ export default function App() {
         <ImagePreviewProvider>
           <Layout
           user={user}
-          onUpdateUser={setUser}
+          onUpdateUser={handleUpdateUser}
           activePage={activePage}
           onNavigate={navigate}
           onLogout={handleLogout}

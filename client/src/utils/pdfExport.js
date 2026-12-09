@@ -1,3 +1,5 @@
+import { parcelDisplayStatus } from './parcelStatus.js';
+
 const INDIGO = [79, 70, 229];
 const SLATE_900 = [15, 23, 42];
 const SLATE_500 = [100, 116, 139];
@@ -410,6 +412,19 @@ export async function exportParcelsPdf(
   doc.line(margin, headerLineY, pageWidth - margin, headerLineY);
 
   const cell = (value) => String(value ?? '').replace(/\r?\n/g, ' ').trim();
+  const formatAddressCell = (p) => {
+    const addr = String(p.full_address || '').trim();
+    const city = String(p.town_city || '').trim();
+    if (addr && city && addr.toLowerCase().includes(city.toLowerCase())) return addr;
+    return [addr, city].filter(Boolean).join(', ');
+  };
+  const formatOccasionCell = (p) => {
+    const isAnniv = /anniv/i.test(`${p.occasion || ''} ${p.parcel_category || ''}`);
+    const raw = isAnniv
+      ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date || p.dob_iso || p.dob_raw || p.dob
+      : p.dob_iso || p.dob_raw || p.dob;
+    return formatReadableDate(raw);
+  };
   const formatPdfTime = (raw) => {
     if (!raw) return '—';
     const s = String(raw).trim();
@@ -432,20 +447,22 @@ export async function exportParcelsPdf(
     head: [[
       'NO',
       'DEVOTEE NAME',
-      'DATE OF BIRTH',
+      'OCCASION DATE',
       'MOBILE NUMBER',
       'CITY',
       'ADDRESS',
+      'STATUS',
       'DISPATCH DATE & TIME',
       'DELIVERY DATE & TIME',
     ]],
     body: rows.map((p, idx) => [
       String(idx + 1),
       cell(p.full_name),
-      cell(formatReadableDate(p.dob_iso || p.dob_raw || p.dob)),
+      cell(formatOccasionCell(p)),
       cell(p.contact_no || p.whatsapp_no),
       cell(p.town_city),
-      cell([p.full_address, p.town_city].filter(Boolean).join(', ')),
+      cell(formatAddressCell(p)),
+      cell(parcelDisplayStatus(p)),
       cell(formatPdfTime(p.dispatched_at || p.dispatch_date || p.assigned_at)),
       cell(formatPdfTime(p.delivered_at)),
     ]),
@@ -475,13 +492,14 @@ export async function exportParcelsPdf(
     tableWidth: 'auto',
     columnStyles: {
       0: { halign: 'center' },
-      1: { minCellWidth: 90 },
-      2: { halign: 'center', minCellWidth: 68 },
-      3: { halign: 'center', minCellWidth: 74 },
-      4: { minCellWidth: 65 },
-      5: { minCellWidth: 130 },
-      6: { halign: 'center', minCellWidth: 82 },
-      7: { halign: 'center', minCellWidth: 82 },
+      1: { minCellWidth: 84 },
+      2: { halign: 'center', minCellWidth: 66 },
+      3: { halign: 'center', minCellWidth: 70 },
+      4: { minCellWidth: 58 },
+      5: { minCellWidth: 118 },
+      6: { halign: 'center', minCellWidth: 58 },
+      7: { halign: 'center', minCellWidth: 76 },
+      8: { halign: 'center', minCellWidth: 76 },
     },
     margin: { left: margin, right: margin, bottom: 36 },
     didDrawPage: () => {

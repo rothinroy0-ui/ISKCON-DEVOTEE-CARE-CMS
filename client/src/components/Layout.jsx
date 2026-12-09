@@ -33,6 +33,7 @@ import {
   Layers,
   User as UserIcon,
   Navigation,
+  Menu as MenuIcon,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission, hasAnyParcelPermission } from '../utils/permissions';
@@ -54,6 +55,7 @@ export default function Layout({
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileForm, setProfileForm] = useState({ name: '', email: '', phone: '' });
   const [profileSaving, setProfileSaving] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const openProfile = () => {
     setProfileForm({
@@ -85,9 +87,10 @@ export default function Layout({
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [globalOpen, setGlobalOpen] = useState(false);
-  const [devoteePool, setDevoteePool] = useState([]);
-  const [poolLoaded, setPoolLoaded] = useState(false);
+  const [globalDevotees, setGlobalDevotees] = useState([]);
+  const [searchingDevotees, setSearchingDevotees] = useState(false);
   const searchRef = useRef(null);
+  const searchReqRef = useRef(0);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -99,13 +102,33 @@ export default function Layout({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const ensureDevoteePool = () => {
-    if (poolLoaded || !hasPermission(user, 'devotees')) return;
-    setPoolLoaded(true);
-    apiRequest('/api/devotees', { cache: true })
-      .then((res) => setDevoteePool(res.devotees || []))
-      .catch(() => {});
-  };
+  // Debounced server-side devotee search. Previously the header pulled the
+  // full ~800-row directory (~1.3 MB) on first focus, which was very heavy on
+  // mobile. Now only the top 8 matches for the typed query are requested.
+  useEffect(() => {
+    const q = globalQuery.trim();
+    if (!hasPermission(user, 'devotees') || q.length < 2) {
+      setGlobalDevotees([]);
+      setSearchingDevotees(false);
+      return undefined;
+    }
+    setSearchingDevotees(true);
+    const reqId = searchReqRef.current + 1;
+    searchReqRef.current = reqId;
+    const timer = setTimeout(() => {
+      apiRequest(`/api/devotees?search=${encodeURIComponent(q)}&limit=8`, { cache: true })
+        .then((res) => {
+          if (searchReqRef.current === reqId) setGlobalDevotees(res.devotees || []);
+        })
+        .catch(() => {
+          if (searchReqRef.current === reqId) setGlobalDevotees([]);
+        })
+        .finally(() => {
+          if (searchReqRef.current === reqId) setSearchingDevotees(false);
+        });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [globalQuery, user]);
 
   const handleToggleWelcomeAudio = () => {
     if (audioPlaying) {
@@ -270,6 +293,43 @@ export default function Layout({
     },
   ].filter(Boolean);
 
+  // Primary quick-access destinations for the mobile bottom navigation.
+  const bottomNavItems = [
+    hasPermission(user, 'dashboard') && {
+      id: 'dashboard',
+      label: 'Home',
+      icon: LayoutDashboard,
+      matchIds: ['dashboard'],
+    },
+    hasPermission(user, 'devotees') && {
+      id: 'devotees',
+      label: 'Devotees',
+      icon: Users,
+      matchIds: ['devotee-care', 'devotees'],
+    },
+    hasAnyParcelPermission(user) && {
+      id: 'parcels',
+      label: 'Parcels',
+      icon: Package,
+      matchIds: ['parcels', 'parcel-lots'],
+    },
+    (hasPermission(user, 'calling_access') ||
+      hasPermission(user, 'devotee_calling') ||
+      hasPermission(user, 'parcel_calling')) && {
+      id: 'calling-care',
+      label: 'Calling',
+      icon: PhoneCall,
+      matchIds: [
+        'calling-care',
+        'calling-devotee',
+        'calling-parcel',
+        'calling-parcel-pre',
+        'calling-parcel-post',
+        'devotee-calling',
+      ],
+    },
+  ].filter(Boolean);
+
   const breadcrumbSection = useMemo(() => {
     if (directoryItems.some((i) => i.id === activePage)) return 'Devotee Care';
     if (dataItems.some((i) => i.id === activePage)) return 'Data Care';
@@ -299,27 +359,12 @@ export default function Layout({
     const pages = allAllowedItems
       .filter((item) => item.label.toLowerCase().includes(q))
       .slice(0, 5);
-    const devotees = devoteePool
-      .filter((d) =>
-        [
-          d.full_name,
-          d.initiated_name,
-          d.devotee_id,
-          d.contact_no,
-          d.whatsapp_no,
-          d.town_city,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-          .includes(q)
-      )
-      .slice(0, 6);
+    const devotees = globalDevotees.slice(0, 6);
     return { pages, devotees };
-  }, [globalQuery, allAllowedItems, devoteePool]);
+  }, [globalQuery, allAllowedItems, globalDevotees]);
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen overflow-x-hidden bg-cream-100">
       {/* Top Bar: Welcome, Audio, Search, User Info */}
       <div className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 shadow-xs backdrop-blur-md">
         <div className="border-b border-amber-200/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-indigo-50 px-3 py-2 sm:px-6">
@@ -352,12 +397,8 @@ export default function Layout({
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   value={globalQuery}
-                  onFocus={() => {
-                    ensureDevoteePool();
-                    setGlobalOpen(true);
-                  }}
+                  onFocus={() => setGlobalOpen(true)}
                   onChange={(e) => {
-                    ensureDevoteePool();
                     setGlobalQuery(e.target.value);
                     setGlobalOpen(true);
                   }}
@@ -375,7 +416,13 @@ export default function Layout({
                 )}
                 {globalOpen && globalQuery.trim() && (
                   <div className="absolute right-0 z-50 mt-1.5 max-h-80 w-72 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
-                    {globalResults.pages.length === 0 && globalResults.devotees.length === 0 ? (
+                    {searchingDevotees &&
+                    globalResults.pages.length === 0 &&
+                    globalResults.devotees.length === 0 ? (
+                      <p className="px-3 py-4 text-center text-xs text-slate-500">
+                        Searching devotees…
+                      </p>
+                    ) : globalResults.pages.length === 0 && globalResults.devotees.length === 0 ? (
                       <p className="px-3 py-4 text-center text-xs text-slate-500">
                         No matching tabs or devotees found.
                       </p>
@@ -467,10 +514,12 @@ export default function Layout({
           </div>
         </div>
 
-        {/* Colorful Top Navigation Menu Bar (Mobile + Desktop friendly, no hover needed) */}
+        {/* Colorful top navigation bar. Hidden on phones/tablets because the
+            bottom navigation + "More" sheet already cover every section; this
+            keeps the mobile header compact and free of sideways scrolling. */}
         <nav
           aria-label="Main Navigation"
-          className="mx-auto flex max-w-[1600px] items-center gap-2 overflow-x-auto px-3 py-2.5 sm:flex-wrap sm:px-6"
+          className="mx-auto hidden max-w-[1600px] items-center gap-2 px-3 py-2.5 sm:px-6 lg:flex lg:flex-wrap"
         >
           {topMenuButtons.map((btn) => {
             const Icon = btn.icon;
@@ -502,7 +551,7 @@ export default function Layout({
       </div>
 
       {/* Main Content */}
-      <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-6">
+      <main className="relative mx-auto max-w-[1600px] px-3 py-4 pb-28 sm:px-6 sm:py-5 lg:pb-5">
         {marquee?.enabled && marquee?.text?.trim() && (
           <div className="mb-4 overflow-hidden rounded-xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 px-4 py-1.5">
             <div className="marquee-content inline-block whitespace-nowrap text-xs font-semibold text-rose-800">
@@ -546,6 +595,118 @@ export default function Layout({
           {children}
         </div>
       </main>
+
+      {/* Mobile bottom navigation (quick access) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-amber-200/80 bg-white/95 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur-md lg:hidden"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="mx-auto flex max-w-lg items-stretch justify-around px-1">
+          {bottomNavItems.map((item) => {
+            const Icon = item.icon;
+            const active = item.matchIds.includes(activePage);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onNavigate(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                  active ? 'text-orange-600' : 'text-slate-500'
+                }`}
+              >
+                <span
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-full ${
+                    active ? 'bg-orange-100 text-orange-600' : 'text-slate-500'
+                  }`}
+                >
+                  <Icon className="h-[18px] w-[18px]" />
+                </span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-bold text-slate-500 transition active:scale-95"
+          >
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full">
+              <MenuIcon className="h-[18px] w-[18px]" />
+            </span>
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Mobile "More" sheet with every section */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-[70] lg:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setMobileMenuOpen(false)}
+            className="absolute inset-0 h-full w-full bg-slate-900/50"
+          />
+          <div
+            className="absolute inset-x-0 bottom-0 max-h-[82vh] overflow-y-auto rounded-t-3xl bg-white p-4 shadow-2xl"
+            style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
+                  All Sections
+                </p>
+                <h2 className="text-base font-bold text-slate-900">
+                  Hare Krishna, {user?.name || 'Devotee'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-full bg-slate-100 p-2 text-slate-500"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {topMenuButtons.map((btn) => {
+                const Icon = btn.icon;
+                const active = btn.matchIds.includes(activePage);
+                return (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onNavigate(btn.id);
+                    }}
+                    className={`flex min-h-[52px] items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-xs font-bold ring-1 transition active:scale-[0.98] ${
+                      active ? btn.activeCls : btn.idleCls
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{btn.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogout();
+              }}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200 active:scale-[0.99]"
+            >
+              <LogOut className="h-4 w-4" />
+              Logout
+            </button>
+          </div>
+        </div>
+      )}
 
       {profileOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">

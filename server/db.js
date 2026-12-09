@@ -1,5 +1,4 @@
 const { Pool } = require('pg');
-const { hashPassword } = require('./auth');
 
 function createPool() {
   let connectionString = process.env.DATABASE_URL;
@@ -51,7 +50,7 @@ async function initDb() {
       name TEXT NOT NULL,
       username TEXT NOT NULL UNIQUE,
       email TEXT,
-      password_hash TEXT NOT NULL,
+      password_hash TEXT,
       role TEXT NOT NULL CHECK(role IN ('admin', 'editor', 'viewer')) DEFAULT 'editor',
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -220,18 +219,6 @@ async function initDb() {
     ) sub
     WHERE devotee_data.id = sub.id AND devotee_data.sl_no IS NULL;
   `);
-
-  const userRes = await pool.query('SELECT COUNT(*)::int AS count FROM users');
-  if (userRes.rows[0].count === 0) {
-    await pool.query(
-      'INSERT INTO users (name, username, email, password_hash, role, is_active) VALUES ($1, $2, $3, $4, $5, TRUE)',
-      ['System Admin', 'admin', 'admin@cmsportal.local', hashPassword('admin123'), 'admin']
-    );
-    await pool.query(
-      'INSERT INTO users (name, username, email, password_hash, role, is_active) VALUES ($1, $2, $3, $4, $5, TRUE)',
-      ['Seva Editor', 'editor', 'editor@cmsportal.local', hashPassword('editor123'), 'editor']
-    );
-  }
 
   return pool;
 }

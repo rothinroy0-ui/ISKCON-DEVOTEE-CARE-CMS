@@ -5,6 +5,10 @@ const ImagePreviewContext = createContext(null);
 
 function getHighResUrl(url) {
   if (!url) return '';
+  // Avatars are served by our own proxy; ask it for the large rendition.
+  if (url.includes('/api/media/avatar/')) {
+    return url.includes('?') ? `${url}&sz=w1000` : `${url}?sz=w1000`;
+  }
   if (url.includes('drive.google.com/thumbnail') && url.includes('sz=w200')) {
     return url.replace('sz=w200', 'sz=w1000');
   }

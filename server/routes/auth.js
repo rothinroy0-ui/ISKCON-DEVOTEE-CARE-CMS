@@ -1,5 +1,11 @@
 const express = require('express');
-const { verifyPassword, hashPassword, signToken, resolvePermissions } = require('../auth');
+const {
+  verifyPassword,
+  hashPassword,
+  signToken,
+  resolvePermissions,
+  normalizeMobileNumber,
+} = require('../auth');
 const { logAudit } = require('../db');
 
 function createAuthRoutes(db, { requireAuth, requireRole }) {
@@ -41,27 +47,39 @@ function createAuthRoutes(db, { requireAuth, requireRole }) {
   router.post('/login', async (req, res, next) => {
     try {
       await ensurePhoneCol();
-      const { username, password } = req.body || {};
-      if (!username || !password) {
-        return res.status(400).json({ error: 'Username and password are required' });
+      const { mobile, phone, username, password } = req.body || {};
+      const cleanMobile = normalizeMobileNumber(mobile || phone || username);
+      if (!cleanMobile || cleanMobile.length < 10 || !password) {
+        return res.status(400).json({
+          error: 'Valid 10-digit mobile number and password are required',
+        });
       }
 
       const result = await db.query(
-        'SELECT id, name, username, email, phone, password_hash, role, permissions, is_active FROM users WHERE username = $1',
-        [String(username).trim().toLowerCase()]
+        `SELECT id, name, username, email, phone, password_hash, role, permissions, is_active
+           FROM users
+          WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = $1
+             OR RIGHT(REGEXP_REPLACE(COALESCE(username, ''), '\\D', '', 'g'), 10) = $1
+          ORDER BY CASE WHEN RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = $1 THEN 0 ELSE 1 END, id ASC
+          LIMIT 1`,
+        [cleanMobile]
       );
       const user = result.rows[0];
 
-      if (!user || !verifyPassword(String(password), user.password_hash)) {
-        return res.status(401).json({ error: 'Invalid username or password' });
+      if (!user || !user.password_hash || !verifyPassword(String(password), user.password_hash)) {
+        return res.status(401).json({ error: 'Invalid mobile number or password' });
       }
 
       if (!user.is_active) {
         return res.status(403).json({ error: 'Your account is deactivated. Contact admin.' });
       }
 
+      await db
+        .query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id])
+        .catch(() => {});
+
       const token = signToken({ id: user.id, role: user.role });
-      await logAudit(db, user, 'LOGIN', 'user', user.id, 'User logged in');
+      await logAudit(db, user, 'LOGIN', 'user', user.id, `User logged in (${cleanMobile})`);
       const devoteeProfile = await lookupDevoteeProfile(user);
 
       res.json({
@@ -71,7 +89,7 @@ function createAuthRoutes(db, { requireAuth, requireRole }) {
           name: user.name,
           username: user.username,
           email: user.email,
-          phone: user.phone || null,
+          phone: user.phone || cleanMobile,
           role: user.role,
           permissions: resolvePermissions(user),
           devoteeProfile,
@@ -85,6 +103,11 @@ function createAuthRoutes(db, { requireAuth, requireRole }) {
   router.get('/me', requireAuth, async (req, res) => {
     const devoteeProfile = await lookupDevoteeProfile(req.user);
     res.json({ user: { ...req.user, devoteeProfile } });
+  });
+
+  router.post('/logout', requireAuth, async (req, res) => {
+    await logAudit(db, req.user, 'LOGOUT', 'user', req.user.id, 'User logged out');
+    res.json({ ok: true });
   });
 
   // Only Admin users can update profile fields; role is always verified from DB in requireAuth.
@@ -105,7 +128,7 @@ function createAuthRoutes(db, { requireAuth, requireRole }) {
         return res.status(400).json({ error: 'Name is required' });
       }
       const nextEmail = email !== undefined ? (email ? String(email).trim() : null) : req.user.email;
-      const nextPhone = phone !== undefined ? (phone ? String(phone).trim() : null) : req.user.phone;
+      const nextPhone = phone !== undefined ? (phone ? normalizeMobileNumber(phone) : null) : req.user.phone;
 
       const updated = await db.query(
         `UPDATE users
@@ -115,7 +138,14 @@ function createAuthRoutes(db, { requireAuth, requireRole }) {
         [nextName, nextEmail, nextPhone, req.user.id]
       );
       const u = updated.rows[0];
-      await logAudit(db, req.user, 'UPDATE_PROFILE', 'user', req.user.id, `Updated profile${nextPhone ? ` (phone: ${nextPhone})` : ''}`);
+      await logAudit(
+        db,
+        req.user,
+        'UPDATE_PROFILE',
+        'user',
+        req.user.id,
+        `Updated profile${nextPhone ? ` (phone: ${nextPhone})` : ''}`
+      );
       res.json({
         user: {
           ...u,
@@ -131,7 +161,9 @@ function createAuthRoutes(db, { requireAuth, requireRole }) {
     try {
       const { currentPassword, newPassword } = req.body || {};
       if (!currentPassword || !newPassword || String(newPassword).length < 6) {
-        return res.status(400).json({ error: 'Current password and new password (min 6 chars) are required' });
+        return res
+          .status(400)
+          .json({ error: 'Current password and new password (min 6 chars) are required' });
       }
 
       const result = await db.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
@@ -146,82 +178,6 @@ function createAuthRoutes(db, { requireAuth, requireRole }) {
       ]);
       await logAudit(db, req.user, 'CHANGE_PASSWORD', 'user', req.user.id, 'Password updated');
       res.json({ ok: true });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.post('/forgot-password', async (req, res, next) => {
-    try {
-      const { username, email, newPassword } = req.body || {};
-      const cleanUser = String(username || '').trim().toLowerCase();
-      const cleanEmail = String(email || '').trim().toLowerCase();
-
-      if (!cleanUser) {
-        return res.status(400).json({ error: 'Username is required' });
-      }
-
-      const result = await db.query(
-        'SELECT id, name, username, email, is_active FROM users WHERE LOWER(username) = $1',
-        [cleanUser]
-      );
-      const user = result.rows[0];
-      if (!user) {
-        return res.status(404).json({ error: 'No account found with that username.' });
-      }
-      if (!user.is_active) {
-        return res.status(403).json({ error: 'Account is deactivated. Please contact Admin.' });
-      }
-
-      const storedEmail = String(user.email || '').trim().toLowerCase();
-
-      // If the user has an email on file and provided matching email + newPassword, reset immediately.
-      if (storedEmail && cleanEmail && storedEmail === cleanEmail) {
-        if (!newPassword || String(newPassword).length < 6) {
-          return res.status(400).json({ error: 'New password must be at least 6 characters.' });
-        }
-        await db.query(
-          'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
-          [hashPassword(String(newPassword)), user.id]
-        );
-        await logAudit(
-          db,
-          user,
-          'FORGOT_PASSWORD_RESET',
-          'user',
-          user.id,
-          `Password reset via Forgot Password (${user.username})`
-        );
-        return res.json({
-          ok: true,
-          reset: true,
-          message: 'Password reset successfully! You can now sign in with your new password.',
-        });
-      }
-
-      // If email did not match when account has an email
-      if (storedEmail && cleanEmail && storedEmail !== cleanEmail) {
-        return res.status(400).json({
-          error: 'Registered email does not match our records for this username.',
-        });
-      }
-
-      // Otherwise log a reset request for Admin in audit_logs
-      await logAudit(
-        db,
-        user,
-        'PASSWORD_RESET_REQUEST',
-        'user',
-        user.id,
-        `Password reset requested by ${user.name} (@${user.username})`
-      );
-      return res.json({
-        ok: true,
-        reset: false,
-        message: storedEmail
-          ? 'Enter your registered email and a new password to reset immediately, or contact Admin.'
-          : 'No email is linked to this account. Your reset request has been logged for the Admin to update in User Management.',
-      });
     } catch (err) {
       next(err);
     }

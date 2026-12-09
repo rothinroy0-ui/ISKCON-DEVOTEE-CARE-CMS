@@ -2,6 +2,8 @@ const express = require('express');
 const {
   ALL_PERMISSIONS,
   DEFAULT_PERMISSIONS_BY_ROLE,
+  VALID_ROLES,
+  normalizeMobileNumber,
   resolvePermissions,
   hashPassword,
 } = require('../auth');
@@ -29,6 +31,7 @@ function createUserRoutes(db, { requireAuth, requireRole, requirePermission }) {
             ? next()
             : res.status(403).json({ error: 'Only Admin users can manage users.' });
   router.use(requireAuth, adminOnly, requirePermission('users'));
+
   let phoneColReady = false;
   const ensurePhoneCol = async () => {
     if (phoneColReady) return;
@@ -76,35 +79,46 @@ function createUserRoutes(db, { requireAuth, requireRole, requirePermission }) {
   router.post('/', async (req, res, next) => {
     try {
       await ensurePhoneCol();
-      const { name, username, email, phone, password, role, permissions } = req.body || {};
-      if (!name || !username || !password) {
-        return res.status(400).json({ error: 'Name, username, and password are required' });
+      const { name, email, phone, password, role, permissions, is_active = true } = req.body || {};
+      const cleanName = String(name || '').trim();
+      const cleanMobile = normalizeMobileNumber(phone);
+
+      if (!cleanName || cleanMobile.length !== 10 || !password) {
+        return res.status(400).json({
+          error: 'Full name, 10-digit mobile number, and password are required',
+        });
       }
       if (String(password).length < 6) {
         return res.status(400).json({ error: 'Password must be at least 6 characters' });
       }
 
-      const cleanUsername = String(username).trim().toLowerCase();
-      const validRole = ['admin', 'staff', 'editor', 'data_operator', 'viewer'].includes(role) ? role : 'editor';
+      const validRole = VALID_ROLES.includes(role) ? role : 'editor';
       const permsJson = sanitizePermissions(permissions, validRole);
 
-      const existing = await db.query('SELECT id FROM users WHERE username = $1', [cleanUsername]);
+      const existing = await db.query(
+        `SELECT id FROM users
+          WHERE username = $1
+             OR RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = $1
+          LIMIT 1`,
+        [cleanMobile]
+      );
       if (existing.rows.length > 0) {
-        return res.status(409).json({ error: 'Username already exists' });
+        return res.status(409).json({ error: 'A user with this mobile number already exists' });
       }
 
       const inserted = await db.query(
         `INSERT INTO users (name, username, email, phone, password_hash, role, permissions, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING id, name, username, email, phone, role, permissions, is_active, created_at, updated_at`,
         [
-          String(name).trim(),
-          cleanUsername,
+          cleanName,
+          cleanMobile,
           email ? String(email).trim() : null,
-          phone ? String(phone).trim() : null,
+          cleanMobile,
           hashPassword(String(password)),
           validRole,
           permsJson,
+          Boolean(is_active),
         ]
       );
       const created = {
@@ -112,7 +126,14 @@ function createUserRoutes(db, { requireAuth, requireRole, requirePermission }) {
         permissions: resolvePermissions(inserted.rows[0]),
       };
 
-      await logAudit(db, req.user, 'CREATE_USER', 'user', created.id, `Created user ${created.username} (${created.role})`);
+      await logAudit(
+        db,
+        req.user,
+        'CREATE_USER',
+        'user',
+        created.id,
+        `Created user ${created.username} (${created.role})`
+      );
       res.status(201).json({ user: created });
     } catch (err) {
       next(err);
@@ -131,9 +152,28 @@ function createUserRoutes(db, { requireAuth, requireRole, requirePermission }) {
 
       const { name, email, phone, role, permissions, is_active, password } = req.body || {};
       const nextName = name !== undefined ? String(name).trim() : existing.name;
+      if (!nextName) {
+        return res.status(400).json({ error: 'Name is required' });
+      }
+
+      const nextPhoneRaw = phone !== undefined ? normalizeMobileNumber(phone) : normalizeMobileNumber(existing.phone || existing.username);
+      if (!nextPhoneRaw || nextPhoneRaw.length !== 10) {
+        return res.status(400).json({ error: 'Valid 10-digit mobile number is required' });
+      }
+
+      const dup = await db.query(
+        `SELECT id FROM users
+          WHERE id <> $1
+            AND (username = $2 OR RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = $2)
+          LIMIT 1`,
+        [userId, nextPhoneRaw]
+      );
+      if (dup.rows.length > 0) {
+        return res.status(409).json({ error: 'Another user already uses this mobile number' });
+      }
+
       const nextEmail = email !== undefined ? (email ? String(email).trim() : null) : existing.email;
-      const nextPhone = phone !== undefined ? (phone ? String(phone).trim() : null) : existing.phone;
-      const nextRole = role && ['admin', 'staff', 'editor', 'data_operator', 'viewer'].includes(role) ? role : existing.role;
+      const nextRole = role && VALID_ROLES.includes(role) ? role : existing.role;
       const nextActive = is_active !== undefined ? Boolean(is_active) : existing.is_active;
       const nextPerms =
         permissions !== undefined
@@ -157,17 +197,32 @@ function createUserRoutes(db, { requireAuth, requireRole, requirePermission }) {
 
       const updatedRes = await db.query(
         `UPDATE users
-         SET name = $1, email = $2, phone = $3, role = $4, permissions = $5, is_active = $6, password_hash = $7, updated_at = NOW()
-         WHERE id = $8
+            SET name = $1,
+                username = $2,
+                email = $3,
+                phone = $4,
+                role = $5,
+                permissions = $6,
+                is_active = $7,
+                password_hash = $8,
+                updated_at = NOW()
+          WHERE id = $9
          RETURNING id, name, username, email, phone, role, permissions, is_active, created_at, updated_at`,
-        [nextName, nextEmail, nextPhone, nextRole, nextPerms, nextActive, nextHash, userId]
+        [nextName, nextPhoneRaw, nextEmail, nextPhoneRaw, nextRole, nextPerms, nextActive, nextHash, userId]
       );
       const updated = {
         ...updatedRes.rows[0],
         permissions: resolvePermissions(updatedRes.rows[0]),
       };
 
-      await logAudit(db, req.user, 'UPDATE_USER', 'user', userId, `Updated user ${updated.username} (${updated.role})`);
+      await logAudit(
+        db,
+        req.user,
+        'UPDATE_USER',
+        'user',
+        userId,
+        `Updated user ${updated.username} (${updated.role})`
+      );
       res.json({ user: updated });
     } catch (err) {
       next(err);

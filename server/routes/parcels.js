@@ -7,6 +7,7 @@ const { ensureParcelManagementSchema } = require('../parcelManagementMigration')
 const { ensureDevoteeRelationshipSchema } = require('../devoteeRelationshipMigration');
 const { ensureCallingSchema } = require('../callingMigration');
 const { ensureLocationSchema } = require('../locationMigration');
+const { normalizePhotoUrl } = require('../utils/photo');
 
 // Run the additive Local Delivery location migration once per server process.
 // The migration itself has a fast-path check, so this is safe on serverless.
@@ -128,18 +129,6 @@ const SELF_DELIVERY_STATUSES = [
   'Failed',
   'Rescheduled',
 ];
-
-function normalizePhotoUrl(raw) {
-  if (!raw) return '';
-  const s = String(raw).trim();
-  const driveMatch =
-    s.match(/drive\.google\.com\/open\?id=([^&\s]+)/i) ||
-    s.match(/drive\.google\.com\/file\/d\/([^/\s]+)/i);
-  if (driveMatch) {
-    return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w200`;
-  }
-  return s;
-}
 
 function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
@@ -1132,17 +1121,19 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         ]);
         parcel.parcel_code = parcelCode;
 
-        try {
-          await ensureCallingSchema(db);
-          await db.query(
-            `INSERT INTO parcel_calling_entries
-               (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
-             VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
-             ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
-            [parcel.id, req.user.id]
-          );
-        } catch (err) {
-          console.error('Auto pre-calling warning:', err?.message);
+        if (deliveryMethod !== 'self_delivery') {
+          try {
+            await ensureCallingSchema(db);
+            await db.query(
+              `INSERT INTO parcel_calling_entries
+                 (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+               VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
+               ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+              [parcel.id, req.user.id]
+            );
+          } catch (err) {
+            console.error('Auto pre-calling warning:', err?.message);
+          }
         }
 
         await recordParcelHistory(db, {
@@ -1401,17 +1392,19 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               parcelId,
             ]);
 
-            try {
-              await ensureCallingSchema(db);
-              await db.query(
-                `INSERT INTO parcel_calling_entries
-                   (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
-                 VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
-                 ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
-                [parcelId, req.user.id]
-              );
-            } catch (err) {
-              console.error('Auto pre-calling warning:', err?.message);
+            if (deliveryMethod !== 'self_delivery') {
+              try {
+                await ensureCallingSchema(db);
+                await db.query(
+                  `INSERT INTO parcel_calling_entries
+                     (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+                   VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
+                   ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+                  [parcelId, req.user.id]
+                );
+              } catch (err) {
+                console.error('Auto pre-calling warning:', err?.message);
+              }
             }
 
             await recordParcelHistory(db, {

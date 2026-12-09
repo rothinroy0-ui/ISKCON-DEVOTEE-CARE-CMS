@@ -14,6 +14,7 @@ import {
   Map as MapIcon,
   FileSpreadsheet,
   FileText,
+  Download,
   Trash2,
   MessageCircle,
   Pencil,
@@ -451,6 +452,7 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
   const [bulkVolunteer, setBulkVolunteer] = useState('');
   const [bulkStatus, setBulkStatus] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [exporting, setExporting] = useState('');
 
   // Duplicate scanner
   const [scanOpen, setScanOpen] = useState(false);
@@ -808,6 +810,14 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
     [parcels, selectedIds]
   );
 
+  // Export only selected rows when any are checked; otherwise export all filtered rows in the active division.
+  const exportParcels = useMemo(() => {
+    if (selectedIds.size > 0) {
+      return filteredParcels.filter((p) => selectedIds.has(p.id));
+    }
+    return filteredParcels;
+  }, [filteredParcels, selectedIds]);
+
   const toggleSelectAll = () => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -1030,86 +1040,172 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
     }
   };
 
-  const handleExportCsv = () => {
-    if (filteredParcels.length === 0) return;
-    const headers = [
-      'Parcel Code',
-      'Devotee ID',
-      'Full Name',
-      'Contact',
-      'City',
-      'Area / Locality',
-      'Sub-Area',
-      'PIN Code',
-      'Address',
-      'Distance (km)',
-      'Category',
-      'Delivery Method',
-      'Workflow Status',
-      'AWB Number',
-      'Volunteer',
-      'Trip Code',
-    ];
-    const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = filteredParcels.map((p) => {
+  const getExportContext = () => {
+    const divisionLabel = localMode
+      ? 'Local Seva'
+      : methodFilter === 'delhivery'
+      ? 'Courier Seva'
+      : 'All Parcels';
+    const divisionToken = localMode
+      ? 'Local_Seva'
+      : methodFilter === 'delhivery'
+      ? 'Courier_Seva'
+      : 'All';
+    const isSelection = selectedIds.size > 0;
+    const scopeSuffix = isSelection ? '_Selected' : '';
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    return { divisionLabel, divisionToken, isSelection, scopeSuffix, dateStamp };
+  };
+
+  const buildParcelExportRecords = (rows) =>
+    rows.map((p, idx) => {
       const geo = locationMap.get(p.devotee_id);
       const dist = geo?.distance_km ?? getDevoteeDistanceKm(p);
-      return [
-        p.parcel_code || '',
-        p.devotee_code || '',
-        p.full_name || '',
-        p.contact_no || '',
-        p.town_city || '',
-        getParcelLocation(p).area,
-        getParcelLocation(p).subArea,
-        getParcelLocation(p).pin,
-        [p.full_address, p.town_city].filter(Boolean).join(', '),
-        dist ?? '',
-        p.parcel_category || '',
-        p.delivery_method === 'delhivery' ? 'Delhivery Courier' : 'Self Delivery',
-        p.workflow_status || '',
-        p.awb_number || '',
-        p.assigned_volunteer_name || '',
-        p.trip_code || '',
-      ]
-        .map(escape)
-        .join(',');
+      const loc = getParcelLocation(p);
+      const addr = String(p.full_address || '').trim();
+      const city = String(p.town_city || '').trim();
+      const fullAddr =
+        addr && city && addr.toLowerCase().includes(city.toLowerCase())
+          ? addr
+          : [addr, city].filter(Boolean).join(', ');
+      const isAnniv = /anniv/i.test(`${p.occasion || ''} ${p.parcel_category || ''}`);
+      const rawOcc = isAnniv
+        ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date
+        : p.dob_iso || p.dob_raw || p.dob;
+      const occDate = rawOcc ? formatOccasionDate(rawOcc) : '';
+      const dispRaw = p.dispatched_at || p.dispatch_date;
+      return {
+        SL: idx + 1,
+        'Parcel Code': p.parcel_code || '',
+        'Devotee ID': p.devotee_code || '',
+        'Devotee Name': p.full_name || '',
+        'Mobile Number': p.contact_no || p.whatsapp_no || '',
+        City: city,
+        'Area / Locality': loc.area || '',
+        'Sub-Area': loc.subArea || '',
+        'PIN Code': loc.pin || '',
+        Address: fullAddr,
+        'Distance (km)': dist ?? '',
+        Category: p.parcel_category || '',
+        'Occasion Date': occDate === '—' ? '' : occDate,
+        'Delivery Method':
+          p.delivery_method === 'delhivery'
+            ? 'Courier Seva (Delhivery)'
+            : 'Local Seva (Self Delivery)',
+        Status: parcelDisplayStatus(p),
+        'AWB Number': p.awb_number || '',
+        'Dispatch Date': dispRaw ? formatShortDate(dispRaw) : '',
+        'Delivered Date': p.delivered_at ? formatShortDate(p.delivered_at) : '',
+        'Sevak / Volunteer': p.assigned_volunteer_name || '',
+        'Trip Code': p.trip_code || '',
+      };
     });
-    const csv = [headers.map(escape).join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ISKCON_Parcels_All_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${filteredParcels.length} parcel(s) to CSV.`);
+
+  const handleExportCsv = () => {
+    if (exportParcels.length === 0) return;
+    setExporting('csv');
+    try {
+      const records = buildParcelExportRecords(exportParcels);
+      const headers = Object.keys(records[0]);
+      const escape = (v) =>
+        `"${String(v ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""')}"`;
+      const lines = [
+        headers.map(escape).join(','),
+        ...records.map((rec) => headers.map((h) => escape(rec[h])).join(',')),
+      ];
+      const csv = `\uFEFF${lines.join('\r\n')}`;
+      const { isSelection, divisionToken, scopeSuffix, dateStamp } = getExportContext();
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ISKCON_Parcels_${divisionToken}${scopeSuffix}_${dateStamp}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(
+        `Exported ${exportParcels.length} ${isSelection ? 'selected ' : ''}parcel(s) to CSV.`
+      );
+    } catch (err) {
+      toast.error(err.message || 'Failed to export CSV');
+    } finally {
+      setExporting('');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    if (exportParcels.length === 0) return;
+    setExporting('xlsx');
+    try {
+      const mod = await import('xlsx');
+      const XLSX = mod.default?.utils ? mod.default : mod;
+      const records = buildParcelExportRecords(exportParcels);
+      const headers = Object.keys(records[0]);
+      const sheet = XLSX.utils.json_to_sheet(records);
+      sheet['!cols'] = headers.map((h) => {
+        const maxLen = records.reduce(
+          (acc, row) => Math.max(acc, String(row[h] ?? '').length),
+          h.length
+        );
+        return { wch: Math.min(Math.max(maxLen + 3, 10), 42) };
+      });
+      const { divisionLabel, divisionToken, isSelection, scopeSuffix, dateStamp } =
+        getExportContext();
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, sheet, divisionLabel.slice(0, 31));
+      XLSX.writeFile(
+        book,
+        `ISKCON_Parcels_${divisionToken}${scopeSuffix}_${dateStamp}.xlsx`
+      );
+      toast.success(
+        `Exported ${exportParcels.length} ${isSelection ? 'selected ' : ''}parcel(s) to Excel.`
+      );
+    } catch (err) {
+      toast.error(err.message || 'Failed to export Excel');
+    } finally {
+      setExporting('');
+    }
   };
 
   const handleExportPdf = async () => {
-    if (filteredParcels.length === 0) return;
+    if (exportParcels.length === 0) return;
+    setExporting('pdf');
     try {
       const monthName =
         monthFilter !== 'all' ? MONTHS[Number(monthFilter) - 1] : 'All Months';
-      const tabName = 'All';
       const monthToken = monthName.replace(/\s+/g, '');
+      const { divisionLabel, divisionToken, isSelection, scopeSuffix, dateStamp } =
+        getExportContext();
       const uniqueCats = [
-        ...new Set(filteredParcels.map((p) => p.parcel_category).filter(Boolean)),
+        ...new Set(exportParcels.map((p) => p.parcel_category).filter(Boolean)),
       ];
-      const reportTitle =
-        uniqueCats.length === 1 ? uniqueCats[0] : 'Birthday Parcel';
-      await exportParcelsPdf(filteredParcels, {
-        subtitle: `${filteredParcels.length} parcel(s) · Tab: ${tabName}${
-          search ? ` · Search: ${search}` : ''
-        }`,
-        monthLabel: `Birthday Month: ${monthName}`,
+      const reportTitle = localMode
+        ? uniqueCats.length === 1
+          ? `Local Seva — ${uniqueCats[0]}`
+          : 'Local Seva Parcels'
+        : uniqueCats.length === 1
+        ? uniqueCats[0]
+        : `${divisionLabel} Parcels`;
+      await exportParcelsPdf(exportParcels, {
+        subtitle: `${exportParcels.length} ${isSelection ? 'selected ' : ''}parcel(s) · ${divisionLabel}${
+          localBucket !== 'all' ? ` · Status: ${LOCAL_BUCKETS.find((b) => b.key === localBucket)?.label || localBucket}` : ''
+        }${search ? ` · Search: ${search}` : ''}`,
+        monthLabel:
+          deliveryMonthFilter !== 'all'
+            ? `Delivered: ${MONTHS[Number(deliveryMonthFilter) - 1]}`
+            : `Month: ${monthName}`,
         reportTitle,
         accent: 'green',
-        filename: `ISKCON_Parcels_${tabName}_${monthToken}.pdf`,
+        filename: `ISKCON_Parcels_${divisionToken}${scopeSuffix}_${monthToken}_${dateStamp}.pdf`,
       });
-      toast.success(`Exported ${filteredParcels.length} parcel(s) to PDF.`);
+      toast.success(
+        `Exported ${exportParcels.length} ${isSelection ? 'selected ' : ''}parcel(s) to PDF.`
+      );
     } catch (err) {
       toast.error(err.message || 'Failed to export PDF');
+    } finally {
+      setExporting('');
     }
   };
 
@@ -1413,7 +1509,12 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          {LOCAL_BUCKETS.map((bucket) => {
+          {LOCAL_BUCKETS.filter(
+            (bucket) =>
+              !localMode ||
+              bucket.key !== 'pre_call_pending' ||
+              (localCounts.pre_call_pending || 0) > 0
+          ).map((bucket) => {
             const active = localBucket === bucket.key;
             const label =
               bucket.key === 'all'
@@ -1550,7 +1651,13 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
                   >
                     <option value="all">All Delivery Statuses</option>
-                    {LOCAL_BUCKETS.filter((b) => b.key !== 'all').map((b) => (
+                    {LOCAL_BUCKETS.filter(
+                      (b) =>
+                        b.key !== 'all' &&
+                        (!localMode ||
+                          b.key !== 'pre_call_pending' ||
+                          (localCounts.pre_call_pending || 0) > 0)
+                    ).map((b) => (
                       <option key={b.key} value={b.key}>
                         {b.label}
                       </option>
@@ -1625,34 +1732,92 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                 <button
                   type="button"
                   onClick={runDuplicateScan}
-                  className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
                 >
                   <Sparkles className="h-3.5 w-3.5" /> Duplicate Detector
                 </button>
-                <button
-                  type="button"
-                  disabled={filteredParcels.length === 0}
-                  onClick={handleExportCsv}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40"
+                <div
+                  className="flex w-full flex-wrap items-center gap-2 rounded-2xl border border-slate-200/90 bg-slate-50/90 p-1.5 shadow-xs sm:w-auto"
+                  role="group"
+                  aria-label="Export options"
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  Export CSV
-                </button>
-                <button
-                  type="button"
-                  disabled={filteredParcels.length === 0}
-                  onClick={handleExportPdf}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-40"
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  Export PDF
-                </button>
+                  <span className="inline-flex items-center gap-1.5 px-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Export
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold normal-case tracking-normal ${
+                        selectedIds.size > 0
+                          ? 'bg-indigo-100 text-indigo-700'
+                          : 'bg-slate-200/80 text-slate-700'
+                      }`}
+                    >
+                      {selectedIds.size > 0
+                        ? `${exportParcels.length} selected`
+                        : `${exportParcels.length} ${localMode ? 'Local' : 'all'}`}
+                    </span>
+                  </span>
+                  <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto sm:items-center">
+                    <button
+                      type="button"
+                      disabled={exportParcels.length === 0 || Boolean(exporting)}
+                      onClick={handleExportPdf}
+                      title={
+                        selectedIds.size > 0
+                          ? `Export ${exportParcels.length} selected row(s) as PDF`
+                          : `Export all ${exportParcels.length} record(s) as PDF`
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 shadow-xs transition hover:border-rose-300 hover:bg-rose-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {exporting === 'pdf' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="h-3.5 w-3.5" />
+                      )}
+                      <span>Export PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportParcels.length === 0 || Boolean(exporting)}
+                      onClick={handleExportCsv}
+                      title={
+                        selectedIds.size > 0
+                          ? `Export ${exportParcels.length} selected row(s) as CSV`
+                          : `Export all ${exportParcels.length} record(s) as CSV`
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-xs transition hover:border-sky-300 hover:bg-sky-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {exporting === 'csv' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      <span>Export CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportParcels.length === 0 || Boolean(exporting)}
+                      onClick={handleExportExcel}
+                      title={
+                        selectedIds.size > 0
+                          ? `Export ${exportParcels.length} selected row(s) as Excel (.xlsx)`
+                          : `Export all ${exportParcels.length} record(s) as Excel (.xlsx)`
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-xs transition hover:border-emerald-300 hover:bg-emerald-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {exporting === 'xlsx' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileSpreadsheet className="h-3.5 w-3.5" />
+                      )}
+                      <span>Export Excel</span>
+                    </button>
+                  </div>
+                </div>
                 {canEdit && (
                   <button
                     type="button"
                     disabled={selectedIds.size === 0 || bulkBusy}
                     onClick={handleBulkDelete}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-700 disabled:opacity-40"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     {bulkBusy ? 'Deleting...' : 'Delete Selected'}
@@ -1749,29 +1914,36 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                   <Navigation className="h-3.5 w-3.5" />
                   SEND TO SMART DELIVERY
                 </button>
-                <button
-                  type="button"
-                  disabled={bulkBusy}
-                  onClick={async () => {
-                    if (selectedIds.size === 0) return;
-                    try {
-                      const res = await apiRequest('/api/calling/parcel/pre-call', {
-                        method: 'POST',
-                        body: JSON.stringify({ parcel_ids: Array.from(selectedIds) }),
-                      });
-                      toast.success(
-                        `${res.created_count || 0} parcel(s) sent to Pre-Calling${res.skipped ? ` (${res.skipped} duplicate skipped)` : ''}.`
-                      );
-                      setSelectedIds(new Set());
-                    } catch (err) {
-                      toast.error(err.message || 'Failed to send to pre-calling');
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  <PhoneCall className="h-3.5 w-3.5" />
-                  SEND TO PRE-CALLING
-                </button>
+                {!localMode && selectedParcels.some((p) => p.delivery_method === 'delhivery') && (
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={async () => {
+                      if (selectedIds.size === 0) return;
+                      const eligibleIds = selectedParcels
+                        .filter((p) => p.delivery_method === 'delhivery')
+                        .map((p) => p.id);
+                      if (eligibleIds.length === 0) return;
+                      try {
+                        const res = await apiRequest('/api/calling/parcel/pre-call', {
+                          method: 'POST',
+                          body: JSON.stringify({ parcel_ids: eligibleIds }),
+                        });
+                        const skippedLocal = selectedIds.size - eligibleIds.length;
+                        toast.success(
+                          `${res.created_count || 0} parcel(s) sent to Pre-Calling${res.skipped ? ` (${res.skipped} duplicate skipped)` : ''}${skippedLocal ? ` (${skippedLocal} local skipped)` : ''}.`
+                        );
+                        setSelectedIds(new Set());
+                      } catch (err) {
+                        toast.error(err.message || 'Failed to send to pre-calling');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <PhoneCall className="h-3.5 w-3.5" />
+                    SEND TO PRE-CALLING
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set())}
@@ -2134,29 +2306,31 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                                       Call &amp; Log
                                     </button>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      setActionMenuId(null);
-                                      try {
-                                        const res = await apiRequest('/api/calling/parcel/pre-call', {
-                                          method: 'POST',
-                                          body: JSON.stringify({ parcel_id: p.id }),
-                                        });
-                                        toast.success(
-                                          res.created
-                                            ? 'Sent to Pre-Calling'
-                                            : 'Pre-Calling entry already exists'
-                                        );
-                                      } catch (err) {
-                                        toast.error(err.message || 'Failed to send to pre-calling');
-                                      }
-                                    }}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
-                                  >
-                                    <Send className="h-3.5 w-3.5 text-violet-600" />
-                                    Send to Pre-Calling
-                                  </button>
+                                  {!localMode && isDelhivery && (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        setActionMenuId(null);
+                                        try {
+                                          const res = await apiRequest('/api/calling/parcel/pre-call', {
+                                            method: 'POST',
+                                            body: JSON.stringify({ parcel_id: p.id }),
+                                          });
+                                          toast.success(
+                                            res.created
+                                              ? 'Sent to Pre-Calling'
+                                              : 'Pre-Calling entry already exists'
+                                          );
+                                        } catch (err) {
+                                          toast.error(err.message || 'Failed to send to pre-calling');
+                                        }
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                                    >
+                                      <Send className="h-3.5 w-3.5 text-violet-600" />
+                                      Send to Pre-Calling
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {

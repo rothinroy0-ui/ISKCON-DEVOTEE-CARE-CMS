@@ -30,6 +30,7 @@ const createCallingRoutes = require('./routes/calling');
 const createSevaRoutes = require('./routes/seva');
 const createTempleDevoteeRoutes = require('./routes/templeDevotees');
 const createSmartDeliveryRoutes = require('./routes/smartDelivery');
+const createMediaRoutes = require('./routes/media');
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -106,6 +107,9 @@ async function createApp() {
       next(err);
     }
   });
+
+  // Public, CDN-cached avatar proxy (Drive thumbnails served from our origin).
+  app.use('/api/media', createMediaRoutes());
 
   app.use('/api/auth', createAuthRoutes(db, authMiddleware));
   app.use('/api/users', createUserRoutes(db, authMiddleware));

@@ -294,14 +294,16 @@ export default function Dashboard({ user, onNavigate }) {
     if (!quiet) setLoading(true);
     else setRefreshing(true);
     try {
-      const [execRes, parcelRes] = await Promise.allSettled([
-        apiRequest('/api/analytics/executive-dashboard', { cache: false }),
-        apiRequest(`/api/analytics/monthly-parcels?year=${parcelYear}`, { cache: false }),
-      ]);
-      if (execRes.status === 'fulfilled') setExec(execRes.value);
-      if (parcelRes.status === 'fulfilled') setParcelData(parcelRes.value);
-    } catch (err) {
-      console.error(err);
+      // Render the KPI/celebrations block as soon as the executive payload
+      // arrives; the parcel chart loads independently so it never blocks the
+      // first paint of the dashboard.
+      const execPromise = apiRequest('/api/analytics/executive-dashboard', { cache: false })
+        .then((value) => setExec(value))
+        .catch((err) => console.error(err));
+      const parcelPromise = apiRequest(`/api/analytics/monthly-parcels?year=${parcelYear}`, { cache: false })
+        .then((value) => setParcelData(value))
+        .catch((err) => console.error(err));
+      await Promise.allSettled([execPromise, parcelPromise]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -557,7 +559,7 @@ export default function Dashboard({ user, onNavigate }) {
                     canParcels ? 'hover:opacity-85' : 'cursor-default'
                   } ${item.cls}`}
                 >
-                  <p className="text-[11px] font-semibold opacity-80">{item.label}</p>
+                  <p className="text-xs font-semibold">{item.label}</p>
                   <p className="mt-1 text-xl font-extrabold">{item.val}</p>
                 </button>
               ))}
@@ -574,6 +576,7 @@ export default function Dashboard({ user, onNavigate }) {
           onOpen={canParcels ? () => onNavigate('parcels') : undefined}
           rightExtra={
             <select
+              aria-label="Parcel chart year"
               value={parcelYear}
               onChange={(e) => setParcelYear(Number(e.target.value))}
               className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700"

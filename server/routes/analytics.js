@@ -1,18 +1,7 @@
 const express = require('express');
 const { getDevoteeRows } = require('../devoteeCache');
 const { computeBirthdayInfo, getLocalToday } = require('../utils/birthday');
-
-function normalizePhotoUrl(raw) {
-  if (!raw) return '';
-  const s = String(raw).trim();
-  const driveMatch =
-    s.match(/drive\.google\.com\/open\?id=([^&\s]+)/i) ||
-    s.match(/drive\.google\.com\/file\/d\/([^/\s]+)/i);
-  if (driveMatch) {
-    return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w200`;
-  }
-  return s;
-}
+const { normalizePhotoUrl } = require('../utils/photo');
 
 const MONTH_NAMES = [
   'January',
@@ -461,25 +450,27 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
     try {
       const year = Number(req.query.year) || new Date().getFullYear();
 
-      // All parcels for the year with their status and month
-      const parcelsRes = await db.query(
+      // Single round-trip: month/status buckets + available years for the
+      // selector. Two separate queries doubled the remote-DB latency.
+      const combinedRes = await db.query(
         `SELECT
-           EXTRACT(MONTH FROM updated_at)::int AS month,
-           gift_status,
-           COUNT(*) AS cnt
-         FROM parcels
-         WHERE parcel_year = $1
-           AND COALESCE(is_archived, FALSE) = FALSE
-           AND gift_status <> 'none'
-         GROUP BY month, gift_status
-         ORDER BY month`,
+           (SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+              SELECT EXTRACT(MONTH FROM updated_at)::int AS month,
+                     gift_status,
+                     COUNT(*)::int AS cnt
+                FROM parcels
+               WHERE parcel_year = $1
+                 AND COALESCE(is_archived, FALSE) = FALSE
+                 AND gift_status <> 'none'
+               GROUP BY month, gift_status
+            ) t) AS parcels,
+           (SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+              SELECT DISTINCT parcel_year AS year FROM parcels ORDER BY parcel_year DESC LIMIT 5
+            ) t) AS years`,
         [year]
-      ).catch(() => ({ rows: [] }));
-
-      // Also get total parcels per year (all years) for the year selector
-      const yearsRes = await db.query(
-        `SELECT DISTINCT parcel_year AS year FROM parcels ORDER BY parcel_year DESC LIMIT 5`
-      ).catch(() => ({ rows: [] }));
+      ).catch(() => ({ rows: [{}] }));
+      const parcelsRes = { rows: combinedRes.rows[0]?.parcels || [] };
+      const yearsRes = { rows: combinedRes.rows[0]?.years || [] };
 
       // Build 12-month breakdown
       const months = MONTH_NAMES.map((name, idx) => ({
@@ -667,12 +658,21 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
       upcomingBirthdays.sort((a, b) => a.days_until - b.days_until);
       upcomingAnniversaries.sort((a, b) => a.days_until - b.days_until);
 
-      // 2. Parallel DB aggregations
-      const callerScopeDevotee = isAdmin ? '' : 'AND (assigned_to = $1 OR assigned_to IS NULL)';
-      const callerParams = isAdmin ? [] : [user.id];
+      // 2. Aggregations in a single round-trip.
+      // The production DB is remote (Supabase) and serverless functions run on
+      // one pooled connection, so each db.query() is a full network round-trip.
+      // Building one query with scalar sub-selects turns ~17 sequential trips
+      // into a single one, which is the biggest dashboard speed-up.
+      const params = [];
+      const ph = (value) => {
+        params.push(value);
+        return `$${params.length}`;
+      };
+
+      const callerScopeDevotee = isAdmin ? '' : `AND (assigned_to = ${ph(user.id)} OR assigned_to IS NULL)`;
+      const callerScopeParcel = callerScopeDevotee;
 
       let growthSqlWhere = '';
-      const growthParams = [];
       if (growthRange === '7d') {
         growthSqlWhere = `WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date >= ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '6 days')`;
       } else if (growthRange === '30d') {
@@ -683,14 +683,8 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
         growthSqlWhere = `WHERE DATE_TRUNC('month', created_at AT TIME ZONE 'Asia/Kolkata') = DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '1 month')`;
       } else if (growthRange === 'custom' && (growthFrom || growthTo)) {
         const conds = [];
-        if (growthFrom) {
-          growthParams.push(growthFrom);
-          conds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${growthParams.length}::date`);
-        }
-        if (growthTo) {
-          growthParams.push(growthTo);
-          conds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${growthParams.length}::date`);
-        }
+        if (growthFrom) conds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= ${ph(growthFrom)}::date`);
+        if (growthTo) conds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= ${ph(growthTo)}::date`);
         growthSqlWhere = `WHERE ${conds.join(' AND ')}`;
       } else {
         growthSqlWhere = `WHERE EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Kolkata') = EXTRACT(YEAR FROM NOW() AT TIME ZONE 'Asia/Kolkata')`;
@@ -706,211 +700,186 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
 
       // Parcel chart filters
       const pChartConds = [`COALESCE(is_archived, FALSE) = FALSE`, `gift_status <> 'none'`];
-      const pChartParams = [];
       if (parcelMethod === 'self_delivery') pChartConds.push(`delivery_method <> 'delhivery'`);
       else if (parcelMethod === 'delhivery') pChartConds.push(`delivery_method = 'delhivery'`);
       if (parcelFrom) {
-        pChartParams.push(parcelFrom);
-        pChartConds.push(`COALESCE(delivery_date, (updated_at AT TIME ZONE 'Asia/Kolkata')::date) >= $${pChartParams.length}::date`);
+        pChartConds.push(`COALESCE(delivery_date, (updated_at AT TIME ZONE 'Asia/Kolkata')::date) >= ${ph(parcelFrom)}::date`);
       }
       if (parcelTo) {
-        pChartParams.push(parcelTo);
-        pChartConds.push(`COALESCE(delivery_date, (updated_at AT TIME ZONE 'Asia/Kolkata')::date) <= $${pChartParams.length}::date`);
+        pChartConds.push(`COALESCE(delivery_date, (updated_at AT TIME ZONE 'Asia/Kolkata')::date) <= ${ph(parcelTo)}::date`);
       }
 
       // Calling chart filters
       const cDevConds = ['1=1'];
       const cParConds = ['1=1'];
-      const cParams = [];
       if (!isAdmin) {
-        cParams.push(user.id);
-        cDevConds.push(`(assigned_to = $${cParams.length} OR assigned_to IS NULL)`);
-        cParConds.push(`(assigned_to = $${cParams.length} OR assigned_to IS NULL)`);
+        const uid = ph(user.id);
+        cDevConds.push(`(assigned_to = ${uid} OR assigned_to IS NULL)`);
+        cParConds.push(`(assigned_to = ${uid} OR assigned_to IS NULL)`);
       } else if (callingStaff) {
-        cParams.push(callingStaff);
-        cDevConds.push(`assigned_to = $${cParams.length}`);
-        cParConds.push(`assigned_to = $${cParams.length}`);
+        const sid = ph(callingStaff);
+        cDevConds.push(`assigned_to = ${sid}`);
+        cParConds.push(`assigned_to = ${sid}`);
       }
       if (callingFrom) {
-        cParams.push(callingFrom);
-        cDevConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${cParams.length}::date`);
-        cParConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${cParams.length}::date`);
+        const fromParam = ph(callingFrom);
+        cDevConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= ${fromParam}::date`);
+        cParConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date >= ${fromParam}::date`);
       }
       if (callingTo) {
-        cParams.push(callingTo);
-        cDevConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${cParams.length}::date`);
-        cParConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${cParams.length}::date`);
+        const toParam = ph(callingTo);
+        cDevConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= ${toParam}::date`);
+        cParConds.push(`(created_at AT TIME ZONE 'Asia/Kolkata')::date <= ${toParam}::date`);
       }
 
-      const [
-        appStatsRes,
-        parcelOverviewRes,
-        devCallRes,
-        parCallRes,
-        sevaTasksRes,
-        removalsRes,
-        staffWorkloadRes,
-        staffListRes,
-        growthTrendRes,
-        parcelChartRes,
-        callingChartDevRes,
-        callingChartParRes,
-        notifRes,
-        auditRes,
-        auditCountRes,
-      ] = await Promise.allSettled([
-        db.query(`
-          SELECT
-            COUNT(*)::int AS total,
-            COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
-            COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
-            COUNT(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date >= ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '30 days'))::int AS recent_30d
-          FROM devotee_applications
-        `),
-        db.query(`
-          SELECT
-            COUNT(*)::int AS total,
-            COUNT(*) FILTER (WHERE delivery_method <> 'delhivery')::int AS local_delivery,
-            COUNT(*) FILTER (WHERE delivery_method = 'delhivery')::int AS courier,
-            COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending,
-            COUNT(*) FILTER (WHERE workflow_status IN ('Dispatched', 'Handed Over'))::int AS dispatched,
-            COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery'))::int AS in_transit,
-            COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int AS delivered,
-            COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int AS returned_failed,
-            COUNT(*) FILTER (WHERE delivery_method = 'delhivery' AND COALESCE(awb_number, '') = '' AND workflow_status <> 'Delivered')::int AS courier_no_awb
-          FROM parcels
-          WHERE COALESCE(is_archived, FALSE) = FALSE AND gift_status <> 'none'
-        `),
-        db.query(
-          `SELECT
-             COUNT(*)::int AS total,
-             COUNT(*) FILTER (WHERE is_completed = TRUE)::int AS completed,
-             COUNT(*) FILTER (WHERE is_completed = FALSE)::int AS pending,
-             COUNT(*) FILTER (WHERE is_completed = FALSE AND follow_up_date IS NOT NULL)::int AS followup
-           FROM devotee_calling_assignments
-           WHERE 1=1 ${callerScopeDevotee}`,
-          callerParams
-        ),
-        db.query(
-          `SELECT
-             COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling')::int AS pre_total,
-             COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling' AND is_completed = TRUE)::int AS pre_completed,
-             COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling' AND is_completed = FALSE)::int AS pre_pending,
-             COUNT(*) FILTER (WHERE calling_type = 'Post-Calling')::int AS post_total,
-             COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = TRUE)::int AS post_completed,
-             COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = FALSE)::int AS post_pending
-           FROM parcel_calling_entries
-           WHERE 1=1 ${callerScopeDevotee}`,
-          callerParams
-        ),
-        db.query(
-          `SELECT
-             COUNT(*) FILTER (WHERE (assigned_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date)::int AS today_assigned,
-             COUNT(*) FILTER (WHERE assigned_to IS NULL AND status NOT IN ('Completed', 'Cancelled'))::int AS unassigned,
-             COUNT(*) FILTER (WHERE due_date IS NOT NULL AND due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed', 'Rejected', 'Cancelled'))::int AS overdue,
-             COUNT(*) FILTER (WHERE status NOT IN ('Completed', 'Rejected', 'Cancelled'))::int AS active
-           FROM seva_assignments
-           ${isAdmin ? '' : 'WHERE assigned_to = $1'}`,
-          isAdmin ? [] : [user.id]
-        ),
-        db.query(`SELECT COUNT(*)::int AS count FROM devotee_removals`),
-        isAdmin
-          ? db.query(`
-              SELECT u.id, u.name, u.role,
-                     COUNT(a.id)::int AS assigned,
-                     COUNT(a.id) FILTER (WHERE a.is_completed = TRUE)::int AS completed,
-                     COUNT(a.id) FILTER (WHERE a.is_completed = FALSE)::int AS pending
-              FROM users u
-              LEFT JOIN devotee_calling_assignments a ON a.assigned_to = u.id
+      const auditUserParam = isAdmin ? '' : ph(user.id);
+      const auditLimitParam = ph(activityLimit);
+      const auditOffsetParam = ph(activityOffset);
+      const yearParam = ph(currentYear);
+      const notifUserParam = ph(user.id);
+      const sevaUserParam = isAdmin ? '' : ph(user.id);
+
+      const staffWorkloadSelect = isAdmin
+        ? `(SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+             SELECT u.id, u.name, u.role,
+                    COUNT(a.id)::int AS assigned,
+                    COUNT(a.id) FILTER (WHERE a.is_completed = TRUE)::int AS completed,
+                    COUNT(a.id) FILTER (WHERE a.is_completed = FALSE)::int AS pending
+               FROM users u
+               LEFT JOIN devotee_calling_assignments a ON a.assigned_to = u.id
               WHERE u.is_active = TRUE
               GROUP BY u.id, u.name, u.role
-              HAVING COUNT(a.id) > 0
+             HAVING COUNT(a.id) > 0
               ORDER BY assigned DESC
               LIMIT 8
-            `)
-          : Promise.resolve({ rows: [] }),
-        isAdmin
-          ? db.query(`SELECT id, name, role FROM users WHERE is_active = TRUE ORDER BY name ASC`)
-          : Promise.resolve({ rows: [] }),
-        db.query(
-          `SELECT ${growthBucketExpr} AS label,
-                  ${growthOrderExpr} AS sort_key,
-                  COUNT(*)::int AS total,
-                  COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
-                  COUNT(*) FILTER (WHERE status = 'pending')::int AS pending
-           FROM devotee_applications
-           ${growthSqlWhere}
-           GROUP BY label, sort_key
-           ORDER BY sort_key ASC`,
-          growthParams
-        ),
-        db.query(
-          `SELECT
-             COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int AS pending,
-             COUNT(*) FILTER (WHERE workflow_status IN ('Dispatched', 'Handed Over'))::int AS dispatched,
-             COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery'))::int AS in_transit,
-             COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int AS delivered,
-             COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int AS returned
-           FROM parcels
-           WHERE ${pChartConds.join(' AND ')}`,
-          pChartParams
-        ),
-        db.query(
-          `SELECT
-             COUNT(*) FILTER (WHERE is_completed = TRUE)::int AS completed,
-             COUNT(*) FILTER (WHERE is_completed = FALSE AND status <> 'Follow-up Pending' AND follow_up_date IS NULL)::int AS pending,
-             COUNT(*) FILTER (WHERE is_completed = FALSE AND (status = 'Follow-up Pending' OR follow_up_date IS NOT NULL))::int AS callback,
-             COUNT(*) FILTER (WHERE is_completed = FALSE AND status = 'Not Called')::int AS not_answered
-           FROM devotee_calling_assignments
-           WHERE ${cDevConds.join(' AND ')}`,
-          cParams
-        ),
-        db.query(
-          `SELECT
-             calling_type,
-             COUNT(*) FILTER (WHERE is_completed = TRUE)::int AS completed,
-             COUNT(*) FILTER (WHERE is_completed = FALSE AND status NOT IN ('Call Back Required', 'Not Reachable', 'Switched Off', 'Busy', 'Not Called'))::int AS pending,
-             COUNT(*) FILTER (WHERE is_completed = FALSE AND status = 'Call Back Required')::int AS callback,
-             COUNT(*) FILTER (WHERE is_completed = FALSE AND status IN ('Not Called', 'Not Reachable', 'Switched Off', 'Busy'))::int AS not_answered
-           FROM parcel_calling_entries
-           WHERE ${cParConds.join(' AND ')}
-           GROUP BY calling_type`,
-          cParams
-        ),
-        db.query(
-          `SELECT COUNT(*)::int AS unread FROM seva_notifications WHERE recipient_user_id = $1 AND is_read = FALSE`,
-          [user.id]
-        ),
-        db.query(
-          `SELECT id, user_name, action, entity_type, entity_id, details, created_at
-             FROM audit_logs
-            ${isAdmin ? '' : 'WHERE user_id = $1'}
-            ORDER BY id DESC
-            LIMIT $${isAdmin ? 1 : 2} OFFSET $${isAdmin ? 2 : 3}`,
-          isAdmin ? [activityLimit, activityOffset] : [user.id, activityLimit, activityOffset]
-        ),
-        db.query(
-          `SELECT COUNT(*)::int AS total FROM audit_logs ${isAdmin ? '' : 'WHERE user_id = $1'}`,
-          isAdmin ? [] : [user.id]
-        ),
-      ]);
+           ) t)`
+        : `'[]'::json`;
+      const staffListSelect = isAdmin
+        ? `(SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+             SELECT id, name, role FROM users WHERE is_active = TRUE ORDER BY name ASC
+           ) t)`
+        : `'[]'::json`;
 
-      const val = (r, fallback) => (r.status === 'fulfilled' ? r.value : fallback);
-      const appStats = val(appStatsRes, { rows: [{}] }).rows[0] || {};
-      const pOv = val(parcelOverviewRes, { rows: [{}] }).rows[0] || {};
-      const devCall = val(devCallRes, { rows: [{}] }).rows[0] || {};
-      const parCall = val(parCallRes, { rows: [{}] }).rows[0] || {};
-      const sevaTasks = val(sevaTasksRes, { rows: [{}] }).rows[0] || {};
-      const removalsCount = val(removalsRes, { rows: [{ count: 0 }] }).rows[0]?.count || 0;
-      const staffWorkload = val(staffWorkloadRes, { rows: [] }).rows || [];
-      const staffOptions = val(staffListRes, { rows: [] }).rows || [];
-      const growthSeries = val(growthTrendRes, { rows: [] }).rows || [];
-      const parcelChart = val(parcelChartRes, { rows: [{}] }).rows[0] || {};
-      const cDev = val(callingChartDevRes, { rows: [{}] }).rows[0] || {};
-      const cParRows = val(callingChartParRes, { rows: [] }).rows || [];
-      const unreadNotifs = val(notifRes, { rows: [{ unread: 0 }] }).rows[0]?.unread || 0;
-      const auditRows = val(auditRes, { rows: [] }).rows || [];
-      const auditTotal = val(auditCountRes, { rows: [{ total: 0 }] }).rows[0]?.total || 0;
+      const combinedSql = `
+        SELECT
+          (SELECT json_build_object(
+             'total', COUNT(*)::int,
+             'pending', COUNT(*) FILTER (WHERE status = 'pending')::int,
+             'approved', COUNT(*) FILTER (WHERE status = 'approved')::int,
+             'recent_30d', COUNT(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date >= ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '30 days'))::int
+           ) FROM devotee_applications) AS app_stats,
+          (SELECT json_build_object(
+             'total', COUNT(*)::int,
+             'local_delivery', COUNT(*) FILTER (WHERE delivery_method <> 'delhivery')::int,
+             'courier', COUNT(*) FILTER (WHERE delivery_method = 'delhivery')::int,
+             'pending', COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int,
+             'dispatched', COUNT(*) FILTER (WHERE workflow_status IN ('Dispatched', 'Handed Over'))::int,
+             'in_transit', COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery'))::int,
+             'delivered', COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int,
+             'returned_failed', COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int,
+             'courier_no_awb', COUNT(*) FILTER (WHERE delivery_method = 'delhivery' AND COALESCE(awb_number, '') = '' AND workflow_status <> 'Delivered')::int
+           ) FROM parcels
+           WHERE COALESCE(is_archived, FALSE) = FALSE AND gift_status <> 'none') AS parcel_overview,
+          (SELECT json_build_object(
+             'total', COUNT(*)::int,
+             'completed', COUNT(*) FILTER (WHERE is_completed = TRUE)::int,
+             'pending', COUNT(*) FILTER (WHERE is_completed = FALSE)::int,
+             'followup', COUNT(*) FILTER (WHERE is_completed = FALSE AND follow_up_date IS NOT NULL)::int
+           ) FROM devotee_calling_assignments WHERE 1=1 ${callerScopeDevotee}) AS dev_call,
+          (SELECT json_build_object(
+             'pre_total', COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling')::int,
+             'pre_completed', COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling' AND is_completed = TRUE)::int,
+             'pre_pending', COUNT(*) FILTER (WHERE calling_type = 'Pre-Calling' AND is_completed = FALSE)::int,
+             'post_total', COUNT(*) FILTER (WHERE calling_type = 'Post-Calling')::int,
+             'post_completed', COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = TRUE)::int,
+             'post_pending', COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = FALSE)::int
+           ) FROM parcel_calling_entries WHERE 1=1 ${callerScopeParcel}) AS par_call,
+          (SELECT json_build_object(
+             'today_assigned', COUNT(*) FILTER (WHERE (assigned_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date)::int,
+             'unassigned', COUNT(*) FILTER (WHERE assigned_to IS NULL AND status NOT IN ('Completed', 'Cancelled'))::int,
+             'overdue', COUNT(*) FILTER (WHERE due_date IS NOT NULL AND due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed', 'Rejected', 'Cancelled'))::int,
+             'active', COUNT(*) FILTER (WHERE status NOT IN ('Completed', 'Rejected', 'Cancelled'))::int
+           ) FROM seva_assignments ${isAdmin ? '' : `WHERE assigned_to = ${sevaUserParam}`}) AS seva_tasks,
+          (SELECT COUNT(*)::int FROM devotee_removals) AS removals_count,
+          ${staffWorkloadSelect} AS staff_workload,
+          ${staffListSelect} AS staff_list,
+          (SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+             SELECT ${growthBucketExpr} AS label,
+                    ${growthOrderExpr} AS sort_key,
+                    COUNT(*)::int AS total,
+                    COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
+                    COUNT(*) FILTER (WHERE status = 'pending')::int AS pending
+               FROM devotee_applications
+               ${growthSqlWhere}
+              GROUP BY label, sort_key
+              ORDER BY sort_key ASC
+           ) t) AS growth_trend,
+          (SELECT json_build_object(
+             'pending', COUNT(*) FILTER (WHERE workflow_status IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', 'Volunteer Assigned', 'Rescheduled'))::int,
+             'dispatched', COUNT(*) FILTER (WHERE workflow_status IN ('Dispatched', 'Handed Over'))::int,
+             'in_transit', COUNT(*) FILTER (WHERE workflow_status IN ('In Transit', 'Out for Delivery'))::int,
+             'delivered', COUNT(*) FILTER (WHERE workflow_status = 'Delivered')::int,
+             'returned', COUNT(*) FILTER (WHERE workflow_status IN ('Failed', 'Returned'))::int
+           ) FROM parcels WHERE ${pChartConds.join(' AND ')}) AS parcel_chart,
+          (SELECT json_build_object(
+             'completed', COUNT(*) FILTER (WHERE is_completed = TRUE)::int,
+             'pending', COUNT(*) FILTER (WHERE is_completed = FALSE AND status <> 'Follow-up Pending' AND follow_up_date IS NULL)::int,
+             'callback', COUNT(*) FILTER (WHERE is_completed = FALSE AND (status = 'Follow-up Pending' OR follow_up_date IS NOT NULL))::int,
+             'not_answered', COUNT(*) FILTER (WHERE is_completed = FALSE AND status = 'Not Called')::int
+           ) FROM devotee_calling_assignments WHERE ${cDevConds.join(' AND ')}) AS calling_chart_dev,
+          (SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+             SELECT calling_type,
+                    COUNT(*) FILTER (WHERE is_completed = TRUE)::int AS completed,
+                    COUNT(*) FILTER (WHERE is_completed = FALSE AND status NOT IN ('Call Back Required', 'Not Reachable', 'Switched Off', 'Busy', 'Not Called'))::int AS pending,
+                    COUNT(*) FILTER (WHERE is_completed = FALSE AND status = 'Call Back Required')::int AS callback,
+                    COUNT(*) FILTER (WHERE is_completed = FALSE AND status IN ('Not Called', 'Not Reachable', 'Switched Off', 'Busy'))::int AS not_answered
+               FROM parcel_calling_entries
+              WHERE ${cParConds.join(' AND ')}
+              GROUP BY calling_type
+           ) t) AS calling_chart_par,
+          (SELECT COUNT(*)::int FROM seva_notifications WHERE recipient_user_id = ${notifUserParam} AND is_read = FALSE) AS unread_notifs,
+          (SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+             SELECT id, user_name, action, entity_type, entity_id, details, created_at
+               FROM audit_logs
+              ${isAdmin ? '' : `WHERE user_id = ${auditUserParam}`}
+              ORDER BY id DESC
+              LIMIT ${auditLimitParam} OFFSET ${auditOffsetParam}
+           ) t) AS audit_rows,
+          (SELECT COUNT(*)::int FROM audit_logs ${isAdmin ? '' : `WHERE user_id = ${auditUserParam}`}) AS audit_total,
+          (SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+             SELECT EXTRACT(MONTH FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int AS month,
+                    COUNT(*)::int AS count
+               FROM devotee_calling_assignments
+              WHERE EXTRACT(YEAR FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int = ${yearParam}
+              GROUP BY month
+           ) t) AS monthly_dev_call,
+          (SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+             SELECT EXTRACT(MONTH FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int AS month,
+                    COUNT(*)::int AS count
+               FROM parcel_calling_entries
+              WHERE EXTRACT(YEAR FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int = ${yearParam}
+              GROUP BY month
+           ) t) AS monthly_par_call
+      `;
+
+      const combinedRes = await db.query(combinedSql, params);
+      const agg = combinedRes.rows[0] || {};
+
+      const appStats = agg.app_stats || {};
+      const pOv = agg.parcel_overview || {};
+      const devCall = agg.dev_call || {};
+      const parCall = agg.par_call || {};
+      const sevaTasks = agg.seva_tasks || {};
+      const removalsCount = agg.removals_count || 0;
+      const staffWorkload = agg.staff_workload || [];
+      const staffOptions = agg.staff_list || [];
+      const growthSeries = agg.growth_trend || [];
+      const parcelChart = agg.parcel_chart || {};
+      const cDev = agg.calling_chart_dev || {};
+      const cParRows = agg.calling_chart_par || [];
+      const unreadNotifs = agg.unread_notifs || 0;
+      const auditRows = agg.audit_rows || [];
+      const auditTotal = agg.audit_total || 0;
 
       const cPre = cParRows.find((r) => r.calling_type === 'Pre-Calling') || {};
       const cPost = cParRows.find((r) => r.calling_type === 'Post-Calling') || {};
@@ -946,34 +915,16 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
         };
       }
 
-      const [monthlyDevCallRes, monthlyParCallRes] = await Promise.allSettled([
-        db.query(
-          `SELECT EXTRACT(MONTH FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int AS month,
-                  COUNT(*)::int AS count
-             FROM devotee_calling_assignments
-            WHERE EXTRACT(YEAR FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int = $1
-            GROUP BY month`,
-          [currentYear]
-        ),
-        db.query(
-          `SELECT EXTRACT(MONTH FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int AS month,
-                  COUNT(*)::int AS count
-             FROM parcel_calling_entries
-            WHERE EXTRACT(YEAR FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int = $1
-            GROUP BY month`,
-          [currentYear]
-        ),
-      ]);
       const monthlyCalling = Array.from({ length: 12 }, (_, idx) => ({
         month: idx + 1,
         shortName: MONTH_NAMES[idx].slice(0, 3),
         name: MONTH_NAMES[idx],
         count: 0,
       }));
-      for (const r of (monthlyDevCallRes.status === 'fulfilled' ? monthlyDevCallRes.value.rows : [])) {
+      for (const r of (agg.monthly_dev_call || [])) {
         if (r.month >= 1 && r.month <= 12) monthlyCalling[r.month - 1].count += r.count;
       }
-      for (const r of (monthlyParCallRes.status === 'fulfilled' ? monthlyParCallRes.value.rows : [])) {
+      for (const r of (agg.monthly_par_call || [])) {
         if (r.month >= 1 && r.month <= 12) monthlyCalling[r.month - 1].count += r.count;
       }
 

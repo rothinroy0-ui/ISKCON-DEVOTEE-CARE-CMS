@@ -73,6 +73,14 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
   viewer: ['dashboard', 'seva_view', 'devotees'],
 };
 
+const VALID_ROLES = ['admin', 'staff', 'editor', 'data_operator', 'viewer'];
+
+function normalizeMobileNumber(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
 function expandLegacyPermissions(list) {
   const expanded = new Set(list);
   if (expanded.has('communication')) {
@@ -227,6 +235,8 @@ function createAuthMiddleware(db) {
 module.exports = {
   ALL_PERMISSIONS,
   DEFAULT_PERMISSIONS_BY_ROLE,
+  VALID_ROLES,
+  normalizeMobileNumber,
   resolvePermissions,
   hashPassword,
   verifyPassword,

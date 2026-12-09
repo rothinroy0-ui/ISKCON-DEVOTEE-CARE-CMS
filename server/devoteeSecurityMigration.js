@@ -45,10 +45,6 @@ async function ensureDevoteeSecuritySchema(db) {
                  COALESCE(auth.jwt() ->> 'email', '') <> ''
                  AND LOWER(COALESCE(u.email, '')) = LOWER(auth.jwt() ->> 'email')
                )
-               OR (
-                 COALESCE(auth.jwt() -> 'user_metadata' ->> 'username', '') <> ''
-                 AND LOWER(u.username) = LOWER(auth.jwt() -> 'user_metadata' ->> 'username')
-               )
              )
         );
       $$;

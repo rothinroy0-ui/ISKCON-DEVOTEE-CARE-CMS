@@ -1,8 +1,77 @@
 @import "tailwindcss";
 
+/* Self-hosted Plus Jakarta Sans (latin + latin-ext). Keeping the font on our
+   own origin removes two third-party round-trips and lets the browser cache
+   and offline-preload it with the rest of the app shell. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Devotional design tokens — cream canvas, saffron accent, tulsi green. */
+@theme {
+  --color-cream-50: #fffdf7;
+  --color-cream-100: #fff8ec;
+  --color-cream-200: #fdefd8;
+  --color-cream-300: #f8e2be;
+  --color-saffron-50: #fff7ed;
+  --color-saffron-100: #ffedd5;
+  --color-saffron-200: #fed7aa;
+  --color-saffron-500: #f97316;
+  --color-saffron-600: #ea580c;
+  --color-saffron-700: #c2410c;
+  --color-tulsi-50: #f0fdf4;
+  --color-tulsi-100: #dcfce7;
+  --color-tulsi-500: #22c55e;
+  --color-tulsi-600: #16a34a;
+  --color-tulsi-700: #15803d;
+}
+
 @layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+    background-color: var(--color-cream-100);
+    color: #1e293b;
+    overscroll-behavior-y: none;
+  }
+
+  /* Keep focused fields clear of the fixed mobile bottom navigation. */
+  input,
+  textarea,
+  select {
+    scroll-margin-bottom: 6rem;
+  }
+
+  /* Respect reduced-motion preferences. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
   }
 }
 
@@ -29,4 +98,33 @@
 
 .marquee-track:hover .marquee-content {
   animation-play-state: paused;
+}
+
+/* Accessibility: lift a few decorative text utilities to WCAG AA contrast.
+   These keep the same hue but darken the shade so small labels stay legible
+   on cream/white cards and on their tinted chip backgrounds. */
+.text-slate-400 {
+  color: #64748b; /* slate-500 */
+}
+.text-rose-600 {
+  color: #be123c; /* rose-700 */
+}
+.text-emerald-600 {
+  color: #047857; /* emerald-700 */
+}
+.text-sky-600 {
+  color: #0369a1; /* sky-700 */
+}
+.text-amber-600 {
+  color: #b45309; /* amber-700 */
+}
+
+/* iOS Safari zooms the page when a focused field is under 16px. Keep mobile
+   form controls at 16px (unlayered so it wins over utility text sizes). */
+@media (max-width: 1023px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }

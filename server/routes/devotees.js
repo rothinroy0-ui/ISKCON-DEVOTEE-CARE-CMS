@@ -12,6 +12,7 @@ const { ensureSpousePhotoSchema } = require('../spousePhotoMigration');
 const { ensureLocationSchema } = require('../locationMigration');
 const { ensureDevoteeSecuritySchema } = require('../devoteeSecurityMigration');
 const { ensureDevoteeRelationshipSchema } = require('../devoteeRelationshipMigration');
+const { normalizePhotoUrl } = require('../utils/photo');
 
 let locationSchemaPromise = null;
 function ensureLocationSchemaOnce(db) {
@@ -27,17 +28,6 @@ function ensureLocationSchemaOnce(db) {
 function cleanText(value) {
   const text = String(value ?? '').trim();
   return text || null;
-}
-
-function normalizePhotoUrl(raw) {
-  if (!raw) return '';
-  const s = String(raw).trim();
-  const driveMatch = s.match(/drive\.google\.com\/open\?id=([^&\s]+)/i) ||
-    s.match(/drive\.google\.com\/file\/d\/([^/\s]+)/i);
-  if (driveMatch) {
-    return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w200`;
-  }
-  return s;
 }
 
 function formatWhatsAppNumber(raw) {
