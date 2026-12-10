@@ -258,6 +258,16 @@ export default function CallingDevotee({ user, t }) {
     return Array.from(s).sort();
   }, [devotees]);
 
+  const birthdayDevotees = useMemo(
+    () =>
+      devotees.filter(
+        (d) =>
+          d.source_module === 'Birthday Management' ||
+          (d.source_module !== 'Anniversary Management' && Boolean(d.dob))
+      ),
+    [devotees]
+  );
+
   const anniversaryDevotees = useMemo(
     () =>
       devotees.filter(
@@ -273,51 +283,90 @@ export default function CallingDevotee({ user, t }) {
     [birthdayDevotees, anniversaryDevotees, celebrationFilter]
   );
 
-  const durgapurCount = useMemo(
-    () => activeCelebrationList.filter(isDurgapurDevotee).length,
+  const totalCallsCount = activeCelebrationList.length;
+  const totalCompletedCount = useMemo(
+    () => activeCelebrationList.filter((d) => Boolean(d.is_completed)).length,
+    [activeCelebrationList]
+  );
+  const totalPendingCount = useMemo(
+    () => activeCelebrationList.filter((d) => !d.is_completed).length,
     [activeCelebrationList]
   );
 
+  const birthdayTotalCount = birthdayDevotees.length;
+  const birthdayCompletedCount = useMemo(
+    () => birthdayDevotees.filter((d) => Boolean(d.is_completed)).length,
+    [birthdayDevotees]
+  );
+  const birthdayPendingCount = useMemo(
+    () => birthdayDevotees.filter((d) => !d.is_completed).length,
+    [birthdayDevotees]
+  );
+
+  const anniversaryTotalCount = anniversaryDevotees.length;
+  const anniversaryCompletedCount = useMemo(
+    () => anniversaryDevotees.filter((d) => Boolean(d.is_completed)).length,
+    [anniversaryDevotees]
+  );
+  const anniversaryPendingCount = useMemo(
+    () => anniversaryDevotees.filter((d) => !d.is_completed).length,
+    [anniversaryDevotees]
+  );
+
+  const durgapurTotalCount = useMemo(
+    () => activeCelebrationList.filter(isDurgapurDevotee).length,
+    [activeCelebrationList]
+  );
+  const durgapurCompletedCount = useMemo(
+    () => activeCelebrationList.filter((d) => isDurgapurDevotee(d) && Boolean(d.is_completed)).length,
+    [activeCelebrationList]
+  );
   const durgapurPendingCount = useMemo(
     () => activeCelebrationList.filter((d) => isDurgapurDevotee(d) && !d.is_completed).length,
     [activeCelebrationList]
   );
 
-  const courierCount = useMemo(
+  const courierTotalCount = useMemo(
     () => activeCelebrationList.filter((d) => !isDurgapurDevotee(d)).length,
     [activeCelebrationList]
   );
-
+  const courierCompletedCount = useMemo(
+    () => activeCelebrationList.filter((d) => !isDurgapurDevotee(d) && Boolean(d.is_completed)).length,
+    [activeCelebrationList]
+  );
   const courierPendingCount = useMemo(
     () => activeCelebrationList.filter((d) => !isDurgapurDevotee(d) && !d.is_completed).length,
     [activeCelebrationList]
   );
 
-  const divisionList = useMemo(
-    () =>
-      activeCelebrationList.filter((d) =>
-        cityFilter === 'durgapur' ? isDurgapurDevotee(d) : !isDurgapurDevotee(d)
-      ),
-    [activeCelebrationList, cityFilter]
-  );
+  const durgapurStatusCount =
+    completionFilter === 'completed'
+      ? durgapurCompletedCount
+      : completionFilter === 'pending'
+      ? durgapurPendingCount
+      : durgapurTotalCount;
 
-  const divisionCompletedCount = useMemo(
-    () => divisionList.filter((d) => Boolean(d.is_completed)).length,
-    [divisionList]
-  );
+  const courierStatusCount =
+    completionFilter === 'completed'
+      ? courierCompletedCount
+      : completionFilter === 'pending'
+      ? courierPendingCount
+      : courierTotalCount;
 
-  const divisionPendingCount = useMemo(
-    () => divisionList.filter((d) => !d.is_completed).length,
-    [divisionList]
-  );
+  const statusDivisionLabel =
+    completionFilter === 'completed'
+      ? 'Completed'
+      : completionFilter === 'pending'
+      ? 'Pending'
+      : 'Total';
 
   useEffect(() => {
     if (didAutoPickCityRef.current || activeCelebrationList.length === 0) return;
     didAutoPickCityRef.current = true;
-    if (durgapurCount === 0 && courierCount > 0) {
+    if (durgapurTotalCount === 0 && courierTotalCount > 0) {
       setCityFilter('courier');
     }
-  }, [activeCelebrationList.length, durgapurCount, courierCount]);
+  }, [activeCelebrationList.length, durgapurTotalCount, courierTotalCount]);
 
   const duplicateGroups = useMemo(() => {
     const baseList = celebrationFilter === 'anniversary' ? anniversaryDevotees : birthdayDevotees;
@@ -753,7 +802,90 @@ export default function CallingDevotee({ user, t }) {
         </div>
       )}
 
-      {/* City Division Cards: Durgapur | Courier */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => {
+            setCompletionFilter('all');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
+            completionFilter === 'all'
+              ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600'
+              : 'border-slate-200 border-l-4 border-l-indigo-500 bg-white hover:bg-indigo-50/30'
+          }`}
+        >
+          <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Total Number of Calls</p>
+          <p className="mt-1 text-3xl font-extrabold text-indigo-800">
+            {totalCallsCount}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-indigo-700/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100/80 px-2 py-0.5">
+              <Cake className="h-3 w-3" /> Birthday: {birthdayTotalCount}
+            </span>
+            {anniversaryTotalCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 px-2 py-0.5 text-rose-700">
+                <Heart className="h-3 w-3" /> Anniversary: {anniversaryTotalCount}
+              </span>
+            )}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCompletionFilter('completed');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
+            completionFilter === 'completed'
+              ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-600'
+              : 'border-slate-200 border-l-4 border-l-emerald-500 bg-white hover:bg-emerald-50/30'
+          }`}
+        >
+          <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Completed (Click to View)</p>
+          <p className="mt-1 text-3xl font-extrabold text-emerald-700">{totalCompletedCount}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-emerald-700/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/80 px-2 py-0.5">
+              <Cake className="h-3 w-3" /> Birthday: {birthdayCompletedCount}
+            </span>
+            {anniversaryTotalCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 px-2 py-0.5 text-rose-700">
+                <Heart className="h-3 w-3" /> Anniversary: {anniversaryCompletedCount}
+              </span>
+            )}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCompletionFilter('pending');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
+            completionFilter === 'pending'
+              ? 'border-rose-600 bg-rose-50/70 ring-2 ring-rose-600'
+              : 'border-slate-200 border-l-4 border-l-rose-500 bg-white hover:bg-rose-50/30'
+          }`}
+        >
+          <p className="text-xs font-bold uppercase tracking-wide text-rose-700">Total Pending</p>
+          <p className="mt-1 text-3xl font-extrabold text-rose-700">{totalPendingCount}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-rose-700/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 px-2 py-0.5">
+              <Cake className="h-3 w-3" /> Birthday Pending: {birthdayPendingCount}
+            </span>
+            {anniversaryTotalCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/80 px-2 py-0.5 text-amber-800">
+                <Heart className="h-3 w-3" /> Anniversary: {anniversaryPendingCount}
+              </span>
+            )}
+          </div>
+        </button>
+      </div>
+
+      {/* City Division Cards below status cards: Durgapur | Courier (counts follow selected status) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           type="button"
@@ -785,18 +917,18 @@ export default function CallingDevotee({ user, t }) {
                   cityFilter === 'durgapur' ? 'text-emerald-100' : 'text-slate-500'
                 }`}
               >
-                Durgapur City Calling · {durgapurPendingCount} pending
+                {statusDivisionLabel} in Durgapur
               </div>
             </div>
           </div>
           <span
-            className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+            className={`rounded-full px-3 py-1 text-sm font-extrabold ${
               cityFilter === 'durgapur'
                 ? 'bg-white/20 text-white'
                 : 'bg-emerald-50 text-emerald-700'
             }`}
           >
-            {durgapurCount}
+            {durgapurStatusCount}
           </span>
         </button>
 
@@ -830,72 +962,19 @@ export default function CallingDevotee({ user, t }) {
                   cityFilter === 'courier' ? 'text-sky-100' : 'text-slate-500'
                 }`}
               >
-                Outside Durgapur · {courierPendingCount} pending
+                {statusDivisionLabel} in Courier
               </div>
             </div>
           </div>
           <span
-            className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+            className={`rounded-full px-3 py-1 text-sm font-extrabold ${
               cityFilter === 'courier'
                 ? 'bg-white/20 text-white'
                 : 'bg-sky-50 text-sky-700'
             }`}
           >
-            {courierCount}
+            {courierStatusCount}
           </span>
-        </button>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <button
-          type="button"
-          onClick={() => {
-            setCompletionFilter('all');
-            setSelectedIds(new Set());
-            setVisibleCount(60);
-          }}
-          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
-            completionFilter === 'all'
-              ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600'
-              : 'border-slate-200 border-l-4 border-l-indigo-500 bg-white hover:bg-indigo-50/30'
-          }`}
-        >
-          <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Total Number of Calls</p>
-          <p className="mt-1 text-3xl font-extrabold text-indigo-800">
-            {divisionList.length}
-          </p>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCompletionFilter('completed');
-            setSelectedIds(new Set());
-            setVisibleCount(60);
-          }}
-          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
-            completionFilter === 'completed'
-              ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-600'
-              : 'border-slate-200 border-l-4 border-l-emerald-500 bg-white hover:bg-emerald-50/30'
-          }`}
-        >
-          <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Completed (Click to View)</p>
-          <p className="mt-1 text-3xl font-extrabold text-emerald-700">{divisionCompletedCount}</p>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCompletionFilter('pending');
-            setSelectedIds(new Set());
-            setVisibleCount(60);
-          }}
-          className={`rounded-2xl border p-4 text-left shadow-sm transition ${
-            completionFilter === 'pending'
-              ? 'border-rose-600 bg-rose-50/70 ring-2 ring-rose-600'
-              : 'border-slate-200 border-l-4 border-l-rose-500 bg-white hover:bg-rose-50/30'
-          }`}
-        >
-          <p className="text-xs font-bold uppercase tracking-wide text-rose-700">Total Pending</p>
-          <p className="mt-1 text-3xl font-extrabold text-rose-700">{divisionPendingCount}</p>
         </button>
       </div>
 
