@@ -389,25 +389,16 @@ export default function Dashboard({ user, onNavigate }) {
   const upcomingBirthdays = exec?.celebrations?.upcomingBirthdays || [];
   const upcomingAnniversaries = exec?.celebrations?.upcomingAnniversaries || [];
 
-  const quickShortcuts = [
-    canBirthdays && { label: 'Birthdays', target: 'birthdays', icon: Cake, cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200 hover:bg-indigo-100' },
-    canAnniversaries && { label: 'Anniversaries', target: 'anniversaries', icon: Heart, cls: 'bg-rose-50 text-rose-700 ring-rose-200 hover:bg-rose-100' },
-    canParcels && { label: 'All Parcels', target: 'parcels', icon: Package, cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100' },
-    hasPermission(user, 'devotee_calling') && { label: 'Sambandha Seva', target: 'calling-devotee', icon: PhoneCall, cls: 'bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100' },
-    hasPermission(user, 'parcel_calling_pre') && { label: 'Prasadam Prasthana', target: 'calling-pre', icon: PhoneCall, cls: 'bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100' },
-    hasPermission(user, 'parcel_calling_post') && { label: 'Prasadam Prapti', target: 'calling-post', icon: PhoneCall, cls: 'bg-violet-50 text-violet-700 ring-violet-200 hover:bg-violet-100' },
-  ].filter(Boolean);
-
   return (
-    <div className="space-y-5">
-      {/* Header + Quick Shortcuts */}
-      <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-3.5 sm:space-y-4">
+      {/* Compact Header */}
+      <div className="rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200/80">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
               ISKCON Radhapur (Durgapur) · Devotee Care CMS
             </p>
-            <h1 className="mt-0.5 text-xl font-bold text-slate-900">
+            <h1 className="mt-0.5 text-lg font-bold text-slate-900 sm:text-xl">
               Hare Krishna, {user?.name || 'Devotee'}!
             </h1>
           </div>
@@ -415,34 +406,12 @@ export default function Dashboard({ user, onNavigate }) {
             type="button"
             onClick={() => loadData({ quiet: true })}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
           </button>
         </div>
-
-        {quickShortcuts.length > 0 && (
-          <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3.5">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-              Quick Access:
-            </span>
-            {quickShortcuts.map((s) => {
-              const SIcon = s.icon;
-              return (
-                <button
-                  key={s.target}
-                  type="button"
-                  onClick={() => onNavigate(s.target)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ring-1 transition ${s.cls}`}
-                >
-                  <SIcon className="h-3.5 w-3.5" />
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {/* Simple Summary Cards */}

@@ -551,9 +551,9 @@ export default function Layout({
       </div>
 
       {/* Main Content */}
-      <main className="relative mx-auto max-w-[1600px] px-3 py-4 pb-28 sm:px-6 sm:py-5 lg:pb-5">
+      <main className="relative mx-auto max-w-[1600px] px-3 pt-2.5 pb-32 sm:px-6 sm:pt-3.5 sm:pb-32 lg:pb-5">
         {marquee?.enabled && marquee?.text?.trim() && (
-          <div className="mb-4 overflow-hidden rounded-xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 px-4 py-1.5">
+          <div className="mb-2.5 overflow-hidden rounded-xl border border-amber-200/70 bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 px-4 py-1.5">
             <div className="marquee-content inline-block whitespace-nowrap text-xs font-semibold text-rose-800">
               {marquee.text}
             </div>
@@ -599,10 +599,10 @@ export default function Layout({
       {/* Mobile bottom navigation (quick access) */}
       <nav
         aria-label="Mobile quick navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-amber-200/80 bg-white/95 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-amber-200/80 bg-white/95 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] backdrop-blur-md lg:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="mx-auto flex max-w-lg items-stretch justify-around px-1">
+        <div className="mx-auto flex max-w-xl items-stretch justify-around px-2 py-1.5">
           {bottomNavItems.map((item) => {
             const Icon = item.icon;
             const active = item.matchIds.includes(activePage);
@@ -612,30 +612,30 @@ export default function Layout({
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-bold transition active:scale-95 ${
-                  active ? 'text-orange-600' : 'text-slate-500'
+                className={`flex min-h-[70px] flex-1 flex-col items-center justify-center gap-1.5 rounded-2xl px-1 py-2 text-xs font-bold transition active:scale-95 ${
+                  active ? 'text-orange-600' : 'text-slate-600'
                 }`}
               >
                 <span
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                    active ? 'bg-orange-100 text-orange-600' : 'text-slate-500'
+                  className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
+                    active ? 'bg-orange-100 text-orange-600' : 'text-slate-600'
                   }`}
                 >
-                  <Icon className="h-[18px] w-[18px]" />
+                  <Icon className="h-6 w-6" />
                 </span>
-                <span>{item.label}</span>
+                <span className="whitespace-nowrap leading-none">{item.label}</span>
               </button>
             );
           })}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-bold text-slate-500 transition active:scale-95"
+            className="flex min-h-[70px] flex-1 flex-col items-center justify-center gap-1.5 rounded-2xl px-1 py-2 text-xs font-bold text-slate-600 transition active:scale-95"
           >
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full">
-              <MenuIcon className="h-[18px] w-[18px]" />
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-600">
+              <MenuIcon className="h-6 w-6" />
             </span>
-            <span>More</span>
+            <span className="whitespace-nowrap leading-none">More</span>
           </button>
         </div>
       </nav>
