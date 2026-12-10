@@ -1502,11 +1502,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
               ? 'All Parcels Status'
               : 'Local Delivery Status'}
           </span>
-          {localMode && (
-            <span className="text-[11px] text-slate-400">
-              One area can hold many PIN codes; one PIN can serve many areas
-            </span>
-          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {LOCAL_BUCKETS.filter(
@@ -1607,79 +1602,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                   </option>
                 ))}
               </select>
-
-              {localMode && (
-                <>
-                  <select
-                    value={areaFilter}
-                    onChange={(e) => {
-                      setAreaFilter(e.target.value);
-                      setSubAreaFilter('all');
-                      setPinFilter('all');
-                    }}
-                    title="Filter by Area / Locality"
-                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="all">All Areas / Localities</option>
-                    {areaOptions.map((area) => (
-                      <option key={area} value={area}>
-                        {area}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={pinFilter}
-                    onChange={(e) => setPinFilter(e.target.value)}
-                    disabled={pinOptions.length === 0}
-                    title="Filter by PIN Code"
-                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
-                  >
-                    <option value="all">All PIN Codes</option>
-                    {pinOptions.map((pin) => (
-                      <option key={pin} value={pin}>
-                        {pin}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={localBucket}
-                    onChange={(e) => {
-                      setLocalBucket(e.target.value);
-                      setSelectedIds(new Set());
-                    }}
-                    title="Filter by Delivery Status"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-                  >
-                    <option value="all">All Delivery Statuses</option>
-                    {LOCAL_BUCKETS.filter(
-                      (b) =>
-                        b.key !== 'all' &&
-                        (!localMode ||
-                          b.key !== 'pre_call_pending' ||
-                          (localCounts.pre_call_pending || 0) > 0)
-                    ).map((b) => (
-                      <option key={b.key} value={b.key}>
-                        {b.label}
-                      </option>
-                    ))}
-                  </select>
-                  {(areaFilter !== 'all' ||
-                    subAreaFilter !== 'all' ||
-                    pinFilter !== 'all') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAreaFilter('all');
-                        setSubAreaFilter('all');
-                        setPinFilter('all');
-                      }}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                    >
-                      <X className="h-3.5 w-3.5" /> Clear Local Filters
-                    </button>
-                  )}
-                </>
-              )}
 
               <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-600 sm:col-span-2 lg:col-span-2">
                 <span className="shrink-0 font-medium">Date</span>
@@ -2013,7 +1935,6 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                           ? p.anniversary_iso || p.anniversary_raw || p.anniversary_date
                           : p.dob_iso || p.dob_raw || p.dob
                       );
-                      const parcelLocation = getParcelLocation(p);
                       const displayStatus = parcelDisplayStatus(p);
                       const statusValue = displayStatus;
                       const statusOptions =
@@ -2116,26 +2037,10 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                               >
                                 {p.full_address || '—'}
                               </div>
-                              {localMode ? (
-                                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-500">
-                                  {(parcelLocation.area || p.town_city) && (
-                                    <span className="font-medium text-slate-600">
-                                      {parcelLocation.area || p.town_city}
-                                    </span>
-                                  )}
-                                  <span className="font-mono">
-                                    {parcelLocation.subArea
-                                      ? `${parcelLocation.subArea} · `
-                                      : ''}
-                                    {parcelLocation.pin || 'No PIN'}
-                                  </span>
+                              {p.town_city && (
+                                <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                                  {p.town_city}
                                 </div>
-                              ) : (
-                                p.town_city && (
-                                  <div className="mt-0.5 text-[11px] font-medium text-slate-500">
-                                    {p.town_city}
-                                  </div>
-                                )
                               )}
                             </div>
                           </td>
