@@ -15,15 +15,18 @@ import {
   Cake,
   Heart,
   CopyCheck,
+  Package,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmModal';
 import DevoteeModal from '../components/DevoteeModal';
+import BulkParcelCreateModal from '../components/BulkParcelCreateModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportStandardReportPdf } from '../utils/pdfExport';
 import { extractPinCode } from '../utils/pinCode';
+import { hasPermission } from '../utils/permissions';
 
 const OUTCOMES = [
   'Not Called',
@@ -193,10 +196,17 @@ export default function CallingDevotee({ user, t }) {
 
   const [editModal, setEditModal] = useState(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [parcelModalDevotees, setParcelModalDevotees] = useState(null);
   const [dupModalOpen, setDupModalOpen] = useState(false);
   const [cleaningDups, setCleaningDups] = useState(false);
   const [openMenuId, setOpenMenuId] = useState(null);
   const menuRef = useRef(null);
+
+  const canCreateParcel =
+    isAdmin ||
+    hasPermission(user, 'devotee_calling') ||
+    hasPermission(user, 'parcels') ||
+    hasPermission(user, 'parcels_manage');
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -372,6 +382,18 @@ export default function CallingDevotee({ user, t }) {
       return haystack.includes(q);
     });
   }, [birthdayDevotees, anniversaryDevotees, search, appliedSearch, sourceFilter, celebrationFilter, cityFilter, monthFilter, dateFilter, completionFilter, callerFilter]);
+
+  const selectedParcelDevotees = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const d of filtered) {
+      if (!selectedIds.has(d.assignment_id)) continue;
+      if (!d.id || seen.has(d.id)) continue;
+      seen.add(d.id);
+      list.push(d);
+    }
+    return list;
+  }, [filtered, selectedIds]);
 
   const openLog = (d) => {
     setLogModal(d);
@@ -852,6 +874,16 @@ export default function CallingDevotee({ user, t }) {
           <CopyCheck className="h-3.5 w-3.5" />
           {totalDuplicateExtras > 0 ? `Duplicates (${totalDuplicateExtras})` : 'Check Duplicates'}
         </button>
+        {canCreateParcel && selectedIds.size > 0 && (
+          <button
+            type="button"
+            onClick={() => setParcelModalDevotees(selectedParcelDevotees)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          >
+            <Package className="h-3.5 w-3.5" />
+            Create Parcels ({selectedParcelDevotees.length})
+          </button>
+        )}
         {selectedIds.size > 0 && (
           <button
             onClick={handleBulkComplete}
@@ -1062,6 +1094,18 @@ export default function CallingDevotee({ user, t }) {
                             >
                               <PhoneCall className="h-3.5 w-3.5" /> Log Call / Address
                             </button>
+                            {canCreateParcel && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setParcelModalDevotees([d]);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                              >
+                                <Package className="h-3.5 w-3.5" /> Create Parcel
+                              </button>
+                            )}
                             {!d.is_completed ? (
                               <button
                                 type="button"
@@ -1354,6 +1398,32 @@ export default function CallingDevotee({ user, t }) {
         devotee={editModal}
         readOnly={user?.role !== 'admin'}
         t={t}
+      />
+
+      <BulkParcelCreateModal
+        open={Boolean(parcelModalDevotees?.length)}
+        onClose={() => setParcelModalDevotees(null)}
+        devotees={parcelModalDevotees || []}
+        defaultOccasion={`${celebrationFilter === 'anniversary' ? 'Anniversary' : 'Birthday'} ${new Date().getFullYear()}`}
+        sourceLabel={celebrationFilter === 'anniversary' ? 'Anniversary' : 'Birthday'}
+        onCompleted={(res) => {
+          const createdCount = res?.created?.length || 0;
+          const skippedCount = res?.skipped?.length || 0;
+          const failedCount = res?.failed?.length || 0;
+          setSelectedIds(new Set());
+          load();
+          if (createdCount > 0) {
+            toast.success(
+              `${createdCount} parcel${createdCount === 1 ? '' : 's'} created${
+                skippedCount ? ` · ${skippedCount} skipped` : ''
+              }`
+            );
+          } else if (failedCount > 0) {
+            toast.error('No parcels created — see the result list for details.');
+          } else {
+            toast.error('All selected devotees already have an active parcel.');
+          }
+        }}
       />
 
       {dupModalOpen && (

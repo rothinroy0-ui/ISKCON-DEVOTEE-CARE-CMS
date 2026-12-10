@@ -524,7 +524,7 @@ export default function CallingParcel({ user, fixedTab }) {
       title: 'Mark Selected as Completed?',
       message:
         tab === 'Pre-Calling'
-          ? `Mark ${selectedIds.size} selected Pre-Calling entry(ies) as Completed? They will automatically move to Post-Calling.`
+          ? `Mark ${selectedIds.size} selected Pre-Calling entry(ies) as Completed?`
           : `Mark ${selectedIds.size} selected Post-Calling entry(ies) as Completed?`,
       confirmText: 'Mark Completed',
     });

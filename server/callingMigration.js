@@ -155,10 +155,41 @@ async function ensureCallingSchema(db) {
        AND e.calling_type = l.call_type
   `);
 
-  // Courier-only workflow backfills (idempotent, additive):
-  // 1. Every delivered courier parcel belongs to Prasadam Receipt Seva (Post-Calling).
-  // 2. Every active courier parcel belongs to Prasadam Dispatch Seva (Pre-Calling).
+  // Courier-only workflow backfills & cleanup (idempotent):
+  // 1. Remove stale auto Pre-Calling rows that have not been called and whose parcel is not yet Dispatched/Delivered.
+  // 2. Remove stale auto-transferred Post-Calling rows that have not been called and whose parcel is not yet Delivered.
+  // 3. Every delivered courier parcel belongs to Prasadam Prapti Seva (Post-Calling).
+  // 4. Every dispatched/in-transit courier parcel belongs to Prasadam Prasthana Seva (Pre-Calling).
   // Local Durgapur (self_delivery) parcels are intentionally excluded.
+  await db.query(`
+    DELETE FROM parcel_calling_entries e
+     USING parcels p
+     WHERE e.parcel_id = p.id
+       AND e.calling_type = 'Pre-Calling'
+       AND e.source = 'Auto'
+       AND e.is_completed = FALSE
+       AND COALESCE(p.workflow_status, '') IN ('Registered', 'Ready for Dispatch', 'Ready for Delivery', '')
+       AND NOT EXISTS (
+         SELECT 1 FROM parcel_call_logs l
+          WHERE l.parcel_id = p.id AND l.call_type = 'Pre-Calling'
+       )
+  `);
+
+  await db.query(`
+    DELETE FROM parcel_calling_entries e
+     USING parcels p
+     WHERE e.parcel_id = p.id
+       AND e.calling_type = 'Post-Calling'
+       AND e.source = 'Auto-PreCalling'
+       AND e.is_completed = FALSE
+       AND COALESCE(p.workflow_status, '') <> 'Delivered'
+       AND COALESCE(p.gift_status, '') <> 'delivered'
+       AND NOT EXISTS (
+         SELECT 1 FROM parcel_call_logs l
+          WHERE l.parcel_id = p.id AND l.call_type = 'Post-Calling'
+       )
+  `);
+
   await db.query(`
     INSERT INTO parcel_calling_entries (
       parcel_id, source_module, source_record_id, calling_type, created_by,
@@ -186,7 +217,7 @@ async function ensureCallingSchema(db) {
       FROM parcels p
      WHERE p.delivery_method = 'delhivery'
        AND COALESCE(p.is_archived, FALSE) = FALSE
-       AND COALESCE(p.workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')
+       AND COALESCE(p.workflow_status, '') IN ('Dispatched', 'Handed Over', 'In Transit', 'Out for Delivery')
     ON CONFLICT (parcel_id, calling_type) DO NOTHING
   `);
 
@@ -237,4 +268,62 @@ async function ensureCallingSchema(db) {
   return { ok: true };
 }
 
-module.exports = { ensureCallingSchema };
+const DISPATCHED_CALLING_STATUSES = new Set([
+  'Dispatched',
+  'Handed Over',
+  'In Transit',
+  'Out for Delivery',
+]);
+
+let callingSchemaPromise = null;
+function ensureCallingSchemaOnce(db) {
+  if (!callingSchemaPromise) {
+    callingSchemaPromise = ensureCallingSchema(db).catch((err) => {
+      callingSchemaPromise = null;
+      throw err;
+    });
+  }
+  return callingSchemaPromise;
+}
+
+async function syncParcelCallingForStatus(
+  db,
+  { parcelId, deliveryMethod, workflowStatus, giftStatus = '', userId = null }
+) {
+  if (!parcelId || deliveryMethod !== 'delhivery') return;
+  const status = String(workflowStatus || '').trim();
+  const isDelivered =
+    status === 'Delivered' || String(giftStatus || '').trim().toLowerCase() === 'delivered';
+  const isDispatched = DISPATCHED_CALLING_STATUSES.has(status);
+  if (!isDelivered && !isDispatched) return;
+
+  try {
+    await ensureCallingSchemaOnce(db);
+    if (isDispatched) {
+      await db.query(
+        `INSERT INTO parcel_calling_entries
+           (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+         VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
+         ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+        [parcelId, userId]
+      );
+    }
+    if (isDelivered) {
+      await db.query(
+        `INSERT INTO parcel_calling_entries
+           (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+         VALUES ($1, 'Parcels', $1, 'Post-Calling', $2, 'Not Called', FALSE, 'Auto')
+         ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+        [parcelId, userId]
+      );
+    }
+  } catch (err) {
+    console.error('Auto parcel calling sync warning:', err?.message);
+  }
+}
+
+module.exports = {
+  ensureCallingSchema,
+  ensureCallingSchemaOnce,
+  syncParcelCallingForStatus,
+};

@@ -26,13 +26,13 @@ const METHODS = [
   {
     value: 'delhivery',
     label: 'Courier Care (Courier)',
-    hint: 'Auto-enters Prasadam Dispatch Seva (Prasadam Prasthana).',
+    hint: 'Enters Prasadam Prasthana Seva once marked Dispatched.',
     icon: Truck,
   },
   {
     value: 'auto',
     label: 'Auto — 8 km rule',
-    hint: 'Within 8 km → Durgapur Care, otherwise Courier → Prasadam Dispatch Seva.',
+    hint: 'Within 8 km → Durgapur Care, otherwise Courier (Prasadam Prasthana on Dispatch).',
     icon: Info,
   },
 ];
@@ -280,8 +280,9 @@ export default function BulkParcelCreateModal({
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   Every parcel starts at <b>Registered</b> — nothing is dispatched
-                  automatically. Devotees who already have an active parcel for this
-                  year and category are skipped.
+                  automatically, and Courier parcels enter Prasadam Prasthana Seva
+                  once marked Dispatched. Devotees who already have an active parcel
+                  for this year and category are skipped.
                 </span>
               </div>
 

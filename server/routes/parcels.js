@@ -5,7 +5,7 @@ const { invalidateDevoteeCache } = require('../devoteeCache');
 const { getLocalToday, parseDob } = require('../utils/birthday');
 const { ensureParcelManagementSchema } = require('../parcelManagementMigration');
 const { ensureDevoteeRelationshipSchema } = require('../devoteeRelationshipMigration');
-const { ensureCallingSchema } = require('../callingMigration');
+const { syncParcelCallingForStatus } = require('../callingMigration');
 const { ensureLocationSchema } = require('../locationMigration');
 const { normalizePhotoUrl } = require('../utils/photo');
 
@@ -1121,20 +1121,12 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
         ]);
         parcel.parcel_code = parcelCode;
 
-        if (deliveryMethod !== 'self_delivery') {
-          try {
-            await ensureCallingSchema(db);
-            await db.query(
-              `INSERT INTO parcel_calling_entries
-                 (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
-               VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
-               ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
-              [parcel.id, req.user.id]
-            );
-          } catch (err) {
-            console.error('Auto pre-calling warning:', err?.message);
-          }
-        }
+        await syncParcelCallingForStatus(db, {
+          parcelId: parcel.id,
+          deliveryMethod,
+          workflowStatus: initialStatus,
+          userId: req.user.id,
+        });
 
         await recordParcelHistory(db, {
           parcelId: parcel.id,
@@ -1171,7 +1163,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.post(
     '/bulk-create',
-    requirePermission('parcels_manage', 'parcels', 'devotees_edit'),
+    requirePermission('parcels_manage', 'parcels', 'parcels_durgapur', 'parcels_courier', 'devotee_calling', 'devotees_edit'),
     async (req, res, next) => {
       try {
         const body = req.body || {};
@@ -1391,21 +1383,6 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               parcelCode,
               parcelId,
             ]);
-
-            if (deliveryMethod !== 'self_delivery') {
-              try {
-                await ensureCallingSchema(db);
-                await db.query(
-                  `INSERT INTO parcel_calling_entries
-                     (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
-                   VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
-                   ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
-                  [parcelId, req.user.id]
-                );
-              } catch (err) {
-                console.error('Auto pre-calling warning:', err?.message);
-              }
-            }
 
             await recordParcelHistory(db, {
               parcelId,
@@ -1746,41 +1723,13 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           `${existing.parcel_code || `#${parcelId}`}: ${existing.workflow_status} → ${nextStatus}`
         );
 
-        if (nextStatus === 'Delivered' && nextMethod === 'delhivery') {
-          try {
-            await ensureCallingSchema(db);
-            await db.query(
-              `INSERT INTO parcel_calling_entries
-                 (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
-               VALUES ($1, 'Parcels', $1, 'Post-Calling', $2, 'Not Called', FALSE, 'Auto')
-               ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
-              [parcelId, req.user.id]
-            );
-          } catch (err) {
-            console.error('Auto post-calling warning:', err?.message);
-          }
-        }
-
-        // A parcel switched from Local Delivery to Courier must automatically
-        // enter Prasadam Dispatch Seva (Pre-Calling). ON CONFLICT keeps it idempotent.
-        if (
-          nextMethod === 'delhivery' &&
-          existing.delivery_method !== 'delhivery' &&
-          nextStatus !== 'Delivered'
-        ) {
-          try {
-            await ensureCallingSchema(db);
-            await db.query(
-              `INSERT INTO parcel_calling_entries
-                 (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
-               VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
-               ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
-              [parcelId, req.user.id]
-            );
-          } catch (err) {
-            console.error('Auto pre-calling (method switch) warning:', err?.message);
-          }
-        }
+        await syncParcelCallingForStatus(db, {
+          parcelId,
+          deliveryMethod: nextMethod,
+          workflowStatus: nextStatus,
+          giftStatus,
+          userId: req.user.id,
+        });
 
         invalidateDevoteeCache();
         res.json({ parcel: upd.rows[0] });
@@ -1898,6 +1847,13 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
               .filter(Boolean)
               .join(' · '),
             user: req.user,
+          });
+          await syncParcelCallingForStatus(db, {
+            parcelId: id,
+            deliveryMethod: nextMethod,
+            workflowStatus: nextStatus,
+            giftStatus,
+            userId: req.user.id,
           });
           updated += 1;
         }

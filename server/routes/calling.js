@@ -683,12 +683,16 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         // enter Prasadam Dispatch (Pre-Calling) or Prasadam Receipt (Post-Calling).
         `p.delivery_method = 'delhivery'`,
       ];
-      // Post-Calling entries appear for Delivered parcels OR entries auto-transferred from completed Pre-Calling
+      // Pre-Calling (Prasadam Prasthana Seva) appears once a courier parcel is Dispatched (or manually sent / completed).
+      // Post-Calling (Prasadam Prapti Seva) appears only once a courier parcel is Delivered.
       conditions.push(`(
-        e.calling_type = 'Pre-Calling'
+        (e.calling_type = 'Pre-Calling' AND (
+          COALESCE(p.workflow_status, '') IN ('Dispatched', 'Handed Over', 'In Transit', 'Out for Delivery', 'Delivered')
+          OR e.source = 'Manual'
+          OR e.is_completed = TRUE
+        ))
         OR (e.calling_type = 'Post-Calling' AND (
-          e.source = 'Auto-PreCalling'
-          OR COALESCE(p.gift_status, '') = 'delivered'
+          COALESCE(p.gift_status, '') = 'delivered'
           OR COALESCE(p.workflow_status, '') ILIKE '%Delivered%'
         ))
       )`);
@@ -968,12 +972,17 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
 
   async function transferPreToPostCalling(entry, userId) {
     if (!entry || entry.calling_type !== 'Pre-Calling' || !entry.is_completed) return false;
-    // Only courier parcels continue into Prasadam Receipt Seva.
+    // Only delivered courier parcels enter Prasadam Prapti Seva (Post-Calling).
     const parcelRes = await db.query(
-      'SELECT delivery_method FROM parcels WHERE id = $1 LIMIT 1',
+      'SELECT delivery_method, workflow_status, gift_status FROM parcels WHERE id = $1 LIMIT 1',
       [entry.parcel_id]
     );
-    if (parcelRes.rows[0]?.delivery_method !== 'delhivery') return false;
+    const parcel = parcelRes.rows[0];
+    if (!parcel || parcel.delivery_method !== 'delhivery') return false;
+    const isDelivered =
+      String(parcel.workflow_status || '').trim() === 'Delivered' ||
+      String(parcel.gift_status || '').trim().toLowerCase() === 'delivered';
+    if (!isDelivered) return false;
     const ins = await db.query(
       `INSERT INTO parcel_calling_entries
          (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source, notes)
@@ -1130,6 +1139,17 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         JOIN parcels p ON p.id = e.parcel_id
         WHERE COALESCE(p.is_archived, FALSE) = FALSE
           AND p.delivery_method = 'delhivery'
+          AND (
+            (e.calling_type = 'Pre-Calling' AND (
+              COALESCE(p.workflow_status, '') IN ('Dispatched', 'Handed Over', 'In Transit', 'Out for Delivery', 'Delivered')
+              OR e.source = 'Manual'
+              OR e.is_completed = TRUE
+            ))
+            OR (e.calling_type = 'Post-Calling' AND (
+              COALESCE(p.gift_status, '') = 'delivered'
+              OR COALESCE(p.workflow_status, '') ILIKE '%Delivered%'
+            ))
+          )
       `);
       res.json({ summary: result.rows[0] });
     } catch (err) {

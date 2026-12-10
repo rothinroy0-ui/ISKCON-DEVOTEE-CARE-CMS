@@ -12,6 +12,7 @@ const { ensureSpousePhotoSchema } = require('../spousePhotoMigration');
 const { ensureLocationSchema } = require('../locationMigration');
 const { ensureDevoteeSecuritySchema } = require('../devoteeSecurityMigration');
 const { ensureDevoteeRelationshipSchema } = require('../devoteeRelationshipMigration');
+const { syncParcelCallingForStatus } = require('../callingMigration');
 const { normalizePhotoUrl } = require('../utils/photo');
 
 let locationSchemaPromise = null;
@@ -2018,13 +2019,17 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
       const isArchived = validStatus === 'none';
 
       const curParcelRes = await db.query(
-        `SELECT id FROM parcels
+        `SELECT id, delivery_method FROM parcels
          WHERE devotee_id = $1 AND parcel_year = $2 AND is_archived = FALSE
          ORDER BY id DESC LIMIT 1`,
         [targetId, year]
       );
 
+      let syncedParcelId = null;
+      let syncedMethod = null;
       if (curParcelRes.rows.length > 0) {
+        syncedParcelId = curParcelRes.rows[0].id;
+        syncedMethod = curParcelRes.rows[0].delivery_method;
         await db.query(
           `UPDATE parcels
               SET devotee_code = $1,
@@ -2051,7 +2056,7 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
             isArchived,
             req.user.id,
             req.user.name || req.user.username,
-            curParcelRes.rows[0].id,
+            syncedParcelId,
           ]
         );
       } else if (!isArchived) {
@@ -2102,11 +2107,23 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
             req.user.name || req.user.username,
           ]
         );
-        const parcelCode = `PCL-${year}-${String(ins.rows[0].id).padStart(4, '0')}`;
+        syncedParcelId = ins.rows[0].id;
+        syncedMethod = suggestedMethod;
+        const parcelCode = `PCL-${year}-${String(syncedParcelId).padStart(4, '0')}`;
         await db.query('UPDATE parcels SET parcel_code = $1 WHERE id = $2', [
           parcelCode,
-          ins.rows[0].id,
+          syncedParcelId,
         ]);
+      }
+
+      if (!isArchived && syncedParcelId) {
+        await syncParcelCallingForStatus(db, {
+          parcelId: syncedParcelId,
+          deliveryMethod: syncedMethod,
+          workflowStatus,
+          giftStatus: validStatus,
+          userId: req.user.id,
+        });
       }
 
       await logAudit(db, req.user, 'PARCEL_STATUS', 'parcels', targetId, `Parcel status "${validStatus}" for ${existing.full_name}`);

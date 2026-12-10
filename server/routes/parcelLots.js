@@ -1,6 +1,7 @@
 const express = require('express');
 const { logAudit } = require('../db');
 const { ensureParcelLotSchema } = require('../parcelLotMigration');
+const { syncParcelCallingForStatus } = require('../callingMigration');
 
 const LOT_TYPES = ['Courier', 'Local Delivery', 'Departmental'];
 const LOT_STATUSES = [
@@ -291,6 +292,14 @@ function createParcelLotRoutes(db, { requireAuth, requirePermission } = {}) {
         [lotNumber, lotName, createdDate, parcelType, courierPartner || null, remarks || null, req.user?.id || null, req.user?.name || req.user?.username || 'System']
       );
       await client.query('COMMIT');
+      for (const item of itemsRes.rows) {
+        await syncParcelCallingForStatus(db, {
+          parcelId: item.parcel_id,
+          deliveryMethod: item.delivery_method,
+          workflowStatus: 'Dispatched',
+          userId: req.user?.id || null,
+        });
+      }
       await logAudit(db, req.user, 'PARCEL_LOT_CREATE', 'parcel_lots', ins.rows[0].id, `Created lot ${lotNumber} — ${lotName} (${parcelType})`);
       res.status(201).json({ lot: { ...ins.rows[0], lot_status: 'Draft', total_parcels: 0, dispatched_count: 0, delivered_count: 0, returned_count: 0, pending_count: 0 } });
     } catch (err) {
@@ -434,7 +443,7 @@ function createParcelLotRoutes(db, { requireAuth, requirePermission } = {}) {
       await client.query('BEGIN');
       const itemsRes = await client.query(
         `SELECT li.id AS lot_item_id, li.parcel_id, p.parcel_code, p.full_name,
-                p.workflow_status, p.awb_number, p.courier_partner, p.tracking_url
+                p.workflow_status, p.delivery_method, p.awb_number, p.courier_partner, p.tracking_url
            FROM parcel_lot_items li
            JOIN parcels p ON p.id = li.parcel_id
           WHERE li.lot_id = $1 AND li.parcel_id = ANY($2::int[])`,
@@ -500,6 +509,14 @@ function createParcelLotRoutes(db, { requireAuth, requirePermission } = {}) {
         dispatchItems.push({ ...di.rows[0], parcel_code: item.parcel_code, full_name: item.full_name });
       }
       await client.query('COMMIT');
+      for (const item of itemsRes.rows) {
+        await syncParcelCallingForStatus(db, {
+          parcelId: item.parcel_id,
+          deliveryMethod: item.delivery_method,
+          workflowStatus: 'Dispatched',
+          userId: req.user?.id || null,
+        });
+      }
       await logAudit(db, req.user, 'PARCEL_LOT_DISPATCH', 'parcel_dispatch_rounds', round.id, `${lot.lot_number} round ${roundNumber}: ${dispatchItems.length} parcel(s) dispatched`);
       res.status(201).json({ round: { ...round, items: dispatchItems } });
     } catch (err) {
