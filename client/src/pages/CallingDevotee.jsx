@@ -16,6 +16,8 @@ import {
   Heart,
   CopyCheck,
   Package,
+  Home,
+  Truck,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -27,6 +29,12 @@ import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportStandardReportPdf } from '../utils/pdfExport';
 import { extractPinCode } from '../utils/pinCode';
 import { hasPermission } from '../utils/permissions';
+
+function isDurgapurDevotee(d) {
+  const city = String(d?.town_city || '').trim().toLowerCase();
+  const addr = String(d?.full_address || '').trim().toLowerCase();
+  return city.includes('durgapur') || addr.includes('durgapur') || city === 'dgp';
+}
 
 const OUTCOMES = [
   'Not Called',
@@ -164,7 +172,8 @@ export default function CallingDevotee({ user, t }) {
   const [appliedSearch, setAppliedSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [celebrationFilter, setCelebrationFilter] = useState('birthday');
-  const [cityFilter, setCityFilter] = useState('all');
+  const [cityFilter, setCityFilter] = useState('durgapur');
+  const didAutoPickCityRef = useRef(false);
   const [monthFilter, setMonthFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [completionFilter, setCompletionFilter] = useState('pending');
@@ -249,25 +258,6 @@ export default function CallingDevotee({ user, t }) {
     return Array.from(s).sort();
   }, [devotees]);
 
-  const cities = useMemo(() => {
-    const c = new Set();
-    devotees.forEach((d) => {
-      const city = String(d.town_city || '').trim();
-      if (city) c.add(city);
-    });
-    return Array.from(c).sort((a, b) => a.localeCompare(b));
-  }, [devotees]);
-
-  const birthdayDevotees = useMemo(
-    () =>
-      devotees.filter(
-        (d) =>
-          d.source_module === 'Birthday Management' ||
-          (d.source_module !== 'Anniversary Management' && Boolean(d.dob))
-      ),
-    [devotees]
-  );
-
   const anniversaryDevotees = useMemo(
     () =>
       devotees.filter(
@@ -277,6 +267,57 @@ export default function CallingDevotee({ user, t }) {
       ),
     [devotees]
   );
+
+  const activeCelebrationList = useMemo(
+    () => (celebrationFilter === 'anniversary' ? anniversaryDevotees : birthdayDevotees),
+    [birthdayDevotees, anniversaryDevotees, celebrationFilter]
+  );
+
+  const durgapurCount = useMemo(
+    () => activeCelebrationList.filter(isDurgapurDevotee).length,
+    [activeCelebrationList]
+  );
+
+  const durgapurPendingCount = useMemo(
+    () => activeCelebrationList.filter((d) => isDurgapurDevotee(d) && !d.is_completed).length,
+    [activeCelebrationList]
+  );
+
+  const courierCount = useMemo(
+    () => activeCelebrationList.filter((d) => !isDurgapurDevotee(d)).length,
+    [activeCelebrationList]
+  );
+
+  const courierPendingCount = useMemo(
+    () => activeCelebrationList.filter((d) => !isDurgapurDevotee(d) && !d.is_completed).length,
+    [activeCelebrationList]
+  );
+
+  const divisionList = useMemo(
+    () =>
+      activeCelebrationList.filter((d) =>
+        cityFilter === 'durgapur' ? isDurgapurDevotee(d) : !isDurgapurDevotee(d)
+      ),
+    [activeCelebrationList, cityFilter]
+  );
+
+  const divisionCompletedCount = useMemo(
+    () => divisionList.filter((d) => Boolean(d.is_completed)).length,
+    [divisionList]
+  );
+
+  const divisionPendingCount = useMemo(
+    () => divisionList.filter((d) => !d.is_completed).length,
+    [divisionList]
+  );
+
+  useEffect(() => {
+    if (didAutoPickCityRef.current || activeCelebrationList.length === 0) return;
+    didAutoPickCityRef.current = true;
+    if (durgapurCount === 0 && courierCount > 0) {
+      setCityFilter('courier');
+    }
+  }, [activeCelebrationList.length, durgapurCount, courierCount]);
 
   const duplicateGroups = useMemo(() => {
     const baseList = celebrationFilter === 'anniversary' ? anniversaryDevotees : birthdayDevotees;
@@ -328,7 +369,8 @@ export default function CallingDevotee({ user, t }) {
     const baseList = celebrationFilter === 'anniversary' ? anniversaryDevotees : birthdayDevotees;
     return baseList.filter((d) => {
       if (sourceFilter !== 'all' && d.source_module !== sourceFilter) return false;
-      if (cityFilter !== 'all' && String(d.town_city || '').trim() !== cityFilter) return false;
+      if (cityFilter === 'durgapur' && !isDurgapurDevotee(d)) return false;
+      if (cityFilter === 'courier' && isDurgapurDevotee(d)) return false;
       const { monthNum, monthName } = getDevoteeCallingMonth(d, celebrationFilter);
       const actRaw = getActivityTimestamp(d);
       const actMonthNum = parseMonthNum(actRaw);
@@ -711,6 +753,99 @@ export default function CallingDevotee({ user, t }) {
         </div>
       )}
 
+      {/* City Division Cards: Durgapur | Courier */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => {
+            setCityFilter('durgapur');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
+            cityFilter === 'durgapur'
+              ? 'border-emerald-600 bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-md ring-2 ring-emerald-600/30'
+              : 'border-slate-200 border-l-4 border-l-emerald-500 bg-white text-slate-800 hover:bg-emerald-50/40'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                cityFilter === 'durgapur'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-emerald-50 text-emerald-600'
+              }`}
+            >
+              <Home className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="text-sm font-extrabold tracking-tight">Durgapur</div>
+              <div
+                className={`text-[11px] font-medium ${
+                  cityFilter === 'durgapur' ? 'text-emerald-100' : 'text-slate-500'
+                }`}
+              >
+                Durgapur City Calling · {durgapurPendingCount} pending
+              </div>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+              cityFilter === 'durgapur'
+                ? 'bg-white/20 text-white'
+                : 'bg-emerald-50 text-emerald-700'
+            }`}
+          >
+            {durgapurCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCityFilter('courier');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
+            cityFilter === 'courier'
+              ? 'border-sky-600 bg-gradient-to-br from-sky-600 to-blue-600 text-white shadow-md ring-2 ring-sky-600/30'
+              : 'border-slate-200 border-l-4 border-l-sky-500 bg-white text-slate-800 hover:bg-sky-50/40'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                cityFilter === 'courier'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-sky-50 text-sky-600'
+              }`}
+            >
+              <Truck className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="text-sm font-extrabold tracking-tight">Courier</div>
+              <div
+                className={`text-[11px] font-medium ${
+                  cityFilter === 'courier' ? 'text-sky-100' : 'text-slate-500'
+                }`}
+              >
+                Outside Durgapur · {courierPendingCount} pending
+              </div>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+              cityFilter === 'courier'
+                ? 'bg-white/20 text-white'
+                : 'bg-sky-50 text-sky-700'
+            }`}
+          >
+            {courierCount}
+          </span>
+        </button>
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-3">
         <button
           type="button"
@@ -727,7 +862,7 @@ export default function CallingDevotee({ user, t }) {
         >
           <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Total Number of Calls</p>
           <p className="mt-1 text-3xl font-extrabold text-indigo-800">
-            {(summary?.called ?? 0) + (summary?.not_called ?? 0)}
+            {divisionList.length}
           </p>
         </button>
         <button
@@ -744,7 +879,7 @@ export default function CallingDevotee({ user, t }) {
           }`}
         >
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Completed (Click to View)</p>
-          <p className="mt-1 text-3xl font-extrabold text-emerald-700">{summary?.called ?? 0}</p>
+          <p className="mt-1 text-3xl font-extrabold text-emerald-700">{divisionCompletedCount}</p>
         </button>
         <button
           type="button"
@@ -760,7 +895,7 @@ export default function CallingDevotee({ user, t }) {
           }`}
         >
           <p className="text-xs font-bold uppercase tracking-wide text-rose-700">Total Pending</p>
-          <p className="mt-1 text-3xl font-extrabold text-rose-700">{summary?.not_called ?? 0}</p>
+          <p className="mt-1 text-3xl font-extrabold text-rose-700">{divisionPendingCount}</p>
         </button>
       </div>
 
@@ -828,14 +963,14 @@ export default function CallingDevotee({ user, t }) {
           value={cityFilter}
           onChange={(e) => {
             setCityFilter(e.target.value);
+            setSelectedIds(new Set());
             setVisibleCount(60);
           }}
+          title="Filter by Durgapur or Courier"
           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
         >
-          <option value="all">All Cities</option>
-          {cities.map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
+          <option value="durgapur">Durgapur</option>
+          <option value="courier">Courier</option>
         </select>
         <select
           value={completionFilter}
