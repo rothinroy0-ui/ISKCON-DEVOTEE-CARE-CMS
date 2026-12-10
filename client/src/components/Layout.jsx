@@ -677,7 +677,7 @@ export default function Layout({
         className="fixed inset-x-0 bottom-0 z-40 border-t border-amber-200/80 bg-white/95 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] backdrop-blur-md lg:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="mx-auto flex max-w-xl items-stretch justify-around px-2 py-1.5">
+        <div className="mx-auto flex w-full max-w-2xl items-stretch justify-around px-1 py-2">
           {bottomNavItems.map((item) => {
             const Icon = item.icon;
             const active = item.matchIds.includes(activePage);
@@ -687,16 +687,16 @@ export default function Layout({
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[70px] flex-1 flex-col items-center justify-center gap-1.5 rounded-2xl px-1 py-2 text-xs font-bold transition active:scale-95 ${
+                className={`flex min-h-[86px] flex-1 touch-manipulation flex-col items-center justify-center gap-1.5 rounded-2xl px-0.5 py-2 text-[11px] font-bold transition active:scale-95 ${
                   active ? 'text-orange-600' : 'text-slate-600'
                 }`}
               >
                 <span
-                  className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
+                  className={`inline-flex h-14 w-14 items-center justify-center rounded-full transition ${
                     active ? 'bg-orange-100 text-orange-600' : 'text-slate-600'
                   }`}
                 >
-                  <Icon className="h-6 w-6" />
+                  <Icon className="h-8 w-8" strokeWidth={active ? 2.4 : 2} />
                 </span>
                 <span className="whitespace-nowrap leading-none">{item.label}</span>
               </button>
@@ -705,10 +705,10 @@ export default function Layout({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="flex min-h-[70px] flex-1 flex-col items-center justify-center gap-1.5 rounded-2xl px-1 py-2 text-xs font-bold text-slate-600 transition active:scale-95"
+            className="flex min-h-[86px] flex-1 touch-manipulation flex-col items-center justify-center gap-1.5 rounded-2xl px-0.5 py-2 text-[11px] font-bold text-slate-600 transition active:scale-95"
           >
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-600">
-              <MenuIcon className="h-6 w-6" />
+            <span className="inline-flex h-14 w-14 items-center justify-center rounded-full text-slate-600">
+              <MenuIcon className="h-8 w-8" />
             </span>
             <span className="whitespace-nowrap leading-none">More</span>
           </button>
