@@ -64,6 +64,7 @@ export default function Birthdays({ user, t }) {
   const [allDevotees, setAllDevotees] = useState([]);
   const [locationTab, setLocationTab] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState('all');
+  const [dateFilter, setDateFilter] = useState('');
   const [selectedPin, setSelectedPin] = useState('all');
   const [selectedArea, setSelectedArea] = useState('all');
   const [areaSearch, setAreaSearch] = useState('');
@@ -325,6 +326,15 @@ export default function Birthdays({ user, t }) {
       list = list.filter((d) => d.birth_month === m);
     }
 
+    if (dateFilter) {
+      const [, mm, dd] = dateFilter.split('-').map(Number);
+      if (mm && dd) {
+        list = list.filter(
+          (d) => Number(d.birth_month) === mm && Number(d.birth_day) === dd
+        );
+      }
+    }
+
     if (selectedPin !== 'all') {
       list = list.filter((d) => {
         const pin = extractPinCode(d.full_address || d.address);
@@ -394,6 +404,7 @@ export default function Birthdays({ user, t }) {
     tabDevotees,
     locationTab,
     selectedMonth,
+    dateFilter,
     selectedPin,
     selectedArea,
     areaSearch,
@@ -531,12 +542,23 @@ export default function Birthdays({ user, t }) {
       ? null
       : monthlyCounts.find((m) => m.month === Number(selectedMonth));
 
-  const viewTitle = activeMonthObj
-    ? `${activeMonthObj.name} Birthdays`
-    : 'All Birthdays';
+  const dateFilterLabel = dateFilter
+    ? new Date(`${dateFilter}T00:00:00`).toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+      })
+    : '';
+
+  const viewTitle = dateFilter
+    ? `Birthdays on ${dateFilterLabel}`
+    : activeMonthObj
+      ? `${activeMonthObj.name} Birthdays`
+      : 'All Birthdays';
 
   const handleExportPdf = async () => {
-    const label = activeMonthObj?.name || 'All_Months';
+    const label = dateFilter
+      ? dateFilterLabel.replace(/\s+/g, '_')
+      : activeMonthObj?.name || 'All_Months';
     await exportCelebrationPdf({
       subtitle: `${viewTitle} — Name, Birthday, Phone & Address`,
       dateColumnLabel: 'DATE OF BIRTH',
@@ -544,7 +566,10 @@ export default function Birthdays({ user, t }) {
       monthLabel: 'BIRTHDAY MONTH',
       accent: 'blue',
       includePinCode: true,
-      reportMonth: (activeMonthObj?.name || 'All Months').toUpperCase(),
+      reportMonth: (dateFilter
+        ? dateFilterLabel
+        : activeMonthObj?.name || 'All Months'
+      ).toUpperCase(),
       filename: `ISKCON_Durgapur_${label}_Birthdays.pdf`,
       rows: [...filteredDevotees]
         .sort((a, b) => {
@@ -683,7 +708,10 @@ export default function Birthdays({ user, t }) {
             </label>
             <select
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => {
+                setSelectedMonth(e.target.value);
+                setDateFilter('');
+              }}
               className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none sm:max-w-xl"
             >
               <option value="all">All Months</option>
@@ -693,6 +721,40 @@ export default function Birthdays({ user, t }) {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:gap-4">
+            <label
+              htmlFor="birthday-date-filter"
+              className="shrink-0 text-[11px] font-semibold text-slate-600 sm:w-44"
+            >
+              Date-wise Search
+            </label>
+            <div className="flex w-full items-center gap-2 sm:max-w-xl">
+              <input
+                id="birthday-date-filter"
+                type="date"
+                value={dateFilter}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setDateFilter(value);
+                  if (value) setSelectedMonth('all');
+                }}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium focus:border-indigo-500 focus:outline-none sm:min-h-0 sm:max-w-xs"
+              />
+              {dateFilter ? (
+                <button
+                  type="button"
+                  onClick={() => setDateFilter('')}
+                  className="min-h-[44px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 sm:min-h-0"
+                >
+                  Clear
+                </button>
+              ) : null}
+              <span className="hidden text-[11px] text-slate-500 sm:inline">
+                Pick any date to list devotees born on that day
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:gap-4">
@@ -755,9 +817,10 @@ export default function Birthdays({ user, t }) {
               <button
                 key={m.month}
                 type="button"
-                onClick={() =>
-                  setSelectedMonth(isSelected ? 'all' : String(m.month))
-                }
+                onClick={() => {
+                  setSelectedMonth(isSelected ? 'all' : String(m.month));
+                  setDateFilter('');
+                }}
                 className={`group flex flex-col items-center rounded-xl p-2 transition ${
                   isSelected
                     ? 'bg-indigo-50 ring-2 ring-indigo-500'
