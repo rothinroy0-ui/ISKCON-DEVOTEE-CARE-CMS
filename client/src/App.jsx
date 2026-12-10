@@ -32,30 +32,82 @@ import {
   MessageSquareText,
 } from 'lucide-react';
 
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Devotees = lazy(() => import('./pages/Devotees'));
-const Birthdays = lazy(() => import('./pages/Birthdays'));
-const Anniversaries = lazy(() => import('./pages/Anniversaries'));
-const Parcels = lazy(() => import('./pages/Parcels'));
-const ParcelLots = lazy(() => import('./pages/ParcelLots'));
-const DevoteeGreetings = lazy(() => import('./pages/DevoteeGreetings'));
-const DevoteeCalling = lazy(() => import('./pages/DevoteeCalling'));
-const Removals = lazy(() => import('./pages/Removals'));
-const Applications = lazy(() => import('./pages/Applications'));
-const MarqueeSettings = lazy(() => import('./pages/MarqueeSettings'));
-const RecycleBin = lazy(() => import('./pages/RecycleBin'));
-const BulkCorrection = lazy(() => import('./pages/BulkCorrection'));
-const DuplicateFinder = lazy(() => import('./pages/DuplicateFinder'));
-const Insights = lazy(() => import('./pages/Insights'));
-const RecentActivity = lazy(() => import('./pages/RecentActivity'));
-const Users = lazy(() => import('./pages/Users'));
-const SevaManagement = lazy(() => import('./pages/SevaManagement'));
-const SevaMy = lazy(() => import('./pages/SevaMy'));
-const CallingDevotee = lazy(() => import('./pages/CallingDevotee'));
-const CallingParcel = lazy(() => import('./pages/CallingParcel'));
-const Reports = lazy(() => import('./pages/Reports'));
-const TempleDevotees = lazy(() => import('./pages/TempleDevotees'));
-const SmartDelivery = lazy(() => import('./pages/SmartDelivery'));
+function isChunkLoadError(err) {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return (
+    msg.includes('failed to fetch dynamically imported module') ||
+    msg.includes('importing a module script failed') ||
+    msg.includes('error loading dynamically imported module') ||
+    msg.includes('loading chunk') ||
+    msg.includes('loading css chunk')
+  );
+}
+
+async function hardReloadApp() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      for (const r of regs) {
+        if (r.waiting) r.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch {
+    // ignore cache cleanup failures
+  }
+  window.location.reload();
+}
+
+function lazyWithRetry(importer) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch (err) {
+      if (isChunkLoadError(err)) {
+        try {
+          const lastAt = Number(sessionStorage.getItem('cms_chunk_reload_at') || 0);
+          if (Date.now() - lastAt > 15000) {
+            sessionStorage.setItem('cms_chunk_reload_at', String(Date.now()));
+            await hardReloadApp();
+            return new Promise(() => {});
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
+      throw err;
+    }
+  });
+}
+
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
+const Devotees = lazyWithRetry(() => import('./pages/Devotees'));
+const Birthdays = lazyWithRetry(() => import('./pages/Birthdays'));
+const Anniversaries = lazyWithRetry(() => import('./pages/Anniversaries'));
+const Parcels = lazyWithRetry(() => import('./pages/Parcels'));
+const ParcelLots = lazyWithRetry(() => import('./pages/ParcelLots'));
+const DevoteeGreetings = lazyWithRetry(() => import('./pages/DevoteeGreetings'));
+const DevoteeCalling = lazyWithRetry(() => import('./pages/DevoteeCalling'));
+const Removals = lazyWithRetry(() => import('./pages/Removals'));
+const Applications = lazyWithRetry(() => import('./pages/Applications'));
+const MarqueeSettings = lazyWithRetry(() => import('./pages/MarqueeSettings'));
+const RecycleBin = lazyWithRetry(() => import('./pages/RecycleBin'));
+const BulkCorrection = lazyWithRetry(() => import('./pages/BulkCorrection'));
+const DuplicateFinder = lazyWithRetry(() => import('./pages/DuplicateFinder'));
+const Insights = lazyWithRetry(() => import('./pages/Insights'));
+const RecentActivity = lazyWithRetry(() => import('./pages/RecentActivity'));
+const Users = lazyWithRetry(() => import('./pages/Users'));
+const SevaManagement = lazyWithRetry(() => import('./pages/SevaManagement'));
+const SevaMy = lazyWithRetry(() => import('./pages/SevaMy'));
+const CallingDevotee = lazyWithRetry(() => import('./pages/CallingDevotee'));
+const CallingParcel = lazyWithRetry(() => import('./pages/CallingParcel'));
+const Reports = lazyWithRetry(() => import('./pages/Reports'));
+const TempleDevotees = lazyWithRetry(() => import('./pages/TempleDevotees'));
+const SmartDelivery = lazyWithRetry(() => import('./pages/SmartDelivery'));
 
 const PROFILE_CACHE_KEY = 'cms_portal_profile_v2';
 
@@ -113,7 +165,7 @@ class PageErrorBoundary extends React.Component {
           </p>
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => hardReloadApp()}
             className="mt-4 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
           >
             Reload Page
