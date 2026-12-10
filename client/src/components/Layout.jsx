@@ -37,7 +37,15 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission, hasAnyParcelPermission } from '../utils/permissions';
-import { playWelcomeAudio, stopWelcomeAudio } from '../utils/welcomeAudio';
+import {
+  playWelcomeAudio,
+  stopWelcomeAudio,
+  getEnglishVoices,
+  getStoredVoiceId,
+  setStoredVoiceId,
+  pickVoice,
+  voiceId,
+} from '../utils/welcomeAudio';
 import { useToast } from './Toast';
 
 export default function Layout({
@@ -85,6 +93,8 @@ export default function Layout({
     }
   };
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const [voices, setVoices] = useState([]);
+  const [selectedVoiceId, setSelectedVoiceId] = useState('');
   const [globalQuery, setGlobalQuery] = useState('');
   const [globalOpen, setGlobalOpen] = useState(false);
   const [globalDevotees, setGlobalDevotees] = useState([]);
@@ -140,6 +150,43 @@ export default function Layout({
       onStart: () => setAudioPlaying(true),
       onEnd: () => setAudioPlaying(false),
     });
+  };
+
+  // Speech voices load asynchronously on Chrome; keep the picker in sync and
+  // auto-select the device's warmest English voice until the user chooses one.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
+
+    const sync = () => {
+      const list = getEnglishVoices();
+      setVoices(list);
+      const stored = getStoredVoiceId();
+      if (stored && list.some((voice) => voice.id === stored)) {
+        setSelectedVoiceId(stored);
+        return;
+      }
+      const best = pickVoice();
+      setSelectedVoiceId(best ? voiceId(best) : '');
+    };
+
+    sync();
+    const synth = window.speechSynthesis;
+    synth.addEventListener?.('voiceschanged', sync);
+    const retry = setTimeout(sync, 700);
+
+    return () => {
+      clearTimeout(retry);
+      synth.removeEventListener?.('voiceschanged', sync);
+    };
+  }, []);
+
+  const handleVoiceChange = (id) => {
+    setSelectedVoiceId(id);
+    setStoredVoiceId(id);
+    if (audioPlaying) {
+      stopWelcomeAudio();
+      setAudioPlaying(false);
+    }
   };
 
   const directoryItems = [
@@ -389,6 +436,24 @@ export default function Layout({
                 {audioPlaying ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
                 <span>{audioPlaying ? 'Stop' : 'Audio'}</span>
               </button>
+              <label
+                title="Choose the welcome voice for this device"
+                className="inline-flex max-w-[150px] items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50"
+              >
+                <span className="hidden shrink-0 sm:inline">Voice</span>
+                <select
+                  value={selectedVoiceId}
+                  onChange={(e) => handleVoiceChange(e.target.value)}
+                  className="min-w-0 max-w-[112px] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-amber-900 focus:outline-none sm:max-w-[128px]"
+                >
+                  {voices.length === 0 && <option value="">Default voice</option>}
+                  {voices.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {voice.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             <div className="flex flex-1 items-center justify-end gap-2 sm:flex-initial">
