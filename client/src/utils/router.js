@@ -29,6 +29,8 @@ export const KNOWN_PAGES = new Set([
   'reports',
   'users',
   'temple-devotees',
+  'gita-daan',
+  'public-gita-daan',
 ]);
 
 const SMART_DELIVERY_TABS = new Set([
@@ -64,6 +66,14 @@ export function parseLocationRoute(loc = window.location) {
       if (KNOWN_PAGES.has(normalized)) {
         return { page: normalized, subTab: params.get('tab') || null, searchParams: params };
       }
+    }
+
+    if (
+      rawPath === 'donate/gita-daan' ||
+      rawPath === 'donate/gita-jayanti' ||
+      rawPath === 'gita-daan-donate'
+    ) {
+      return { page: 'public-gita-daan', subTab: null, searchParams: params };
     }
 
     if (rawPath === 'delivery-history') {
@@ -107,7 +117,7 @@ export function parseLocationRoute(loc = window.location) {
  */
 export function buildRouteUrl(page, { subTab = null, query = null } = {}) {
   const normalizedPage = PATH_ALIASES[page] || page || 'dashboard';
-  let path = `/${normalizedPage}`;
+  let path = normalizedPage === 'public-gita-daan' ? '/donate/gita-daan' : `/${normalizedPage}`;
 
   if (normalizedPage === 'smart-delivery' && subTab && subTab !== 'queue') {
     if (SMART_DELIVERY_TABS.has(subTab)) {
@@ -203,6 +213,10 @@ export function canAccessPage(user, page) {
       return hasPermission(user, 'users');
     case 'temple-devotees':
       return user?.role === 'admin';
+    case 'gita-daan':
+      return hasPermission(user, 'gita_daan');
+    case 'public-gita-daan':
+      return true;
     default:
       return false;
   }

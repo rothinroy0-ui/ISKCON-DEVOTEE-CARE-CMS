@@ -108,6 +108,8 @@ const CallingParcel = lazyWithRetry(() => import('./pages/CallingParcel'));
 const Reports = lazyWithRetry(() => import('./pages/Reports'));
 const TempleDevotees = lazyWithRetry(() => import('./pages/TempleDevotees'));
 const SmartDelivery = lazyWithRetry(() => import('./pages/SmartDelivery'));
+const GitaDaan = lazyWithRetry(() => import('./pages/GitaDaan'));
+const PublicGitaDaan = lazyWithRetry(() => import('./pages/PublicGitaDaan'));
 
 const PROFILE_CACHE_KEY = 'cms_portal_profile_v2';
 
@@ -317,6 +319,17 @@ export default function App() {
     navigate('dashboard', { replace: true });
   };
 
+  if (activePage === 'public-gita-daan') {
+    return (
+      <Suspense fallback={<PageSkeleton />}>
+        <PublicGitaDaan
+          isLoggedIn={Boolean(user)}
+          onBackToPortal={() => navigate(user ? 'gita-daan' : 'dashboard')}
+        />
+      </Suspense>
+    );
+  }
+
   if (checkingAuth) {
     return (
       <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-cream-100 px-6 text-center">
@@ -502,6 +515,9 @@ export default function App() {
                 )}
               {activePage === 'temple-devotees' && user?.role === 'admin' && (
                 <TempleDevotees user={user} />
+              )}
+              {activePage === 'gita-daan' && hasPermission(user, 'gita_daan') && (
+                <GitaDaan user={user} />
               )}
             </Suspense>
           </PageErrorBoundary>

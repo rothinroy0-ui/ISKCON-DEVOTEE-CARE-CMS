@@ -43,6 +43,10 @@ export const PERMISSION_OPTIONS = [
 
   // User Care
   { key: 'users', group: 'User Care', label: 'User Care', desc: 'Create, edit & manage portal users & permissions' },
+
+  // Gita Daan
+  { key: 'gita_daan', group: 'Gita Daan', label: 'Gita Daan (Collect & View)', desc: 'Collect Gita Daan donations, view ledger & generate receipts' },
+  { key: 'gita_daan_manage', group: 'Gita Daan', label: 'Gita Daan Admin (Prices & UPI)', desc: 'Edit Gita editions, prices, Temple UPI ID & delete records' },
 ];
 
 export const DEFAULT_PERMISSIONS_BY_ROLE = {

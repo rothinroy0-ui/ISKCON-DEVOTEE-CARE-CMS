@@ -18,6 +18,7 @@ const { ensureParcelLotSchema } = require('./parcelLotMigration');
 const { ensureSmartDeliverySchema } = require('./smartDeliveryMigration');
 const { ensureDevoteeSecuritySchema } = require('./devoteeSecurityMigration');
 const { ensureDevoteeRelationshipSchema } = require('./devoteeRelationshipMigration');
+const { ensureGitaDaanSchema } = require('./gitaDaanMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -31,6 +32,7 @@ const createSevaRoutes = require('./routes/seva');
 const createTempleDevoteeRoutes = require('./routes/templeDevotees');
 const createSmartDeliveryRoutes = require('./routes/smartDelivery');
 const createMediaRoutes = require('./routes/media');
+const createGitaDaanRoutes = require('./routes/gitaDaan');
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -82,6 +84,9 @@ async function createApp() {
       ensureDevoteeRelationshipSchema(db).catch((err) =>
         console.error('DevoteeRelationship migration warning:', err?.message)
       ),
+      ensureGitaDaanSchema(db).catch((err) =>
+        console.error('GitaDaan migration warning:', err?.message)
+      ),
     ]);
   }
   const authMiddleware = createAuthMiddleware(db);
@@ -121,6 +126,7 @@ async function createApp() {
 app.use('/api/calling', createCallingRoutes(db, authMiddleware));
   app.use('/api/temple-devotees', createTempleDevoteeRoutes(db, authMiddleware));
   app.use('/api/smart-delivery', createSmartDeliveryRoutes(db, authMiddleware));
+  app.use('/api/gita-daan', createGitaDaanRoutes(db, authMiddleware));
 
   app.get('/api/settings/marquee', authMiddleware.requireAuth, async (_req, res, next) => {
     try {

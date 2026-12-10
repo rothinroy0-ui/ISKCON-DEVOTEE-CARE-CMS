@@ -34,6 +34,7 @@ import {
   User as UserIcon,
   Navigation,
   Menu as MenuIcon,
+  BookOpen,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { hasPermission, hasAnyParcelPermission } from '../utils/permissions';
@@ -230,6 +231,7 @@ export default function Layout({
     { id: 'dashboard', label: t.navDashboard || 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },
     { id: 'smart-delivery', label: 'Smart Delivery', icon: Navigation, perm: 'smart_delivery' },
     { id: 'seva-requests', label: t.navSevaRequests || 'My Seva', icon: ListChecks, perm: 'seva_view' },
+    { id: 'gita-daan', label: 'Gita Daan', icon: BookOpen, perm: 'gita_daan' },
     { id: 'reports', label: t.navReports || 'Reports', icon: BarChart3, perm: 'reports' },
     { id: 'seva-management', label: t.navSevaManagement || 'Seva Care', icon: ClipboardList, perm: 'seva_manage' },
     { id: 'users', label: 'User Care', icon: ShieldCheck, perm: 'users' },
@@ -262,6 +264,14 @@ export default function Layout({
       matchIds: ['seva-requests'],
       activeCls: 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm ring-violet-600',
       idleCls: 'bg-violet-50/90 text-violet-700 ring-violet-200 hover:bg-violet-100',
+    },
+    hasPermission(user, 'gita_daan') && {
+      id: 'gita-daan',
+      label: 'Gita Daan',
+      icon: BookOpen,
+      matchIds: ['gita-daan'],
+      activeCls: 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-sm ring-orange-600',
+      idleCls: 'bg-orange-50/90 text-orange-800 ring-orange-200 hover:bg-orange-100',
     },
     directoryItems.length > 0 && {
       id: 'devotee-care',

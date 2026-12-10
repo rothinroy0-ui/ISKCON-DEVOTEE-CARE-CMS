@@ -63,6 +63,8 @@ const ALL_PERMISSIONS = [
   'calling_access',
   'reports',
   'temple_devotees',
+  'gita_daan',
+  'gita_daan_manage',
 ];
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
