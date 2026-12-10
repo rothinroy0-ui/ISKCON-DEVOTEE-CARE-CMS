@@ -1980,10 +1980,9 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                       <th className="w-14 px-2 py-2.5">PHOTO</th>
                       <th className="w-[150px] max-w-[150px] px-2 py-2.5">DEVOTEE</th>
                       <th className="w-[145px] px-2 py-2.5">AWB / TRACKING</th>
-                      <th className="hidden w-[110px] px-2 py-2.5 lg:table-cell">
-                        {localMode ? 'AREA / PIN' : 'CITY'}
+                      <th className="min-w-[230px] max-w-[320px] px-2 py-2.5">
+                        ADDRESS
                       </th>
-                      <th className="w-[128px] px-2 py-2.5">DELIVERY</th>
                       <th className="w-[130px] px-2 py-2.5">PARCEL</th>
                       <th className="w-[140px] px-2 py-2.5">DATES</th>
                       <th className="w-[110px] px-2 py-2.5">STATUS</th>
@@ -2109,50 +2108,36 @@ export default function Parcels({ user, initialSubTab = null, onSubTabChange }) 
                               </span>
                             )}
                           </td>
-                          <td className="hidden max-w-[120px] px-2 py-2.5 lg:table-cell">
-                            {localMode ? (
-                              <div className="min-w-0">
-                                <div
-                                  className="truncate text-slate-700"
-                                  title={parcelLocation.area || p.town_city || ''}
-                                >
-                                  {parcelLocation.area || p.town_city || '—'}
-                                </div>
-                                <div className="truncate font-mono text-[11px] text-slate-500">
-                                  {parcelLocation.subArea
-                                    ? `${parcelLocation.subArea} · `
-                                    : ''}
-                                  {parcelLocation.pin || 'No PIN'}
-                                </div>
+                          <td className="min-w-[230px] max-w-[320px] px-2 py-2.5">
+                            <div className="min-w-0">
+                              <div
+                                className="whitespace-normal break-words text-xs leading-snug text-slate-800"
+                                title={p.full_address || p.town_city || ''}
+                              >
+                                {p.full_address || '—'}
                               </div>
-                            ) : (
-                              <div className="truncate text-slate-700">
-                                {p.town_city || '—'}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-2 py-2.5">
-                            <span
-                              className={`inline-flex whitespace-nowrap rounded-lg border px-2 py-1 text-xs font-semibold ${
-                                isDelhivery
-                                  ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                  : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                              }`}
-                            >
-                              {isDelhivery ? (
-                                <>
-                                  Courier Care
-                                  <span
-                                    className="ml-0.5 font-bold text-rose-600"
-                                    title="AWB tracking number is mandatory"
-                                  >
-                                    *
+                              {localMode ? (
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-500">
+                                  {(parcelLocation.area || p.town_city) && (
+                                    <span className="font-medium text-slate-600">
+                                      {parcelLocation.area || p.town_city}
+                                    </span>
+                                  )}
+                                  <span className="font-mono">
+                                    {parcelLocation.subArea
+                                      ? `${parcelLocation.subArea} · `
+                                      : ''}
+                                    {parcelLocation.pin || 'No PIN'}
                                   </span>
-                                </>
+                                </div>
                               ) : (
-                                'Durgapur Care'
+                                p.town_city && (
+                                  <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                                    {p.town_city}
+                                  </div>
+                                )
                               )}
-                            </span>
+                            </div>
                           </td>
                           <td className="max-w-[140px] px-2 py-2.5">
                             <div className="truncate text-slate-700" title={p.parcel_category || ''}>
