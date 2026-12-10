@@ -12,6 +12,7 @@ import {
   MoreVertical,
   X,
   CopyCheck,
+  Info,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -117,6 +118,9 @@ export default function CallingParcel({ user, fixedTab }) {
     parcel_received: false,
     mahaprasad_feedback: '',
     complaint: '',
+    town_city: '',
+    full_address: '',
+    pin_code: '',
   });
   const [logging, setLogging] = useState(false);
 
@@ -265,26 +269,59 @@ export default function CallingParcel({ user, fixedTab }) {
     });
   }, [parcels, tab, search, monthFilter, dateFilter, completionFilter, cityFilter]);
 
+  const openLog = (p) => {
+    setLogModal(p);
+    setLogForm({
+      outcome: 'Reached',
+      remarks: '',
+      address_confirmed: false,
+      recipient_available: false,
+      delivery_convenient: false,
+      parcel_received: false,
+      mahaprasad_feedback: '',
+      complaint: '',
+      town_city: p.town_city || '',
+      full_address: p.full_address || '',
+      pin_code: p.pin_code || '',
+    });
+  };
+
   const submitLog = async (e) => {
     e.preventDefault();
     if (!logModal) return;
     setLogging(true);
     try {
+      const addressChanged = ['town_city', 'full_address', 'pin_code'].some(
+        (field) =>
+          String(logForm[field] || '').trim() !==
+          String(logModal[field] || '').trim()
+      );
+      const payload = {
+        entry_id: logModal.entry_id,
+        parcel_id: logModal.id,
+        call_type: tab,
+        outcome: logForm.outcome,
+        remarks: logForm.remarks,
+        address_confirmed:
+          tab === 'Pre-Calling'
+            ? logForm.address_confirmed || addressChanged
+            : undefined,
+        recipient_available: tab === 'Pre-Calling' ? logForm.recipient_available : undefined,
+        delivery_convenient: tab === 'Pre-Calling' ? logForm.delivery_convenient : undefined,
+        parcel_received: tab === 'Post-Calling' ? logForm.parcel_received : undefined,
+        mahaprasad_feedback: tab === 'Post-Calling' ? logForm.mahaprasad_feedback : undefined,
+        complaint: tab === 'Post-Calling' ? logForm.complaint : undefined,
+      };
+      if (addressChanged) {
+        payload.address = {
+          town_city: logForm.town_city,
+          full_address: logForm.full_address,
+          pin_code: logForm.pin_code,
+        };
+      }
       await apiRequest('/api/calling/parcel/call-log', {
         method: 'POST',
-        body: JSON.stringify({
-          entry_id: logModal.entry_id,
-          parcel_id: logModal.id,
-          call_type: tab,
-          outcome: logForm.outcome,
-          remarks: logForm.remarks,
-          address_confirmed: tab === 'Pre-Calling' ? logForm.address_confirmed : undefined,
-          recipient_available: tab === 'Pre-Calling' ? logForm.recipient_available : undefined,
-          delivery_convenient: tab === 'Pre-Calling' ? logForm.delivery_convenient : undefined,
-          parcel_received: tab === 'Post-Calling' ? logForm.parcel_received : undefined,
-          mahaprasad_feedback: tab === 'Post-Calling' ? logForm.mahaprasad_feedback : undefined,
-          complaint: tab === 'Post-Calling' ? logForm.complaint : undefined,
-        }),
+        body: JSON.stringify(payload),
       });
       toast.success(`${tab} logged for ${logModal.full_name}`);
       setLogModal(null);
@@ -580,6 +617,17 @@ export default function CallingParcel({ user, fixedTab }) {
           </button>
         </div>
       )}
+
+      <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-medium text-sky-900">
+        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>
+          <b>Courier parcels only.</b>{' '}
+          {tab === 'Pre-Calling'
+            ? 'Every Courier Delivery parcel automatically appears here as soon as it is created (Prasadam Dispatch Seva).'
+            : 'When a courier parcel is marked Delivered it automatically appears here (Prasadam Receipt Seva).'}{' '}
+          Local Durgapur deliveries stay in the Local Home Delivery workflow and never enter this queue.
+        </span>
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <button
@@ -943,7 +991,17 @@ export default function CallingParcel({ user, fixedTab }) {
                           <MoreVertical className="h-4 w-4" />
                         </button>
                         {openMenuId === p.entry_id && (
-                          <div className="absolute right-0 z-50 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                          <div className="absolute right-0 z-50 mt-1 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                openLog(p);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-sky-700 hover:bg-sky-50"
+                            >
+                              <PhoneCall className="h-3.5 w-3.5" /> Log Call / Address
+                            </button>
                             {!p.is_completed ? (
                               <button
                                 type="button"
@@ -1003,7 +1061,7 @@ export default function CallingParcel({ user, fixedTab }) {
       {/* Log Modal */}
       {logModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900">
                 {tab} — {logModal.full_name}
@@ -1021,6 +1079,44 @@ export default function CallingParcel({ user, fixedTab }) {
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   placeholder="Reached, Not Reachable, etc."
                 />
+              </div>
+
+              <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+                <p className="text-xs font-bold text-sky-900">Address (Courier)</p>
+                <p className="mt-0.5 text-[11px] text-sky-800/80">
+                  Correct the courier address if the devotee moved. The parcel and devotee
+                  profile are updated together.
+                </p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">City / Town</label>
+                    <input
+                      type="text"
+                      value={logForm.town_city}
+                      onChange={(e) => setLogForm({ ...logForm, town_city: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">PIN Code</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={logForm.pin_code}
+                      onChange={(e) => setLogForm({ ...logForm, pin_code: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="mt-2">
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">Full Address</label>
+                  <textarea
+                    value={logForm.full_address}
+                    onChange={(e) => setLogForm({ ...logForm, full_address: e.target.value })}
+                    rows={2}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
               {tab === 'Pre-Calling' ? (
                 <>

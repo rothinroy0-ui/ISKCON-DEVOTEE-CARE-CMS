@@ -113,6 +113,11 @@ async function ensureCallingSchema(db) {
       ADD COLUMN IF NOT EXISTS entry_id INTEGER REFERENCES parcel_calling_entries(id) ON DELETE SET NULL
   `);
 
+  // Address verification captured from the Address Correction Seva call log.
+  await db.query(
+    `ALTER TABLE devotee_call_logs ADD COLUMN IF NOT EXISTS address_confirmed BOOLEAN`
+  );
+
   // Backfill any existing parcel_call_logs into parcel_calling_entries without duplicating
   await db.query(`
     INSERT INTO parcel_calling_entries (
@@ -148,6 +153,41 @@ async function ensureCallingSchema(db) {
      WHERE l.entry_id IS NULL
        AND e.parcel_id = l.parcel_id
        AND e.calling_type = l.call_type
+  `);
+
+  // Courier-only workflow backfills (idempotent, additive):
+  // 1. Every delivered courier parcel belongs to Prasadam Receipt Seva (Post-Calling).
+  // 2. Every active courier parcel belongs to Prasadam Dispatch Seva (Pre-Calling).
+  // Local Durgapur (self_delivery) parcels are intentionally excluded.
+  await db.query(`
+    INSERT INTO parcel_calling_entries (
+      parcel_id, source_module, source_record_id, calling_type, created_by,
+      status, is_completed, source, created_at, updated_at
+    )
+    SELECT p.id, 'Parcels', p.id, 'Post-Calling', NULL,
+           'Not Called', FALSE, 'Auto', NOW(), NOW()
+      FROM parcels p
+     WHERE p.delivery_method = 'delhivery'
+       AND COALESCE(p.is_archived, FALSE) = FALSE
+       AND (
+         COALESCE(p.workflow_status, '') = 'Delivered'
+         OR COALESCE(p.gift_status, '') = 'delivered'
+       )
+    ON CONFLICT (parcel_id, calling_type) DO NOTHING
+  `);
+
+  await db.query(`
+    INSERT INTO parcel_calling_entries (
+      parcel_id, source_module, source_record_id, calling_type, created_by,
+      status, is_completed, source, created_at, updated_at
+    )
+    SELECT p.id, 'Parcels', p.id, 'Pre-Calling', NULL,
+           'Not Called', FALSE, 'Auto', NOW(), NOW()
+      FROM parcels p
+     WHERE p.delivery_method = 'delhivery'
+       AND COALESCE(p.is_archived, FALSE) = FALSE
+       AND COALESCE(p.workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')
+    ON CONFLICT (parcel_id, calling_type) DO NOTHING
   `);
 
   await db.query(`CREATE INDEX IF NOT EXISTS idx_devotee_calling_assignments_devotee ON devotee_calling_assignments (devotee_id)`);

@@ -21,7 +21,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'smart_delivery', group: 'Parcel Care', label: 'Smart Route Delivery', desc: 'Optimize delivery routes and run live step-by-step parcel delivery' },
 
   // Calling Seva
-  { key: 'devotee_calling', group: 'Calling Seva', label: 'Sambandha Seva (Address Verification)', desc: 'View and manage devotee calling records' },
+  { key: 'devotee_calling', group: 'Calling Seva', label: 'Address Correction Seva (Sambandha)', desc: 'Verify and correct addresses, log calls, and manage devotee calling records' },
   { key: 'parcel_calling_pre', group: 'Calling Seva', label: 'Prasadam Prasthana Seva (Pre-Calling)', desc: 'View and manage Pre-Calling records' },
   { key: 'parcel_calling_post', group: 'Calling Seva', label: 'Prasadam Prapti Seva (Post-Calling)', desc: 'View and manage Post-Calling records' },
   { key: 'calling_management', group: 'Calling Seva', label: 'Calling Admin (Assign & Remove)', desc: 'Assign callers and remove calling queue entries' },

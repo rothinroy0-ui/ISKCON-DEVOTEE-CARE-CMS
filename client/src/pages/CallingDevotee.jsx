@@ -172,7 +172,15 @@ export default function CallingDevotee({ user, t }) {
   const [bulkCompleting, setBulkCompleting] = useState(false);
 
   const [logModal, setLogModal] = useState(null);
-  const [logForm, setLogForm] = useState({ outcome: 'Call Completed', remarks: '', follow_up_date: '' });
+  const [logForm, setLogForm] = useState({
+    outcome: 'Call Completed',
+    remarks: '',
+    follow_up_date: '',
+    town_city: '',
+    full_address: '',
+    pin_code: '',
+    address_confirmed: false,
+  });
   const [logging, setLogging] = useState(false);
 
   const [assignModal, setAssignModal] = useState(false);
@@ -367,7 +375,15 @@ export default function CallingDevotee({ user, t }) {
 
   const openLog = (d) => {
     setLogModal(d);
-    setLogForm({ outcome: 'Call Completed', remarks: '', follow_up_date: '' });
+    setLogForm({
+      outcome: 'Call Completed',
+      remarks: '',
+      follow_up_date: '',
+      town_city: d.town_city || '',
+      full_address: d.full_address || '',
+      pin_code: d.pin_code || '',
+      address_confirmed: false,
+    });
   };
 
   const submitLog = async (e) => {
@@ -375,17 +391,35 @@ export default function CallingDevotee({ user, t }) {
     if (!logModal) return;
     setLogging(true);
     try {
-      await apiRequest('/api/calling/devotee/call-log', {
+      const addressChanged = ['town_city', 'full_address', 'pin_code'].some(
+        (field) =>
+          String(logForm[field] || '').trim() !==
+          String(logModal[field] || '').trim()
+      );
+      const body = {
+        devotee_id: logModal.id,
+        assignment_id: logModal.assignment_id,
+        outcome: logForm.outcome,
+        remarks: logForm.remarks,
+        follow_up_date: logForm.follow_up_date || null,
+      };
+      if (addressChanged || logForm.address_confirmed) {
+        body.address = {
+          town_city: logForm.town_city,
+          full_address: logForm.full_address,
+          pin_code: logForm.pin_code,
+        };
+        body.address_confirmed = true;
+      }
+      const res = await apiRequest('/api/calling/devotee/call-log', {
         method: 'POST',
-        body: JSON.stringify({
-          devotee_id: logModal.id,
-          assignment_id: logModal.assignment_id,
-          outcome: logForm.outcome,
-          remarks: logForm.remarks,
-          follow_up_date: logForm.follow_up_date || null,
-        }),
+        body: JSON.stringify(body),
       });
-      toast.success(`Call logged for ${logModal.full_name}`);
+      toast.success(
+        res?.address_updated
+          ? `Call logged & address corrected for ${logModal.full_name}`
+          : `Call logged for ${logModal.full_name}`
+      );
       setLogModal(null);
       await load();
     } catch (err) {
@@ -1017,7 +1051,17 @@ export default function CallingDevotee({ user, t }) {
                           <MoreVertical className="h-4 w-4" />
                         </button>
                         {openMenuId === d.assignment_id && (
-                          <div className="absolute right-0 z-50 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                          <div className="absolute right-0 z-50 mt-1 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                openLog(d);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-sky-700 hover:bg-sky-50"
+                            >
+                              <PhoneCall className="h-3.5 w-3.5" /> Log Call / Address
+                            </button>
                             {!d.is_completed ? (
                               <button
                                 type="button"
@@ -1080,9 +1124,12 @@ export default function CallingDevotee({ user, t }) {
       {/* Log Call Modal */}
       {logModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900">Log Call — {logModal.full_name}</h3>
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Log Call — {logModal.full_name}</h3>
+                <p className="text-[11px] font-semibold text-sky-700">Address Correction Seva</p>
+              </div>
               <button onClick={() => setLogModal(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
                 <X className="h-4 w-4" />
               </button>
@@ -1100,6 +1147,54 @@ export default function CallingDevotee({ user, t }) {
                   ))}
                 </select>
               </div>
+
+              <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+                <p className="text-xs font-bold text-sky-900">Address Correction</p>
+                <p className="mt-0.5 text-[11px] text-sky-800/80">
+                  Verify with the devotee and correct the address if needed. Changes are
+                  saved to the devotee profile and their live parcels.
+                </p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">City / Town</label>
+                    <input
+                      type="text"
+                      value={logForm.town_city}
+                      onChange={(e) => setLogForm({ ...logForm, town_city: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">PIN Code</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={logForm.pin_code}
+                      onChange={(e) => setLogForm({ ...logForm, pin_code: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="mt-2">
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">Full Address</label>
+                  <textarea
+                    value={logForm.full_address}
+                    onChange={(e) => setLogForm({ ...logForm, full_address: e.target.value })}
+                    rows={2}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <label className="mt-2 flex items-center gap-2 text-xs font-semibold text-sky-900">
+                  <input
+                    type="checkbox"
+                    checked={logForm.address_confirmed}
+                    onChange={(e) => setLogForm({ ...logForm, address_confirmed: e.target.checked })}
+                    className="h-4 w-4 rounded border-sky-300"
+                  />
+                  Address verified over the call
+                </label>
+              </div>
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Follow-up Date</label>
                 <input
@@ -1119,13 +1214,13 @@ export default function CallingDevotee({ user, t }) {
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setLogModal(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">
+                <button type="button" onClick={() => setLogModal(null)} className="min-h-[44px] rounded-xl border border-slate-200 px-4 py-2 text-sm">
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={logging}
-                  className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  className="min-h-[44px] rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {logging ? 'Saving...' : 'Save Call'}
                 </button>

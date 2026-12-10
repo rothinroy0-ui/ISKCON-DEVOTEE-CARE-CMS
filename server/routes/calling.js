@@ -29,6 +29,19 @@ function badDate(raw) {
   return !/^\d{4}-\d{2}-\d{2}$/.test(String(raw).trim());
 }
 
+const ADDRESS_FIELDS = ['town_city', 'full_address', 'area', 'sub_area', 'pin_code'];
+
+function parseAddressInput(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const parsed = {};
+  for (const field of ADDRESS_FIELDS) {
+    if (raw[field] === undefined) continue;
+    const value = raw[field] === null ? null : String(raw[field]).trim() || null;
+    parsed[field] = value;
+  }
+  return Object.keys(parsed).length ? parsed : null;
+}
+
 function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
   const router = express.Router();
   router.use(requireAuth);
@@ -52,6 +65,91 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
   const adminOnly = requirePermission
     ? requirePermission('calling_management')
     : (_req, _res, next) => next();
+
+  // Applies a verified/corrected address to the devotee profile and keeps the
+  // active parcel records aligned. Only address fields are ever touched here;
+  // name, phone, verification and every other profile field stay untouched.
+  async function applyAddressCorrection({ devoteeId, parcelId, address, user }) {
+    if (!address) return { updated: false };
+    const devRes = await db.query(
+      'SELECT * FROM devotee_data WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
+      [devoteeId]
+    );
+    const devotee = devRes.rows[0];
+    if (!devotee) return { updated: false };
+
+    const fields = ADDRESS_FIELDS.filter((field) => address[field] !== undefined);
+    if (!fields.length) return { updated: false };
+
+    const changed = fields.filter(
+      (field) => (devotee[field] ?? null) !== (address[field] ?? null)
+    );
+    if (!changed.length) {
+      return { updated: false, devotee, changes: [] };
+    }
+
+    const sets = fields.map((field, idx) => `${field} = $${idx + 2}`);
+    const values = [devoteeId, ...fields.map((field) => address[field])];
+    const upd = await db.query(
+      `UPDATE devotee_data
+          SET ${sets.join(', ')}
+        WHERE id = $1
+        RETURNING *`,
+      values
+    );
+    const updated = upd.rows[0];
+
+    // Keep live parcels aligned; terminal parcels keep their delivery snapshot.
+    const parcelSets = [];
+    const parcelValues = [devoteeId];
+    for (const field of fields) {
+      parcelValues.push(address[field]);
+      parcelSets.push(`${field} = $${parcelValues.length}`);
+    }
+    await db
+      .query(
+        `UPDATE parcels
+            SET ${parcelSets.join(', ')}, updated_at = NOW()
+          WHERE devotee_id = $1
+            AND COALESCE(is_archived, FALSE) = FALSE
+            AND COALESCE(workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')`,
+        parcelValues
+      )
+      .catch((err) => console.error('Parcel address sync warning:', err?.message));
+
+    if (parcelId) {
+      const specificSets = fields.map((field, idx) => `${field} = $${idx + 2}`);
+      await db
+        .query(
+          `UPDATE parcels
+              SET ${specificSets.join(', ')}, updated_at = NOW()
+            WHERE id = $1
+              AND COALESCE(is_archived, FALSE) = FALSE
+              AND COALESCE(workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')`,
+          [parcelId, ...fields.map((field) => address[field])]
+        )
+        .catch((err) => console.error('Called parcel address sync warning:', err?.message));
+    }
+
+    const summary = changed
+      .map(
+        (field) =>
+          `${field}: ${String(devotee[field] ?? '—').slice(0, 40)} → ${String(
+            address[field] ?? '—'
+          ).slice(0, 40)}`
+      )
+      .join(' · ');
+    await logAudit(
+      db,
+      user,
+      'ADDRESS_CORRECTION',
+      'devotee_data',
+      devoteeId,
+      `Address corrected${parcelId ? ` from parcel #${parcelId}` : ' from Address Correction Seva'}: ${summary}`
+    );
+
+    return { updated: true, devotee: updated, changes: changed };
+  }
 
   // ---------- Devotee Calling (Strictly Selection-Based) ----------
   router.get('/devotee/list', async (req, res, next) => {
@@ -91,6 +189,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 d.whatsapp_no,
                 d.town_city,
                 d.full_address,
+                d.pin_code,
                 d.upload_your_passport_size_photo,
                 COALESCE(d.is_verified, FALSE) AS is_verified,
                 d.verified_at,
@@ -317,10 +416,25 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       }
 
       const assignmentId = toId(body.assignment_id);
+      const addressInput = parseAddressInput(body.address);
+      const addressResult = addressInput
+        ? await applyAddressCorrection({
+            devoteeId,
+            address: addressInput,
+            user: req.user,
+          })
+        : { updated: false };
+      const addressConfirmed =
+        body.address_confirmed === undefined
+          ? addressResult.updated
+            ? true
+            : null
+          : Boolean(body.address_confirmed);
+
       const result = await db.query(
         `INSERT INTO devotee_call_logs
-           (assignment_id, devotee_id, caller_id, outcome, remarks, follow_up_date)
-         VALUES ($1, $2, $3, $4, $5, $6)
+           (assignment_id, devotee_id, caller_id, outcome, remarks, follow_up_date, address_confirmed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING *`,
         [
           assignmentId,
@@ -329,6 +443,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
           outcome,
           cleanText(body.remarks || body.notes),
           cleanText(body.follow_up_date),
+          addressConfirmed,
         ]
       );
       const log = result.rows[0];
@@ -351,7 +466,11 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       }
 
       await logAudit(db, req.user, 'DEVOTEE_CALL_LOG', 'devotee_data', devoteeId, `Call outcome: ${outcome}`);
-      res.status(201).json({ log });
+      res.status(201).json({
+        log,
+        address_updated: Boolean(addressResult.updated),
+        address_confirmed: addressConfirmed,
+      });
     } catch (err) {
       next(err);
     }
@@ -558,7 +677,12 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     try {
       const isAdmin = req.user?.role === 'admin';
       const params = [];
-      const conditions = ['COALESCE(p.is_archived, FALSE) = FALSE'];
+      const conditions = [
+        'COALESCE(p.is_archived, FALSE) = FALSE',
+        // Courier-only workflow: Local Durgapur (self_delivery) parcels never
+        // enter Prasadam Dispatch (Pre-Calling) or Prasadam Receipt (Post-Calling).
+        `p.delivery_method = 'delhivery'`,
+      ];
       // Post-Calling entries appear for Delivered parcels OR entries auto-transferred from completed Pre-Calling
       conditions.push(`(
         e.calling_type = 'Pre-Calling'
@@ -599,6 +723,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 p.contact_no,
                 p.town_city,
                 p.full_address,
+                p.pin_code,
                 p.parcel_category,
                 p.occasion,
                 p.parcel_year,
@@ -742,6 +867,30 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       const outcome = String(body.outcome || '').trim();
       if (!outcome) return res.status(400).json({ error: 'Call outcome is required' });
 
+      const parcelRes = await db.query(
+        'SELECT id, devotee_id, delivery_method FROM parcels WHERE id = $1 LIMIT 1',
+        [parcelId]
+      );
+      const parcel = parcelRes.rows[0];
+      if (!parcel) return res.status(404).json({ error: 'Parcel not found' });
+      if (parcel.delivery_method !== 'delhivery') {
+        return res.status(400).json({
+          error:
+            'Local Durgapur deliveries are handled in Local Home Delivery and do not use courier calling',
+        });
+      }
+
+      const addressInput = parseAddressInput(body.address);
+      const addressResult =
+        addressInput && parcel.devotee_id
+          ? await applyAddressCorrection({
+              devoteeId: parcel.devotee_id,
+              parcelId,
+              address: addressInput,
+              user: req.user,
+            })
+          : { updated: false };
+
       const entryRes = await db.query(
         'SELECT id FROM parcel_calling_entries WHERE parcel_id = $1 AND calling_type = $2 LIMIT 1',
         [parcelId, callType]
@@ -765,7 +914,11 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
           req.user.id,
           outcome,
           cleanText(body.remarks || body.notes),
-          body.address_confirmed === undefined ? null : Boolean(body.address_confirmed),
+          body.address_confirmed === undefined
+            ? addressResult.updated
+              ? true
+              : null
+            : Boolean(body.address_confirmed),
           body.recipient_available === undefined ? null : Boolean(body.recipient_available),
           body.delivery_convenient === undefined ? null : Boolean(body.delivery_convenient),
           body.parcel_received === undefined ? null : Boolean(body.parcel_received),
@@ -803,7 +956,11 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         parcelId,
         `${callType}: ${outcome}${transferred ? ' (auto-transferred to Post-Calling)' : ''}`
       );
-      res.status(201).json({ log, transferred_to_post: transferred });
+      res.status(201).json({
+        log,
+        transferred_to_post: transferred,
+        address_updated: Boolean(addressResult.updated),
+      });
     } catch (err) {
       next(err);
     }
@@ -811,6 +968,12 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
 
   async function transferPreToPostCalling(entry, userId) {
     if (!entry || entry.calling_type !== 'Pre-Calling' || !entry.is_completed) return false;
+    // Only courier parcels continue into Prasadam Receipt Seva.
+    const parcelRes = await db.query(
+      'SELECT delivery_method FROM parcels WHERE id = $1 LIMIT 1',
+      [entry.parcel_id]
+    );
+    if (parcelRes.rows[0]?.delivery_method !== 'delhivery') return false;
     const ins = await db.query(
       `INSERT INTO parcel_calling_entries
          (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source, notes)
@@ -966,6 +1129,7 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         FROM parcel_calling_entries e
         JOIN parcels p ON p.id = e.parcel_id
         WHERE COALESCE(p.is_archived, FALSE) = FALSE
+          AND p.delivery_method = 'delhivery'
       `);
       res.json({ summary: result.rows[0] });
     } catch (err) {

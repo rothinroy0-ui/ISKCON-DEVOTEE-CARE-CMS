@@ -171,7 +171,7 @@ export default function Layout({
 
   const callingItems = [
     { id: 'calling-care', label: 'Calling Seva', icon: PhoneCall, perm: 'calling_access' },
-    { id: 'calling-devotee', label: 'Sambandha Seva', icon: Phone, perm: 'devotee_calling' },
+    { id: 'calling-devotee', label: 'Address Correction Seva', icon: Phone, perm: 'devotee_calling' },
     { id: 'calling-parcel', label: 'Parcel Seva', icon: PhoneCall, perm: 'parcel_calling' },
     { id: 'calling-parcel-pre', label: 'Prasadam Prasthana Seva', icon: PhoneCall, perm: 'parcel_calling_pre' },
     { id: 'calling-parcel-post', label: 'Prasadam Prapti Seva', icon: PhoneCall, perm: 'parcel_calling_post' },

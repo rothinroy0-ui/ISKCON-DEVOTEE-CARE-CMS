@@ -369,8 +369,8 @@ export default function App() {
                   items={[
                     {
                       id: 'calling-devotee',
-                      label: 'Sambandha Seva',
-                      subtitle: 'Address Verification',
+                      label: 'Address Correction Seva',
+                      subtitle: 'Sambandha Seva · Address Verification',
                       quote: 'Every connection begins with care.',
                       icon: Phone,
                       perm: 'devotee_calling',

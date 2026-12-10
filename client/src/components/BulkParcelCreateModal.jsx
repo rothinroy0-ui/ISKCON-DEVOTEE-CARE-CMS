@@ -20,19 +20,19 @@ const METHODS = [
   {
     value: 'self_delivery',
     label: 'Durgapur Care (Home Delivery)',
-    hint: 'Send directly to Durgapur Care (Home Delivery) tab.',
+    hint: 'Local Durgapur workflow — stays out of Prasadam Dispatch/Prapti Seva.',
     icon: Bike,
   },
   {
     value: 'delhivery',
     label: 'Courier Care (Courier)',
-    hint: 'Send directly to Courier Care (Parcel Care) tab.',
+    hint: 'Auto-enters Prasadam Dispatch Seva (Prasadam Prasthana).',
     icon: Truck,
   },
   {
     value: 'auto',
     label: 'Auto — 8 km rule',
-    hint: 'Within 8 km → Durgapur Care, otherwise Courier Care.',
+    hint: 'Within 8 km → Durgapur Care, otherwise Courier → Prasadam Dispatch Seva.',
     icon: Info,
   },
 ];

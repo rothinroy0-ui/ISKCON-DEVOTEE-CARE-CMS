@@ -1199,7 +1199,7 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
 
       // Sync linked CMS parcel if this stop came from parcels table
       if (stop.parcel_id) {
-        await db
+        const linkedRes = await db
           .query(
             `UPDATE parcels
                 SET workflow_status = 'Delivered',
@@ -1208,10 +1208,28 @@ function createSmartDeliveryRoutes(db, { requireAuth, requirePermission }) {
                     updated_by = $1,
                     updated_by_name = $2,
                     updated_at = NOW()
-              WHERE id = $3`,
+              WHERE id = $3
+              RETURNING id, delivery_method`,
             [req.user.id, req.user.name || req.user.username, stop.parcel_id]
           )
-          .catch(() => {});
+          .catch(() => null);
+        const linkedParcel = linkedRes?.rows?.[0];
+        // Courier parcels continue into Prasadam Receipt Seva (Post-Calling).
+        if (linkedParcel?.delivery_method === 'delhivery') {
+          try {
+            const { ensureCallingSchema } = require('../callingMigration');
+            await ensureCallingSchema(db);
+            await db.query(
+              `INSERT INTO parcel_calling_entries
+                 (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+               VALUES ($1, 'Parcels', $1, 'Post-Calling', $2, 'Not Called', FALSE, 'Auto')
+               ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+              [stop.parcel_id, req.user.id]
+            );
+          } catch (err) {
+            console.error('Auto post-calling warning:', err?.message);
+          }
+        }
         invalidateDevoteeCache();
       }
 

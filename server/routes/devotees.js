@@ -1878,6 +1878,23 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
           .catch((err) => console.error('Parcel location sync warning:', err?.message));
       }
 
+      // Address corrections must reach every live parcel of this devotee.
+      // Terminal parcels keep their delivery-time snapshot.
+      if (rawCity !== undefined || rawAddr !== undefined) {
+        await db
+          .query(
+            `UPDATE parcels
+                SET town_city = $1,
+                    full_address = $2,
+                    updated_at = NOW()
+              WHERE devotee_id = $3
+                AND COALESCE(is_archived, FALSE) = FALSE
+                AND COALESCE(workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')`,
+            [updated.town_city, updated.full_address, targetId]
+          )
+          .catch((err) => console.error('Parcel address sync warning:', err?.message));
+      }
+
       if (updated.area && updated.pin_code) {
         await db
           .query(

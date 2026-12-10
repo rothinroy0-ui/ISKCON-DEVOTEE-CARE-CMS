@@ -1746,7 +1746,7 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
           `${existing.parcel_code || `#${parcelId}`}: ${existing.workflow_status} → ${nextStatus}`
         );
 
-        if (nextStatus === 'Delivered') {
+        if (nextStatus === 'Delivered' && nextMethod === 'delhivery') {
           try {
             await ensureCallingSchema(db);
             await db.query(
@@ -1758,6 +1758,27 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
             );
           } catch (err) {
             console.error('Auto post-calling warning:', err?.message);
+          }
+        }
+
+        // A parcel switched from Local Delivery to Courier must automatically
+        // enter Prasadam Dispatch Seva (Pre-Calling). ON CONFLICT keeps it idempotent.
+        if (
+          nextMethod === 'delhivery' &&
+          existing.delivery_method !== 'delhivery' &&
+          nextStatus !== 'Delivered'
+        ) {
+          try {
+            await ensureCallingSchema(db);
+            await db.query(
+              `INSERT INTO parcel_calling_entries
+                 (parcel_id, source_module, source_record_id, calling_type, created_by, status, is_completed, source)
+               VALUES ($1, 'Parcels', $1, 'Pre-Calling', $2, 'Not Called', FALSE, 'Auto')
+               ON CONFLICT (parcel_id, calling_type) DO NOTHING`,
+              [parcelId, req.user.id]
+            );
+          } catch (err) {
+            console.error('Auto pre-calling (method switch) warning:', err?.message);
           }
         }
 

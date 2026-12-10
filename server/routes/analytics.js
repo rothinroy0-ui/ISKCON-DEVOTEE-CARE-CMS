@@ -793,7 +793,7 @@ function createAnalyticsRoutes(db, { requireAuth, requirePermission }) {
              'post_total', COUNT(*) FILTER (WHERE calling_type = 'Post-Calling')::int,
              'post_completed', COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = TRUE)::int,
              'post_pending', COUNT(*) FILTER (WHERE calling_type = 'Post-Calling' AND is_completed = FALSE)::int
-           ) FROM parcel_calling_entries WHERE 1=1 ${callerScopeParcel}) AS par_call,
+           ) FROM parcel_calling_entries WHERE 1=1 ${callerScopeParcel} AND parcel_id IN (SELECT id FROM parcels WHERE delivery_method = 'delhivery')) AS par_call,
           (SELECT json_build_object(
              'today_assigned', COUNT(*) FILTER (WHERE (assigned_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date)::int,
              'unassigned', COUNT(*) FILTER (WHERE assigned_to IS NULL AND status NOT IN ('Completed', 'Cancelled'))::int,
