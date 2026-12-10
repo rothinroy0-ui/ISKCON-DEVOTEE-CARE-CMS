@@ -20,8 +20,20 @@ import { useConfirm } from '../components/ConfirmModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import { exportStandardReportPdf } from '../utils/pdfExport';
+import {
+  PARCEL_SETTABLE_STATUSES,
+  parcelDisplayStatus,
+  parcelStatusForStorage,
+} from '../utils/parcelStatus';
 
 const TABS = ['Pre-Calling', 'Post-Calling'];
+
+function deliveryStatusBadgeClass(status) {
+  if (status === 'Delivered') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  if (status === 'Dispatched') return 'border-sky-200 bg-sky-50 text-sky-700';
+  if (status === 'Rejected' || status === 'Failed') return 'border-rose-200 bg-rose-50 text-rose-700';
+  return 'border-slate-200 bg-slate-100 text-slate-700';
+}
 
 const getParcelMonthInfo = (p) => {
   const raw = p.entry_created_at || p.pre_created_at || p.delivery_date || p.completed_at;
@@ -97,9 +109,11 @@ export default function CallingParcel({ user, fixedTab }) {
     if (!fixedTab) setInternalTab(next);
   };
   const [completionFilter, setCompletionFilter] = useState('pending');
+  const [deliveryStatusFilter, setDeliveryStatusFilter] = useState('all');
   const [monthFilter, setMonthFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
+  const [updatingDeliveryId, setUpdatingDeliveryId] = useState(null);
   const [dupModalOpen, setDupModalOpen] = useState(false);
   const [cleaningDups, setCleaningDups] = useState(false);
   const [visibleCount, setVisibleCount] = useState(60);
@@ -165,6 +179,9 @@ export default function CallingParcel({ user, fixedTab }) {
 
   useEffect(() => {
     load();
+    const onParcelUpdated = () => load();
+    window.addEventListener('cms:parcel-updated', onParcelUpdated);
+    return () => window.removeEventListener('cms:parcel-updated', onParcelUpdated);
   }, []);
 
   const cities = useMemo(() => {
@@ -243,6 +260,9 @@ export default function CallingParcel({ user, fixedTab }) {
       }
       if (completionFilter === 'pending' && p.is_completed) return false;
       if (completionFilter === 'completed' && !p.is_completed) return false;
+      if (deliveryStatusFilter !== 'all' && parcelDisplayStatus(p) !== deliveryStatusFilter) {
+        return false;
+      }
       if (cityFilter !== 'all' && String(p.town_city || '').trim() !== cityFilter) return false;
       if (!q) return true;
       const haystack = [
@@ -267,7 +287,7 @@ export default function CallingParcel({ user, fixedTab }) {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [parcels, tab, search, monthFilter, dateFilter, completionFilter, cityFilter]);
+  }, [parcels, tab, search, monthFilter, dateFilter, completionFilter, deliveryStatusFilter, cityFilter]);
 
   const openLog = (p) => {
     setLogModal(p);
@@ -353,10 +373,30 @@ export default function CallingParcel({ user, fixedTab }) {
         method: 'POST',
         body: JSON.stringify({ is_completed: false, status: 'Not Called' }),
       });
-      toast.success(`Reopened ${p.parcel_code || p.full_name} as Pending`);
+      toast.success(`Marked ${p.parcel_code || p.full_name} Call as No`);
       await load();
     } catch (err) {
-      toast.error(err.message || 'Failed to reopen entry');
+      toast.error(err.message || 'Failed to update call status');
+    }
+  };
+
+  const handleDeliveryStatusChange = async (p, nextDisplayStatus) => {
+    const storageStatus = parcelStatusForStorage(
+      nextDisplayStatus,
+      p.delivery_method || 'delhivery'
+    );
+    setUpdatingDeliveryId(p.entry_id);
+    try {
+      await apiRequest(`/api/parcels/${p.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ workflow_status: storageStatus }),
+      });
+      toast.success(`${p.parcel_code || p.full_name}: ${nextDisplayStatus}`);
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Failed to update delivery status');
+    } finally {
+      setUpdatingDeliveryId(null);
     }
   };
 
@@ -471,7 +511,8 @@ export default function CallingParcel({ user, fixedTab }) {
       'Date of Birth',
       'Phone',
       'City',
-      'Parcel Status',
+      'Delivery Status',
+      'Call',
       'Outcome',
       'Caller',
       'Calls',
@@ -486,7 +527,8 @@ export default function CallingParcel({ user, fixedTab }) {
           p.dob || '',
           p.contact_no,
           p.town_city,
-          p.workflow_status,
+          parcelDisplayStatus(p),
+          p.is_completed ? 'Yes' : 'No',
           p.last_outcome || p.status || 'Not Called',
           p.assigned_to_name || 'Unassigned',
           p.call_count || 0,
@@ -581,15 +623,15 @@ export default function CallingParcel({ user, fixedTab }) {
         subtitle: `Parcel ${tab} List · ${filtered.length} parcel(s)`,
         leftMeta: `CALLING TAB: ${tab.toUpperCase()}`,
         rightMeta: `RECORDS: ${filtered.length}`,
-        head: ['S.NO.', 'NAME', 'DATE OF BIRTH', 'PHONE', 'CITY', 'PARCEL STATUS', 'OUTCOME', 'CALLS'],
+        head: ['S.NO.', 'NAME', 'DATE OF BIRTH', 'PHONE', 'CITY', 'DELIVERY STATUS', 'CALL', 'CALLS'],
         body: filtered.map((p, idx) => [
           String(idx + 1),
           p.full_name || '',
           p.dob || '',
           p.contact_no || '',
           p.town_city || '',
-          p.workflow_status || '',
-          p.last_outcome || p.status || 'Not Called',
+          parcelDisplayStatus(p),
+          p.is_completed ? 'Yes' : 'No',
           String(p.call_count || 0),
         ]),
         filename: `ISKCON_Parcel_${tab}_${new Date().toISOString().slice(0, 10)}.pdf`,
@@ -623,7 +665,7 @@ export default function CallingParcel({ user, fixedTab }) {
         <span>
           <b>Courier parcels only.</b>{' '}
           {tab === 'Pre-Calling'
-            ? 'Every Courier Delivery parcel automatically appears here as soon as it is created (Prasadam Dispatch Seva).'
+            ? 'Every Courier Delivery parcel enters Prasadam Prasthana Seva once marked Dispatched.'
             : 'When a courier parcel is marked Delivered it automatically appears here (Prasadam Receipt Seva).'}{' '}
           Local Durgapur deliveries stay in the Local Home Delivery workflow and never enter this queue.
         </span>
@@ -666,7 +708,7 @@ export default function CallingParcel({ user, fixedTab }) {
           }`}
         >
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
-            {tab === 'Post-Calling' ? 'Post-Calling Completed' : 'Pre-Calling Completed'}
+            {tab === 'Post-Calling' ? 'Post-Calling Called (Yes)' : 'Pre-Calling Called (Yes)'}
           </p>
           <p className="mt-1 text-3xl font-extrabold text-emerald-700">
             {tab === 'Post-Calling' ? (summary?.post_called ?? 0) : (summary?.pre_called ?? 0)}
@@ -686,7 +728,7 @@ export default function CallingParcel({ user, fixedTab }) {
           }`}
         >
           <p className="text-xs font-bold uppercase tracking-wide text-rose-700">
-            {tab === 'Post-Calling' ? 'Post-Calling Pending' : 'Pre-Calling Pending'}
+            {tab === 'Post-Calling' ? 'Post-Calling Pending (No)' : 'Pre-Calling Pending (No)'}
           </p>
           <p className="mt-1 text-3xl font-extrabold text-rose-700">
             {tab === 'Post-Calling' ? (summary?.post_pending ?? 0) : (summary?.pre_pending ?? 0)}
@@ -783,11 +825,27 @@ export default function CallingParcel({ user, fixedTab }) {
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
+          title="Filter by Call (Yes / No)"
           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
         >
-          <option value="pending">Incomplete</option>
-          <option value="completed">Completed</option>
-          <option value="all">All Status</option>
+          <option value="pending">Call: No</option>
+          <option value="completed">Call: Yes</option>
+          <option value="all">Call: All</option>
+        </select>
+        <select
+          value={deliveryStatusFilter}
+          onChange={(e) => {
+            setDeliveryStatusFilter(e.target.value);
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          title="Filter by Delivery Status"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="all">Delivery: All</option>
+          {PARCEL_SETTABLE_STATUSES.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
         </select>
         <button
           onClick={exportCsv}
@@ -861,7 +919,8 @@ export default function CallingParcel({ user, fixedTab }) {
                   <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
-                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3">Delivery Status</th>
+                  <th className="px-3 py-3">Call</th>
                   <th className="px-3 py-3">Calls</th>
                   <th className="px-3 py-3">Date & Time</th>
                   <th className="px-3 py-3 text-right">Actions</th>
@@ -943,23 +1002,49 @@ export default function CallingParcel({ user, fixedTab }) {
                       <span className="block break-words text-slate-400">{p.full_address || ''}</span>
                     </td>
                     <td className="px-3 py-3">
+                      {(() => {
+                        const delStatus = parcelDisplayStatus(p);
+                        const statusOptions = PARCEL_SETTABLE_STATUSES.includes(delStatus)
+                          ? PARCEL_SETTABLE_STATUSES
+                          : [delStatus, ...PARCEL_SETTABLE_STATUSES];
+                        return (
+                          <select
+                            value={delStatus}
+                            disabled={updatingDeliveryId === p.entry_id}
+                            onChange={(e) => handleDeliveryStatusChange(p, e.target.value)}
+                            title="Update parcel delivery status"
+                            className={`w-fit rounded-lg border px-2 py-1 text-[11px] font-bold focus:outline-none disabled:opacity-60 ${deliveryStatusBadgeClass(
+                              delStatus
+                            )}`}
+                          >
+                            {statusOptions.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        );
+                      })()}
+                    </td>
+                    <td className="px-3 py-3">
                       <select
-                        value={p.is_completed ? 'complete' : 'incomplete'}
+                        value={p.is_completed ? 'yes' : 'no'}
                         onChange={(e) => {
-                          if (e.target.value === 'complete' && !p.is_completed) {
+                          if (e.target.value === 'yes' && !p.is_completed) {
                             handleMarkCompleted(p);
-                          } else if (e.target.value === 'incomplete' && p.is_completed) {
+                          } else if (e.target.value === 'no' && p.is_completed) {
                             handleReopen(p);
                           }
                         }}
+                        title="Call status (Yes / No)"
                         className={`w-fit rounded-lg border px-2.5 py-1 text-[11px] font-bold focus:outline-none ${
                           p.is_completed
                             ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                             : 'border-rose-200 bg-rose-50 text-rose-700'
                         }`}
                       >
-                        <option value="incomplete">Incomplete</option>
-                        <option value="complete">Complete</option>
+                        <option value="no">No</option>
+                        <option value="yes">Yes</option>
                       </select>
                     </td>
                     <td className="px-3 py-3 text-center">{p.call_count || 0}</td>
@@ -1215,11 +1300,11 @@ export default function CallingParcel({ user, fixedTab }) {
             </div>
             <form onSubmit={submitEdit} className="space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Completion State</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Call (Yes / No)</label>
                 <select
-                  value={editForm.is_completed ? 'completed' : 'pending'}
+                  value={editForm.is_completed ? 'yes' : 'no'}
                   onChange={(e) => {
-                    const done = e.target.value === 'completed';
+                    const done = e.target.value === 'yes';
                     setEditForm({
                       ...editForm,
                       is_completed: done,
@@ -1228,8 +1313,8 @@ export default function CallingParcel({ user, fixedTab }) {
                   }}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 >
-                  <option value="pending">Pending (Not Completed)</option>
-                  <option value="completed">Completed</option>
+                  <option value="no">No (Not Called)</option>
+                  <option value="yes">Yes (Called)</option>
                 </select>
               </div>
               <div>
@@ -1384,7 +1469,7 @@ export default function CallingParcel({ user, fixedTab }) {
                                   : 'bg-rose-50 text-rose-700'
                               }`}
                             >
-                              {item.entry_id === keep.entry_id ? 'Keep' : 'Duplicate'} ({item.is_completed ? 'Complete' : 'Incomplete'})
+                              {item.entry_id === keep.entry_id ? 'Keep' : 'Duplicate'} ({item.is_completed ? 'Yes' : 'No'})
                             </span>
                           </div>
                         ))}

@@ -1566,7 +1566,15 @@ function createParcelRoutes(db, { requireAuth, requirePermission }) {
 
   router.patch(
     '/:id',
-    requirePermission('parcels', 'parcels_durgapur', 'parcels_courier', 'parcels_seva', 'devotees_edit'),
+    requirePermission(
+      'parcels',
+      'parcels_durgapur',
+      'parcels_courier',
+      'parcels_seva',
+      'parcel_calling_pre',
+      'parcel_calling_post',
+      'devotees_edit'
+    ),
     async (req, res, next) => {
       try {
         await ensureLocationSchemaOnce(db).catch((err) =>
