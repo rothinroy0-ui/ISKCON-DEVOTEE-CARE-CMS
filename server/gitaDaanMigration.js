@@ -1,5 +1,5 @@
 const DEFAULT_GITA_ITEMS = [
-  // Language Editions (inspired by ISKCON Vrindavan Gita Jayanti catalog)
+  // Bhagavad Gita Editions (Bengali, Hindi, English, Odia)
   {
     code: 'bg-bengali',
     title: 'Bhagavad Gita (Bengali)',
@@ -34,6 +34,30 @@ const DEFAULT_GITA_ITEMS = [
     sort_order: 30,
   },
   {
+    code: 'bg-odia',
+    title: 'Bhagavad Gita (Odia)',
+    subtitle: 'Bhagavad-gita As It Is — Odia Edition',
+    category: 'single',
+    language: 'Odia',
+    gita_count: 1,
+    amount: 330,
+    badge: null,
+    sort_order: 40,
+  },
+
+  // Krishna Book Editions (Bengali, Hindi, English, Odia)
+  {
+    code: 'kb-bengali',
+    title: 'Krishna Book (Bengali)',
+    subtitle: 'KRSNA, The Supreme Personality of Godhead — Bengali',
+    category: 'single',
+    language: 'Bengali',
+    gita_count: 1,
+    amount: 290,
+    badge: null,
+    sort_order: 50,
+  },
+  {
     code: 'kb-hindi',
     title: 'Krishna Book (Hindi)',
     subtitle: 'KRSNA, The Supreme Personality of Godhead — Hindi',
@@ -42,7 +66,7 @@ const DEFAULT_GITA_ITEMS = [
     gita_count: 1,
     amount: 290,
     badge: null,
-    sort_order: 40,
+    sort_order: 60,
   },
   {
     code: 'kb-english',
@@ -53,163 +77,77 @@ const DEFAULT_GITA_ITEMS = [
     gita_count: 1,
     amount: 340,
     badge: null,
-    sort_order: 50,
-  },
-  {
-    code: 'bg-odia',
-    title: 'Bhagavad Gita (Odia)',
-    subtitle: 'Bhagavad-gita As It Is — Odia Edition',
-    category: 'single',
-    language: 'Odia',
-    gita_count: 1,
-    amount: 330,
-    badge: null,
-    sort_order: 60,
-  },
-  {
-    code: 'bg-telugu',
-    title: 'Bhagavad Gita (Telugu)',
-    subtitle: 'Bhagavad-gita As It Is — Telugu Edition',
-    category: 'single',
-    language: 'Telugu',
-    gita_count: 1,
-    amount: 280,
-    badge: null,
     sort_order: 70,
   },
   {
-    code: 'bg-punjabi',
-    title: 'Bhagavad Gita (Punjabi)',
-    subtitle: 'Bhagavad-gita As It Is — Punjabi Edition',
+    code: 'kb-odia',
+    title: 'Krishna Book (Odia)',
+    subtitle: 'KRSNA, The Supreme Personality of Godhead — Odia',
     category: 'single',
-    language: 'Punjabi',
-    gita_count: 1,
-    amount: 310,
-    badge: null,
-    sort_order: 80,
-  },
-  {
-    code: 'bg-gujarati',
-    title: 'Bhagavad Gita (Gujarati)',
-    subtitle: 'Bhagavad-gita As It Is — Gujarati Edition',
-    category: 'single',
-    language: 'Gujarati',
-    gita_count: 1,
-    amount: 290,
-    badge: null,
-    sort_order: 90,
-  },
-  {
-    code: 'bg-nepali',
-    title: 'Bhagavad Gita (Nepali)',
-    subtitle: 'Bhagavad-gita As It Is — Nepali Edition',
-    category: 'single',
-    language: 'Nepali',
-    gita_count: 1,
-    amount: 260,
-    badge: null,
-    sort_order: 100,
-  },
-  {
-    code: 'bg-kannada',
-    title: 'Bhagavad Gita (Kannada)',
-    subtitle: 'Bhagavad-gita As It Is — Kannada Edition',
-    category: 'single',
-    language: 'Kannada',
+    language: 'Odia',
     gita_count: 1,
     amount: 320,
     badge: null,
-    sort_order: 110,
+    sort_order: 80,
   },
-  {
-    code: 'bg-tamil',
-    title: 'Bhagavad Gita (Tamil)',
-    subtitle: 'Bhagavad-gita As It Is — Tamil Edition',
-    category: 'single',
-    language: 'Tamil',
-    gita_count: 1,
-    amount: 300,
-    badge: null,
-    sort_order: 120,
-  },
-  {
-    code: 'bg-malayalam',
-    title: 'Bhagavad Gita (Malayalam)',
-    subtitle: 'Bhagavad-gita As It Is — Malayalam Edition',
-    category: 'single',
-    language: 'Malayalam',
-    gita_count: 1,
-    amount: 350,
-    badge: null,
-    sort_order: 130,
-  },
-  {
-    code: 'bg-marathi',
-    title: 'Bhagavad Gita (Marathi)',
-    subtitle: 'Bhagavad-gita As It Is — Marathi Edition',
-    category: 'single',
-    language: 'Marathi',
-    gita_count: 1,
-    amount: 230,
-    badge: null,
-    sort_order: 140,
-  },
-  // Bundle Seva Packs
-  {
-    code: 'pack-5',
-    title: 'Pancha Gita Daan (5 Gitas)',
-    subtitle: 'Sponsor 5 Bhagavad-gita copies for students & seekers',
-    category: 'pack',
-    language: 'Bengali / Hindi / English',
-    gita_count: 5,
-    amount: 1300,
-    badge: 'Starter Pack',
-    sort_order: 210,
-  },
+
+  // Gita Daan Bundle Seva Packs (11, 21, 51, 108)
   {
     code: 'pack-11',
     title: 'Ekadasha Gita Daan (11 Gitas)',
     subtitle: 'Auspicious family Sankalpa — sponsor 11 Bhagavad-gitas',
     category: 'pack',
-    language: 'Bengali / Hindi / English',
+    language: 'Bengali / Hindi / English / Odia',
     gita_count: 11,
     amount: 2860,
-    badge: 'Family Seva',
-    sort_order: 220,
+    badge: '11 Gitas',
+    sort_order: 210,
   },
   {
     code: 'pack-21',
     title: '21 Bhagavad Gitas Seva',
     subtitle: 'Distribute 21 Gitas to schools, colleges & youth centres',
     category: 'pack',
-    language: 'Multi-Language',
+    language: 'Bengali / Hindi / English / Odia',
     gita_count: 21,
     amount: 5460,
-    badge: null,
-    sort_order: 230,
+    badge: '21 Gitas',
+    sort_order: 220,
   },
   {
     code: 'pack-51',
     title: '51 Bhagavad Gitas Seva',
     subtitle: 'Support rural & public library Gita distribution outreach',
     category: 'pack',
-    language: 'Multi-Language',
+    language: 'Bengali / Hindi / English / Odia',
     gita_count: 51,
     amount: 13260,
-    badge: 'Library Seva',
-    sort_order: 240,
+    badge: '51 Gitas',
+    sort_order: 230,
   },
   {
     code: 'pack-108',
     title: 'Maha Gita Daan (108 Gitas)',
     subtitle: 'Grand Gita Marathon sponsorship of 108 sacred Bhagavad-gitas',
     category: 'pack',
-    language: 'Multi-Language',
+    language: 'Bengali / Hindi / English / Odia',
     gita_count: 108,
     amount: 28080,
     badge: 'Auspicious 108',
-    sort_order: 250,
+    sort_order: 240,
   },
+];
+
+const REMOVED_LEGACY_CODES = [
+  'pack-5',
+  'bg-telugu',
+  'bg-punjabi',
+  'bg-gujarati',
+  'bg-nepali',
+  'bg-kannada',
+  'bg-tamil',
+  'bg-malayalam',
+  'bg-marathi',
 ];
 
 const DEFAULT_GITA_DAAN_CONFIG = {
@@ -231,6 +169,35 @@ const DEFAULT_GITA_DAAN_CONFIG = {
   allowCustomAmount: true,
   publicEnabled: true,
 };
+
+async function upsertDefaultItems(db) {
+  for (const item of DEFAULT_GITA_ITEMS) {
+    await db.query(
+      `INSERT INTO gita_daan_items
+         (code, title, subtitle, category, language, gita_count, amount, badge, sort_order, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
+       ON CONFLICT (code) DO UPDATE SET
+         title = EXCLUDED.title,
+         subtitle = EXCLUDED.subtitle,
+         category = EXCLUDED.category,
+         language = EXCLUDED.language,
+         gita_count = EXCLUDED.gita_count,
+         badge = EXCLUDED.badge,
+         sort_order = EXCLUDED.sort_order`,
+      [
+        item.code,
+        item.title,
+        item.subtitle,
+        item.category,
+        item.language,
+        item.gita_count,
+        item.amount,
+        item.badge,
+        item.sort_order,
+      ]
+    );
+  }
+}
 
 async function ensureGitaDaanSchema(db) {
   await db.query(`
@@ -292,23 +259,25 @@ async function ensureGitaDaanSchema(db) {
 
   const countRes = await db.query('SELECT COUNT(*)::int AS cnt FROM gita_daan_items');
   if ((countRes.rows[0]?.cnt || 0) === 0) {
-    for (const item of DEFAULT_GITA_ITEMS) {
+    await upsertDefaultItems(db);
+    await db.query(
+      `INSERT INTO portal_settings (key, value, updated_by, updated_at)
+       VALUES ('gita_daan_catalog_v2_synced', 'true', 'System', NOW())
+       ON CONFLICT (key) DO NOTHING`
+    );
+  } else {
+    const syncCheck = await db
+      .query("SELECT value FROM portal_settings WHERE key = 'gita_daan_catalog_v2_synced'")
+      .catch(() => ({ rows: [] }));
+    if (syncCheck.rows.length === 0) {
+      await db.query('DELETE FROM gita_daan_items WHERE code = ANY($1::text[])', [
+        REMOVED_LEGACY_CODES,
+      ]);
+      await upsertDefaultItems(db);
       await db.query(
-        `INSERT INTO gita_daan_items
-           (code, title, subtitle, category, language, gita_count, amount, badge, sort_order, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
-         ON CONFLICT (code) DO NOTHING`,
-        [
-          item.code,
-          item.title,
-          item.subtitle,
-          item.category,
-          item.language,
-          item.gita_count,
-          item.amount,
-          item.badge,
-          item.sort_order,
-        ]
+        `INSERT INTO portal_settings (key, value, updated_by, updated_at)
+         VALUES ('gita_daan_catalog_v2_synced', 'true', 'System', NOW())
+         ON CONFLICT (key) DO UPDATE SET value = 'true', updated_at = NOW()`
       );
     }
   }

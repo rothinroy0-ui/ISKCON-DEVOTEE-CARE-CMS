@@ -24,11 +24,11 @@ const FAQS = [
   },
   {
     q: 'How can I contribute online?',
-    a: 'Select your preferred language editions or Gita Daan pack (such as 5, 11, 21, 51, or 108 Gitas), click Proceed to Donate, scan the temple UPI QR code or use Bank Transfer, and enter your Transaction Reference (UTR) to generate your receipt.',
+    a: 'Select your preferred Bhagavad-gita / Krishna Book edition (Bengali, Hindi, English, Odia) or Gita Daan pack (11, 21, 51, or 108 Gitas), click Proceed to Donate, scan the temple UPI QR code or use Bank Transfer, and enter your Transaction Reference (UTR) to generate your receipt.',
   },
   {
     q: 'Can I offer Gita Daan in multiple languages?',
-    a: 'Yes! You can add Bengali, Hindi, English, Odia, Telugu, Gujarati, Tamil, Marathi, and other editions together in a single donation cart.',
+    a: 'Yes! You can add Bengali, Hindi, English, and Odia editions of Bhagavad-gita and Krishna Book together in a single donation cart.',
   },
 ];
 
@@ -182,7 +182,7 @@ function PublicGitaDaanInner({ isLoggedIn = false, onBackToPortal }) {
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">700 Sacred Verses</h2>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Sponsor authentic editions of Srila Prabhupada’s <em>Bhagavad-gita As It Is</em> in 14+ Indian languages.
+                Sponsor authentic editions of Srila Prabhupada’s <em>Bhagavad-gita As It Is</em> &amp; <em>Krishna Book</em> in Bengali, Hindi, English &amp; Odia.
               </p>
             </div>
           </div>
