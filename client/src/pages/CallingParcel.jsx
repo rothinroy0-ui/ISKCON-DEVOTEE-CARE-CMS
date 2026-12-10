@@ -244,6 +244,7 @@ export default function CallingParcel({ user, fixedTab }) {
       const haystack = [
         p.parcel_code,
         p.full_name,
+        p.initiated_name,
         p.contact_no,
         p.town_city,
         p.full_address,
@@ -430,6 +431,7 @@ export default function CallingParcel({ user, fixedTab }) {
     const headers = [
       'Type',
       'Name',
+      'Date of Birth',
       'Phone',
       'City',
       'Parcel Status',
@@ -444,6 +446,7 @@ export default function CallingParcel({ user, fixedTab }) {
         [
           p.calling_type,
           p.full_name,
+          p.dob || '',
           p.contact_no,
           p.town_city,
           p.workflow_status,
@@ -541,10 +544,11 @@ export default function CallingParcel({ user, fixedTab }) {
         subtitle: `Parcel ${tab} List · ${filtered.length} parcel(s)`,
         leftMeta: `CALLING TAB: ${tab.toUpperCase()}`,
         rightMeta: `RECORDS: ${filtered.length}`,
-        head: ['S.NO.', 'NAME', 'PHONE', 'CITY', 'PARCEL STATUS', 'OUTCOME', 'CALLS'],
+        head: ['S.NO.', 'NAME', 'DATE OF BIRTH', 'PHONE', 'CITY', 'PARCEL STATUS', 'OUTCOME', 'CALLS'],
         body: filtered.map((p, idx) => [
           String(idx + 1),
           p.full_name || '',
+          p.dob || '',
           p.contact_no || '',
           p.town_city || '',
           p.workflow_status || '',
@@ -669,7 +673,7 @@ export default function CallingParcel({ user, fixedTab }) {
               setSearch(e.target.value);
               setVisibleCount(60);
             }}
-            placeholder="Search parcels by code, name, phone, city..."
+            placeholder="Search parcels by code, name, initiated name, phone, city..."
             className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </div>
@@ -792,7 +796,7 @@ export default function CallingParcel({ user, fixedTab }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-left text-sm">
+            <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="w-10 px-3 py-3">
@@ -805,6 +809,7 @@ export default function CallingParcel({ user, fixedTab }) {
                   </th>
                   <th className="w-12 px-2 py-3">SL NO</th>
                   <th className="px-3 py-3">Name</th>
+                  <th className="px-3 py-3">Date of Birth</th>
                   <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
@@ -846,13 +851,25 @@ export default function CallingParcel({ user, fixedTab }) {
                             {(p.full_name || 'D').slice(0, 2).toUpperCase()}
                           </span>
                         )}
-                        <span className="font-semibold text-slate-900">{p.full_name}</span>
-                        <VerifiedBadge
-                          verified={p.is_verified}
-                          verifiedAt={p.verified_at}
-                          showUnverified={false}
-                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900">{p.full_name}</span>
+                            <VerifiedBadge
+                              verified={p.is_verified}
+                              verifiedAt={p.verified_at}
+                              showUnverified={false}
+                            />
+                          </div>
+                          {p.initiated_name && (
+                            <div className="mt-0.5 text-[11px] font-medium text-indigo-600">
+                              {p.initiated_name}
+                            </div>
+                          )}
+                        </div>
                       </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700">
+                      {p.dob || '—'}
                     </td>
                     <td className="px-3 py-3 text-xs">
                       <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
