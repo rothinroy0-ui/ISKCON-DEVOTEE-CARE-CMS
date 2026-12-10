@@ -59,12 +59,15 @@ async function readGitaDaanConfig(db) {
 async function buildLineItemsAndTotals(db, rawItems, rawCustomAmount, config) {
   const requested = Array.isArray(rawItems) ? rawItems : [];
   const qtyByItemId = new Map();
+  const langByItemId = new Map();
 
   for (const entry of requested) {
     const itemId = Number(entry?.itemId || entry?.id);
     const qty = parseIntBounded(entry?.quantity, 0, 500, 0);
     if (!Number.isInteger(itemId) || itemId <= 0 || qty <= 0) continue;
     qtyByItemId.set(itemId, Math.min(500, (qtyByItemId.get(itemId) || 0) + qty));
+    const prefLang = cleanText(entry?.preferred_language, 60);
+    if (prefLang) langByItemId.set(itemId, prefLang);
   }
 
   let dbItems = [];
@@ -90,12 +93,16 @@ async function buildLineItemsAndTotals(db, rawItems, rawCustomAmount, config) {
     const gitaCopies = Number(item.gita_count || 1) * quantity;
     itemsSubtotal += lineTotal;
     totalGitas += gitaCopies;
+    const chosenLanguage =
+      item.category === 'pack' && langByItemId.get(item.id)
+        ? langByItemId.get(item.id)
+        : item.language || '';
     lineItems.push({
       id: item.id,
       code: item.code,
       title: item.title,
       category: item.category,
-      language: item.language || '',
+      language: chosenLanguage,
       unit_amount: Number(item.amount),
       gita_count: Number(item.gita_count || 1),
       quantity,
@@ -189,6 +196,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
       const donorCity = cleanText(body.donor_city, 100);
       const donorPan = cleanText(body.donor_pan, 20);
       const gotra = cleanText(body.gotra, 80);
+      const preferredLanguage = cleanText(body.preferred_language, 60);
       const sankalpaPurpose = cleanText(body.sankalpa_purpose, 300);
       const paymentMode = PUBLIC_PAYMENT_MODES.includes(body.payment_mode)
         ? body.payment_mode
@@ -227,10 +235,10 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         `WITH ins AS (
            INSERT INTO gita_daan_donations (
              donor_name, donor_phone, donor_email, donor_city, donor_pan,
-             gotra, sankalpa_purpose, items_json, custom_amount, total_gitas, total_amount,
+             gotra, preferred_language, sankalpa_purpose, items_json, custom_amount, total_gitas, total_amount,
              payment_mode, payment_status, transaction_ref, upi_id_used, source
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, 'Pending Verification', $13, $14, 'public')
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, 'Pending Verification', $14, $15, 'public')
            RETURNING id
          )
          UPDATE gita_daan_donations d
@@ -238,7 +246,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
            FROM ins
           WHERE d.id = ins.id
           RETURNING d.id, d.receipt_no, d.donor_name, d.donor_phone, d.donor_email, d.donor_city,
-                    d.gotra, d.sankalpa_purpose, d.items_json, d.custom_amount, d.total_gitas,
+                    d.gotra, d.preferred_language, d.sankalpa_purpose, d.items_json, d.custom_amount, d.total_gitas,
                     d.total_amount, d.payment_mode, d.payment_status, d.transaction_ref, d.created_at`,
         [
           donorName,
@@ -247,6 +255,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
           donorCity,
           donorPan ? donorPan.toUpperCase() : null,
           gotra,
+          preferredLanguage,
           sankalpaPurpose,
           JSON.stringify(lineItems),
           customAmount,
@@ -383,6 +392,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
       const donorCity = cleanText(body.donor_city, 100);
       const donorPan = cleanText(body.donor_pan, 20);
       const gotra = cleanText(body.gotra, 80);
+      const preferredLanguage = cleanText(body.preferred_language, 60);
       const sankalpaPurpose = cleanText(body.sankalpa_purpose, 300);
       const notes = cleanText(body.notes, 300);
       const paymentMode = PAYMENT_MODES.includes(body.payment_mode) ? body.payment_mode : 'Cash';
@@ -424,15 +434,15 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         `WITH ins AS (
            INSERT INTO gita_daan_donations (
              devotee_id, donor_name, donor_phone, donor_email, donor_city, donor_pan,
-             gotra, sankalpa_purpose, items_json, custom_amount, total_gitas, total_amount,
+             gotra, preferred_language, sankalpa_purpose, items_json, custom_amount, total_gitas, total_amount,
              payment_mode, payment_status, transaction_ref, upi_id_used, source, notes,
              collected_by, collected_by_name, verified_by, verified_by_name, verified_at
            )
            VALUES (
              $1, $2, $3, $4, $5, $6,
-             $7, $8, $9::jsonb, $10, $11, $12,
-             $13, $14, $15, $16, 'cms', $17,
-             $18, $19, $20, $21, $22
+             $7, $8, $9, $10::jsonb, $11, $12, $13,
+             $14, $15, $16, $17, 'cms', $18,
+             $19, $20, $21, $22, $23
            )
            RETURNING id
          )
@@ -449,6 +459,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
           donorCity,
           donorPan ? donorPan.toUpperCase() : null,
           gotra,
+          preferredLanguage,
           sankalpaPurpose,
           JSON.stringify(lineItems),
           customAmount,

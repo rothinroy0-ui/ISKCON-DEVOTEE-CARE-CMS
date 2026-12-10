@@ -108,11 +108,18 @@ export async function downloadGitaDaanReceiptPdf(donation, config = {}) {
   doc.text(`PAN (80G): ${donation.donor_pan || '-'}`, rightColX, 192);
 
   let yPos = 224;
+  if (donation.preferred_language) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Preferred Language: ${donation.preferred_language}`, margin, yPos);
+    yPos += 16;
+  }
   if (donation.sankalpa_purpose) {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(9.5);
     doc.setTextColor(71, 85, 105);
-    doc.text(`Sankalpa / Purpose: ${donation.sankalpa_purpose}`, margin, yPos);
+    doc.text(`Sankalpa: ${donation.sankalpa_purpose}`, margin, yPos);
     yPos += 18;
   }
 
@@ -209,7 +216,7 @@ export function buildGitaDaanWhatsAppUrl(donation, config = {}) {
     `*Total Amount:* ₹${Number(donation.total_amount || 0).toLocaleString('en-IN')} (${donation.payment_mode})`,
     `*Status:* ${donation.payment_status}`,
     itemLines ? `\n*Offerings:*\n${itemLines}` : '',
-    donation.sankalpa_purpose ? `*Sankalpa:* ${donation.sankalpa_purpose}` : '',
+    donation.preferred_language ? `*Preferred Language:* ${donation.preferred_language}` : '',
     '',
     'May Sri Sri Radha Madhav & Lord Sri Krishna bless you and your family abundantly! 🌸',
   ]
@@ -234,7 +241,7 @@ export async function exportGitaDaanExcel(donations = []) {
       City: d.donor_city || '',
       Gotra: d.gotra || '',
       PAN: d.donor_pan || '',
-      'Sankalpa / Purpose': d.sankalpa_purpose || '',
+      'Preferred Language': d.preferred_language || '',
       'Gita Items': itemsSummary || (d.custom_amount ? 'Custom Contribution' : ''),
       'Total Gitas': Number(d.total_gitas || 0),
       'Custom Amount (INR)': Number(d.custom_amount || 0),

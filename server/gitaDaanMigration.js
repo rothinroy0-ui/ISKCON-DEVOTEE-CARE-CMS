@@ -227,6 +227,7 @@ async function ensureGitaDaanSchema(db) {
       donor_city TEXT,
       donor_pan TEXT,
       gotra TEXT,
+      preferred_language TEXT,
       sankalpa_purpose TEXT,
       items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
       custom_amount INTEGER NOT NULL DEFAULT 0,
@@ -255,6 +256,9 @@ async function ensureGitaDaanSchema(db) {
       ON gita_daan_donations (payment_status);
     CREATE INDEX IF NOT EXISTS idx_gita_daan_donations_phone
       ON gita_daan_donations (donor_phone);
+
+    ALTER TABLE gita_daan_donations
+      ADD COLUMN IF NOT EXISTS preferred_language TEXT;
   `);
 
   const countRes = await db.query('SELECT COUNT(*)::int AS cnt FROM gita_daan_items');

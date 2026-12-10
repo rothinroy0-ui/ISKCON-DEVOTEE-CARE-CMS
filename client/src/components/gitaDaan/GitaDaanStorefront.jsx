@@ -22,12 +22,12 @@ import {
   downloadGitaDaanReceiptPdf,
 } from '../../utils/gitaDaanReceipt';
 
-const PURPOSE_CHIPS = [
-  'Gita Jayanti Seva',
-  'Family Wellbeing & Peace',
-  'Birthday / Anniversary Gita Daan',
-  'In Loving Memory of Ancestors',
-  'Student & Library Distribution',
+const LANGUAGE_OPTIONS = [
+  'Bengali',
+  'Hindi',
+  'English',
+  'Odia',
+  'Mixed (All 4 Languages)',
 ];
 
 const CUSTOM_PRESETS = [501, 1001, 2501, 5001];
@@ -44,6 +44,7 @@ export default function GitaDaanStorefront({
   const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'single' | 'pack'
   const [searchTerm, setSearchTerm] = useState('');
   const [cart, setCart] = useState({}); // { [itemId]: qty }
+  const [packLanguages, setPackLanguages] = useState({}); // { [itemId]: 'Bengali' | ... }
   const [customAmount, setCustomAmount] = useState('');
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -59,7 +60,7 @@ export default function GitaDaanStorefront({
     donor_city: '',
     donor_pan: '',
     gotra: '',
-    sankalpa_purpose: 'Gita Jayanti Seva',
+    preferred_language: 'Bengali',
     payment_mode: mode === 'cms' ? 'UPI' : 'UPI',
     payment_status: mode === 'cms' ? 'Verified' : 'Pending Verification',
     transaction_ref: '',
@@ -176,7 +177,7 @@ export default function GitaDaanStorefront({
       donor_city: '',
       donor_pan: '',
       gotra: '',
-      sankalpa_purpose: 'Gita Jayanti Seva',
+      preferred_language: 'Bengali',
       payment_mode: 'UPI',
       payment_status: mode === 'cms' ? 'Verified' : 'Pending Verification',
       transaction_ref: '',
@@ -213,6 +214,9 @@ export default function GitaDaanStorefront({
         items: cartSummary.lines.map((l) => ({
           itemId: l.item.id,
           quantity: l.quantity,
+          ...(l.item.category === 'pack'
+            ? { preferred_language: packLanguages[l.item.id] || form.preferred_language || 'Bengali' }
+            : {}),
         })),
         custom_amount: cartSummary.customVal,
       };
@@ -285,7 +289,8 @@ export default function GitaDaanStorefront({
                 {receiptDonation.items_json.map((it, idx) => (
                   <li key={idx} className="flex items-center justify-between">
                     <span>
-                      {it.title} × {it.quantity}
+                      {it.title}
+                      {it.category === 'pack' && it.language ? ` (${it.language})` : ''} × {it.quantity}
                     </span>
                     <span className="font-semibold">
                       ₹{Number(it.line_total || 0).toLocaleString('en-IN')}
@@ -437,6 +442,29 @@ export default function GitaDaanStorefront({
                     {item.subtitle}
                   </p>
                 )}
+
+                {isPack && (
+                  <div className="mt-3">
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Preferred Language
+                    </label>
+                    <select
+                      value={packLanguages[item.id] || 'Bengali'}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPackLanguages((prev) => ({ ...prev, [item.id]: val }));
+                        setForm((prev) => ({ ...prev, preferred_language: val }));
+                      }}
+                      className="w-full rounded-xl border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-orange-500 focus:bg-white focus:outline-none"
+                    >
+                      {LANGUAGE_OPTIONS.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {lang}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
@@ -571,7 +599,20 @@ export default function GitaDaanStorefront({
               </button>
               <button
                 type="button"
-                onClick={() => setCheckoutOpen(true)}
+                onClick={() => {
+                  const firstPack = cartSummary.lines.find((l) => l.item.category === 'pack');
+                  if (firstPack) {
+                    setForm((p) => ({
+                      ...p,
+                      preferred_language: packLanguages[firstPack.item.id] || p.preferred_language || 'Bengali',
+                    }));
+                  } else if (cartSummary.lines.length === 1 && cartSummary.lines[0].item.language) {
+                    setForm((p) => ({ ...p, preferred_language: cartSummary.lines[0].item.language }));
+                  } else if (cartSummary.lines.length > 1) {
+                    setForm((p) => ({ ...p, preferred_language: 'Mixed (All 4 Languages)' }));
+                  }
+                  setCheckoutOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:from-orange-600 hover:to-amber-600 active:scale-95"
               >
                 Proceed to Donate →
@@ -618,7 +659,11 @@ export default function GitaDaanStorefront({
                       key={l.item.id}
                       className="rounded-lg bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-amber-200"
                     >
-                      {l.item.title} × {l.quantity}
+                      {l.item.title}
+                      {l.item.category === 'pack'
+                        ? ` (${packLanguages[l.item.id] || form.preferred_language || 'Bengali'})`
+                        : ''}{' '}
+                      × {l.quantity}
                     </span>
                   ))}
                   {cartSummary.customVal > 0 && (
@@ -752,34 +797,22 @@ export default function GitaDaanStorefront({
                 </div>
               </div>
 
-              {/* Sankalpa / Purpose */}
+              {/* Preferred Language Dropdown */}
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  Purpose of Donation / Sankalpa
+                  Preferred Gita Language (for Packs / Distribution)
                 </label>
-                <div className="mb-1.5 flex flex-wrap gap-1.5">
-                  {PURPOSE_CHIPS.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => setForm((p) => ({ ...p, sankalpa_purpose: chip }))}
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 transition ${
-                        form.sankalpa_purpose === chip
-                          ? 'bg-orange-600 text-white ring-orange-600'
-                          : 'bg-slate-50 text-slate-600 ring-slate-200 hover:bg-amber-50'
-                      }`}
-                    >
-                      {chip}
-                    </button>
+                <select
+                  value={form.preferred_language}
+                  onChange={(e) => setForm((p) => ({ ...p, preferred_language: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-orange-500 focus:outline-none"
+                >
+                  {LANGUAGE_OPTIONS.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {lang}
+                    </option>
                   ))}
-                </div>
-                <input
-                  type="text"
-                  value={form.sankalpa_purpose}
-                  onChange={(e) => setForm((p) => ({ ...p, sankalpa_purpose: e.target.value }))}
-                  placeholder="Enter prayer or purpose"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-orange-500 focus:outline-none"
-                />
+                </select>
               </div>
 
               {/* Payment Mode & UPI QR */}

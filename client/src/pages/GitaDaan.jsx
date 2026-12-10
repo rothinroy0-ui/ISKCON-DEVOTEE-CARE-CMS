@@ -532,6 +532,11 @@ export default function GitaDaan({ user }) {
                             {d.donor_city && (
                               <p className="text-[11px] text-slate-500">{d.donor_city}</p>
                             )}
+                            {d.preferred_language && (
+                              <p className="mt-0.5 text-[11px] font-semibold text-orange-700">
+                                Lang: {d.preferred_language}
+                              </p>
+                            )}
                             {d.sankalpa_purpose && (
                               <p className="mt-0.5 text-[11px] italic text-slate-500">
                                 “{d.sankalpa_purpose}”
@@ -549,7 +554,8 @@ export default function GitaDaan({ user }) {
                                   key={idx}
                                   className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 ring-1 ring-amber-200"
                                 >
-                                  {it.title} × {it.quantity}
+                                  {it.title}
+                                  {it.category === 'pack' && it.language ? ` (${it.language})` : ''} × {it.quantity}
                                 </span>
                               ))}
                               {Number(d.custom_amount) > 0 && (
