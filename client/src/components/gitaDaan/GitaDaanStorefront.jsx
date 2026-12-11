@@ -720,7 +720,7 @@ export default function GitaDaanStorefront({
               )}
 
               {/* Donor Details */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
                     Your Legal Name <span className="text-rose-600">*</span>
@@ -759,22 +759,6 @@ export default function GitaDaanStorefront({
                     placeholder="e.g. Durgapur"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-orange-500 focus:outline-none"
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Preferred Gita Language
-                  </label>
-                  <select
-                    value={form.preferred_language}
-                    onChange={(e) => setForm((p) => ({ ...p, preferred_language: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-orange-500 focus:outline-none"
-                  >
-                    {LANGUAGE_OPTIONS.map((lang) => (
-                      <option key={lang} value={lang}>
-                        {lang}
-                      </option>
-                    ))}
-                  </select>
                 </div>
               </div>
 
