@@ -2,6 +2,8 @@ const express = require('express');
 const { logAudit } = require('../db');
 const { ensureCallingSchema } = require('../callingMigration');
 const { normalizePhotoUrl } = require('../utils/photo');
+const { formatDobToIso } = require('../utils/birthday');
+const { invalidateDevoteeCache } = require('../devoteeCache');
 
 const OUTCOMES = [
   'Not Called',
@@ -67,10 +69,11 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     : (_req, _res, next) => next();
 
   // Applies a verified/corrected address to the devotee profile and keeps the
-  // active parcel records aligned. Only address fields are ever touched here;
-  // name, phone, verification and every other profile field stay untouched.
-  async function applyAddressCorrection({ devoteeId, parcelId, address, user }) {
-    if (!address) return { updated: false };
+  // active parcel records aligned. Only address fields (plus optional address
+  // verification status) are touched here; name, phone, DOB and every other
+  // profile field stay untouched.
+  async function applyAddressCorrection({ devoteeId, parcelId, address, user, markVerified = false }) {
+    if (!address && !markVerified) return { updated: false };
     const devRes = await db.query(
       'SELECT * FROM devotee_data WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
       [devoteeId]
@@ -78,18 +81,31 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
     const devotee = devRes.rows[0];
     if (!devotee) return { updated: false };
 
-    const fields = ADDRESS_FIELDS.filter((field) => address[field] !== undefined);
-    if (!fields.length) return { updated: false };
+    const fields = address
+      ? ADDRESS_FIELDS.filter((field) => address[field] !== undefined)
+      : [];
 
     const changed = fields.filter(
       (field) => (devotee[field] ?? null) !== (address[field] ?? null)
     );
-    if (!changed.length) {
+    const verifyNeedsUpdate = Boolean(markVerified) && !devotee.is_verified;
+
+    if (!changed.length && !verifyNeedsUpdate) {
       return { updated: false, devotee, changes: [] };
     }
 
     const sets = fields.map((field, idx) => `${field} = $${idx + 2}`);
     const values = [devoteeId, ...fields.map((field) => address[field])];
+
+    if (markVerified) {
+      sets.push(`is_verified = TRUE`);
+      sets.push(`verified_at = NOW()`);
+      values.push(user?.id || null);
+      sets.push(`verified_by = $${values.length}`);
+      values.push(user?.name || user?.username || 'Caller');
+      sets.push(`verified_by_name = $${values.length}`);
+    }
+
     const upd = await db.query(
       `UPDATE devotee_data
           SET ${sets.join(', ')}
@@ -98,37 +114,40 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       values
     );
     const updated = upd.rows[0];
+    invalidateDevoteeCache();
 
     // Keep live parcels aligned; terminal parcels keep their delivery snapshot.
-    const parcelSets = [];
-    const parcelValues = [devoteeId];
-    for (const field of fields) {
-      parcelValues.push(address[field]);
-      parcelSets.push(`${field} = $${parcelValues.length}`);
-    }
-    await db
-      .query(
-        `UPDATE parcels
-            SET ${parcelSets.join(', ')}, updated_at = NOW()
-          WHERE devotee_id = $1
-            AND COALESCE(is_archived, FALSE) = FALSE
-            AND COALESCE(workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')`,
-        parcelValues
-      )
-      .catch((err) => console.error('Parcel address sync warning:', err?.message));
-
-    if (parcelId) {
-      const specificSets = fields.map((field, idx) => `${field} = $${idx + 2}`);
+    if (fields.length > 0) {
+      const parcelSets = [];
+      const parcelValues = [devoteeId];
+      for (const field of fields) {
+        parcelValues.push(address[field]);
+        parcelSets.push(`${field} = $${parcelValues.length}`);
+      }
       await db
         .query(
           `UPDATE parcels
-              SET ${specificSets.join(', ')}, updated_at = NOW()
-            WHERE id = $1
+              SET ${parcelSets.join(', ')}, updated_at = NOW()
+            WHERE devotee_id = $1
               AND COALESCE(is_archived, FALSE) = FALSE
               AND COALESCE(workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')`,
-          [parcelId, ...fields.map((field) => address[field])]
+          parcelValues
         )
-        .catch((err) => console.error('Called parcel address sync warning:', err?.message));
+        .catch((err) => console.error('Parcel address sync warning:', err?.message));
+
+      if (parcelId) {
+        const specificSets = fields.map((field, idx) => `${field} = $${idx + 2}`);
+        await db
+          .query(
+            `UPDATE parcels
+                SET ${specificSets.join(', ')}, updated_at = NOW()
+              WHERE id = $1
+                AND COALESCE(is_archived, FALSE) = FALSE
+                AND COALESCE(workflow_status, '') NOT IN ('Delivered', 'Failed', 'Returned')`,
+            [parcelId, ...fields.map((field) => address[field])]
+          )
+          .catch((err) => console.error('Called parcel address sync warning:', err?.message));
+      }
     }
 
     const summary = changed
@@ -145,7 +164,9 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       'ADDRESS_CORRECTION',
       'devotee_data',
       devoteeId,
-      `Address corrected${parcelId ? ` from parcel #${parcelId}` : ' from Address Correction Seva'}: ${summary}`
+      `Address ${changed.length ? 'corrected' : 'verified'}${
+        parcelId ? ` from parcel #${parcelId}` : ' from Address Correction Seva'
+      }${summary ? `: ${summary}` : ''}`
     );
 
     return { updated: true, devotee: updated, changes: changed };
@@ -182,17 +203,31 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 d.id,
                 d.devotee_id,
                 d.full_name,
+                d.fathers_name,
+                d.spouses_name,
+                d.gender,
+                d.marital_status,
+                d.spouse_photo,
+                d.blood_group,
                 d.initiated_name,
+                d.teacher_name,
+                d.spiritual_master,
+                d.first_initiation_date,
+                d.second_initiation_date,
                 d.dob,
                 d.anniversary_date,
                 d.contact_no,
                 d.whatsapp_no,
                 d.town_city,
+                d.area,
+                d.sub_area,
                 d.full_address,
                 d.pin_code,
+                d.status,
                 d.upload_your_passport_size_photo,
                 COALESCE(d.is_verified, FALSE) AS is_verified,
                 d.verified_at,
+                d.verified_by_name,
                 (SELECT l.outcome FROM devotee_call_logs l
                   WHERE l.devotee_id = d.id ORDER BY l.called_at DESC, l.id DESC LIMIT 1) AS last_outcome,
                 (SELECT l.called_at FROM devotee_call_logs l
@@ -220,6 +255,10 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         devotees: result.rows.map((r) => ({
           ...r,
           photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
+          spouse_photo: normalizePhotoUrl(r.spouse_photo),
+          dob_iso: formatDobToIso(r.dob),
+          anniversary_iso: formatDobToIso(r.anniversary_date),
+          first_initiation_iso: formatDobToIso(r.first_initiation_date),
         })),
       });
     } catch (err) {
@@ -402,6 +441,45 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
   router.post('/devotee/send', handleSendToDevoteeCalling);
   router.post('/devotee/from-birthday', handleSendToDevoteeCalling);
 
+  // Address-only update & verify endpoint for Calling Section callers (e.g. Address Correction Seva)
+  router.put(
+    '/devotee/:id/address',
+    requirePermission
+      ? requirePermission('devotee_calling', 'parcel_calling_pre', 'parcel_calling_post', 'devotees_edit')
+      : (_req, _res, next) => next(),
+    async (req, res, next) => {
+      try {
+        const devoteeId = toId(req.params.id);
+        if (!devoteeId) return res.status(400).json({ error: 'Invalid devotee id' });
+
+        const address = parseAddressInput(req.body);
+        if (!address) {
+          return res.status(400).json({ error: 'Address fields (Full Address / PIN Code) are required' });
+        }
+
+        const markVerified = req.body?.is_verified !== false;
+        const result = await applyAddressCorrection({
+          devoteeId,
+          address,
+          user: req.user,
+          markVerified,
+        });
+
+        if (!result.devotee) {
+          return res.status(404).json({ error: 'Devotee not found' });
+        }
+
+        res.json({
+          ok: true,
+          updated: Boolean(result.updated),
+          devotee: result.devotee,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   router.post('/devotee/call-log', async (req, res, next) => {
     try {
       const body = req.body || {};
@@ -417,13 +495,16 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
 
       const assignmentId = toId(body.assignment_id);
       const addressInput = parseAddressInput(body.address);
-      const addressResult = addressInput
-        ? await applyAddressCorrection({
-            devoteeId,
-            address: addressInput,
-            user: req.user,
-          })
-        : { updated: false };
+      const wantsVerify = Boolean(body.address_confirmed);
+      const addressResult =
+        addressInput || wantsVerify
+          ? await applyAddressCorrection({
+              devoteeId,
+              address: addressInput,
+              user: req.user,
+              markVerified: wantsVerify,
+            })
+          : { updated: false };
       const addressConfirmed =
         body.address_confirmed === undefined
           ? addressResult.updated
@@ -885,13 +966,15 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
       }
 
       const addressInput = parseAddressInput(body.address);
+      const wantsVerify = Boolean(body.address_confirmed);
       const addressResult =
-        addressInput && parcel.devotee_id
+        (addressInput || wantsVerify) && parcel.devotee_id
           ? await applyAddressCorrection({
               devoteeId: parcel.devotee_id,
               parcelId,
               address: addressInput,
               user: req.user,
+              markVerified: wantsVerify,
             })
           : { updated: false };
 

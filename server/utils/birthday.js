@@ -110,4 +110,10 @@ function computeBirthdayInfo(dobStr, referenceDate = getLocalToday()) {
   };
 }
 
-module.exports = { getLocalToday, parseDob, computeBirthdayInfo };
+function formatDobToIso(raw) {
+  const parsed = parseDob(raw);
+  if (!parsed) return '';
+  return `${parsed.year}-${String(parsed.month).padStart(2, '0')}-${String(parsed.day).padStart(2, '0')}`;
+}
+
+module.exports = { getLocalToday, parseDob, formatDobToIso, computeBirthdayInfo };

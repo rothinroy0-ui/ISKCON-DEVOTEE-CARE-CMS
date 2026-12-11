@@ -81,7 +81,9 @@ export default function DevoteeModal({
   devotee,
   t,
   readOnly = false,
+  addressOnly = false,
 }) {
+  const profileLocked = readOnly || addressOnly;
   const { openImage } = useImagePreview();
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -114,11 +116,11 @@ export default function DevoteeModal({
         teacher_name: devotee.teacher_name || '',
         spiritual_master: devotee.spiritual_master || '',
         initiated_name: devotee.initiated_name || devotee.spiritual_name || '',
-        first_initiation_date: devotee.first_initiation_date || '',
+        first_initiation_date: devotee.first_initiation_iso || devotee.first_initiation_date || '',
         second_initiation_date: devotee.second_initiation_date || '',
-        anniversary_date: devotee.anniversary_date || '',
-        photo_url: devotee.photo_url || '',
-        is_verified: Boolean(devotee.is_verified),
+        anniversary_date: devotee.anniversary_iso || devotee.anniversary_date || '',
+        photo_url: devotee.photo_url || devotee.upload_your_passport_size_photo || '',
+        is_verified: addressOnly ? true : Boolean(devotee.is_verified),
         status: devotee.status || 'active',
       });
     } else {
@@ -126,7 +128,7 @@ export default function DevoteeModal({
     }
     setGeoInfo(null);
     setError('');
-  }, [devotee, isOpen]);
+  }, [devotee, isOpen, addressOnly]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -228,6 +230,8 @@ export default function DevoteeModal({
             <h2 className="text-lg font-bold text-slate-900">
               {readOnly
                 ? 'Devotee Profile (Read-Only)'
+                : addressOnly
+                ? 'Update & Verify Address'
                 : devotee
                 ? t.editDevotee
                 : t.registerDevotee}
@@ -235,6 +239,11 @@ export default function DevoteeModal({
             {readOnly && (
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-600 ring-1 ring-slate-200">
                 Read-Only
+              </span>
+            )}
+            {addressOnly && !readOnly && (
+              <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-sky-800 ring-1 ring-sky-200">
+                Address Edit Only
               </span>
             )}
             <VerifiedBadge
@@ -259,6 +268,11 @@ export default function DevoteeModal({
               View-only access. Only an Admin can edit or update devotee profile information.
             </div>
           )}
+          {addressOnly && !readOnly && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-medium text-sky-900">
+              All existing profile details from the database are prefilled and locked. Only the Address section (Full Address, PIN Code, City / Area) is editable and marked Verified on save.
+            </div>
+          )}
           {error && (
             <div className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
               {error}
@@ -277,7 +291,7 @@ export default function DevoteeModal({
                   title="Click to enlarge photo"
                   className="h-20 w-16 cursor-zoom-in rounded-lg object-cover ring-1 ring-slate-300 transition hover:ring-2 hover:ring-indigo-400"
                 />
-                {!readOnly && (
+                {!profileLocked && (
                   <button
                     type="button"
                     onClick={() => setForm({ ...form, photo_url: '' })}
@@ -287,7 +301,7 @@ export default function DevoteeModal({
                   </button>
                 )}
               </div>
-            ) : !readOnly ? (
+            ) : !profileLocked ? (
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
@@ -305,7 +319,7 @@ export default function DevoteeModal({
               ref={fileRef}
               type="file"
               accept="image/*"
-              disabled={readOnly}
+              disabled={profileLocked}
               onChange={handlePhotoChange}
               className="hidden"
             />
@@ -315,8 +329,8 @@ export default function DevoteeModal({
               </label>
               <input
                 type="text"
-                readOnly={readOnly}
-                disabled={readOnly}
+                readOnly={profileLocked}
+                disabled={profileLocked}
                 placeholder="e.g. ISK-DGP-0011"
                 value={form.devotee_id}
                 onChange={(e) => setForm({ ...form, devotee_id: e.target.value.toUpperCase() })}
@@ -325,7 +339,7 @@ export default function DevoteeModal({
             </div>
           </div>
 
-          <fieldset disabled={readOnly} className="space-y-4">
+          <fieldset disabled={profileLocked} className="space-y-4 disabled:opacity-90">
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -447,14 +461,16 @@ export default function DevoteeModal({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Town / City
+                Status
               </label>
-              <input
-                type="text"
-                value={form.town_city}
-                onChange={(e) => setForm({ ...form, town_city: e.target.value })}
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              />
+              >
+                <option value="active">{t.active}</option>
+                <option value="inactive">{t.inactive}</option>
+              </select>
             </div>
 
             <div>
@@ -539,8 +555,40 @@ export default function DevoteeModal({
               />
             </div>
           </div>
+          </fieldset>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {/* Address & Verification Section (editable in both full-edit and addressOnly modes) */}
+          <fieldset
+            disabled={readOnly}
+            className={`space-y-4 ${
+              addressOnly && !readOnly
+                ? 'rounded-2xl border-2 border-sky-300 bg-sky-50/50 p-4'
+                : ''
+            }`}
+          >
+            {addressOnly && !readOnly && (
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-sky-900">
+                  Address &amp; Verification (Editable)
+                </span>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                  Verified Address Update
+                </span>
+              </div>
+            )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Town / City
+              </label>
+              <input
+                type="text"
+                value={form.town_city}
+                onChange={(e) => setForm({ ...form, town_city: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Area / Locality
@@ -550,7 +598,7 @@ export default function DevoteeModal({
                 value={form.area}
                 onChange={(e) => setForm({ ...form, area: e.target.value })}
                 placeholder="e.g. Bidhannagar"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <div>
@@ -562,7 +610,7 @@ export default function DevoteeModal({
                 value={form.sub_area}
                 onChange={(e) => setForm({ ...form, sub_area: e.target.value })}
                 placeholder="e.g. Sector 2"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <div>
@@ -581,7 +629,7 @@ export default function DevoteeModal({
                   })
                 }
                 placeholder="713212"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>
@@ -595,22 +643,8 @@ export default function DevoteeModal({
                 type="text"
                 value={form.full_address}
                 onChange={(e) => setForm({ ...form, full_address: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Status
-              </label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="active">{t.active}</option>
-                <option value="inactive">{t.inactive}</option>
-              </select>
             </div>
 
             {devotee && (
@@ -626,7 +660,7 @@ export default function DevoteeModal({
                       is_verified: e.target.value === 'verified',
                     })
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="verified">Verified</option>
                   <option value="unverified">Unverified</option>

@@ -779,11 +779,26 @@ export default function CallingDevotee({ user, t }) {
 
   const handleEditSave = async (form, id) => {
     if (!id) return;
-    await apiRequest(`/api/devotees/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(form),
-    });
-    toast.success('Devotee details updated');
+    if (user?.role === 'admin') {
+      await apiRequest(`/api/devotees/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(form),
+      });
+      toast.success('Devotee details updated');
+    } else {
+      await apiRequest(`/api/calling/devotee/${id}/address`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          town_city: form.town_city,
+          area: form.area,
+          sub_area: form.sub_area,
+          pin_code: form.pin_code,
+          full_address: form.full_address,
+          is_verified: form.is_verified,
+        }),
+      });
+      toast.success('Address updated & marked Verified');
+    }
     await load();
   };
 
@@ -1343,19 +1358,18 @@ export default function CallingDevotee({ user, t }) {
                                 <RotateCcw className="h-3.5 w-3.5" /> Reopen
                               </button>
                             )}
-                            {user?.role === 'admin' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setEditModal(d);
-                                  setEditOpen(true);
-                                }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                              >
-                                <Pencil className="h-3.5 w-3.5" /> Edit
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setEditModal(d);
+                                setEditOpen(true);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />{' '}
+                              {user?.role === 'admin' ? 'Edit' : 'Edit Address'}
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1610,7 +1624,8 @@ export default function CallingDevotee({ user, t }) {
         onClose={() => setEditOpen(false)}
         onSave={handleEditSave}
         devotee={editModal}
-        readOnly={user?.role !== 'admin'}
+        readOnly={false}
+        addressOnly={user?.role !== 'admin'}
         t={t}
       />
 
