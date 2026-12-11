@@ -120,6 +120,83 @@ async function buildLineItemsAndTotals(db, rawItems, rawCustomAmount, config) {
   return { lineItems, customAmount, totalGitas, totalAmount };
 }
 
+async function withTransaction(db, fn) {
+  if (typeof db.connect !== 'function') return fn(db);
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // ignore rollback failure
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function insertDonationWithReceipt(db, fields, returningClause) {
+  return withTransaction(db, async (tx) => {
+    const ins = await tx.query(
+      `INSERT INTO gita_daan_donations (
+         devotee_id, donor_name, donor_phone, donor_email, donor_city, donor_pan,
+         gotra, preferred_language, sankalpa_purpose, items_json, custom_amount, total_gitas, total_amount,
+         payment_mode, payment_status, transaction_ref, upi_id_used, source, notes,
+         collected_by, collected_by_name, verified_by, verified_by_name, verified_at
+       )
+       VALUES (
+         $1, $2, $3, $4, $5, $6,
+         $7, $8, $9, $10::jsonb, $11, $12, $13,
+         $14, $15, $16, $17, $18, $19,
+         $20, $21, $22, $23, $24
+       )
+       RETURNING id`,
+      [
+        fields.devoteeId ?? null,
+        fields.donorName,
+        fields.donorPhone,
+        fields.donorEmail ?? null,
+        fields.donorCity ?? null,
+        fields.donorPan ?? null,
+        fields.gotra ?? null,
+        fields.preferredLanguage ?? null,
+        fields.sankalpaPurpose ?? null,
+        JSON.stringify(fields.lineItems || []),
+        fields.customAmount ?? 0,
+        fields.totalGitas ?? 0,
+        fields.totalAmount,
+        fields.paymentMode,
+        fields.paymentStatus,
+        fields.transactionRef ?? null,
+        fields.upiIdUsed ?? null,
+        fields.source,
+        fields.notes ?? null,
+        fields.collectedBy ?? null,
+        fields.collectedByName ?? null,
+        fields.verifiedBy ?? null,
+        fields.verifiedByName ?? null,
+        fields.verifiedAt ?? null,
+      ]
+    );
+
+    const newId = ins.rows[0].id;
+    const upd = await tx.query(
+      `UPDATE gita_daan_donations
+          SET receipt_no = 'GD-' || TO_CHAR(NOW() AT TIME ZONE 'Asia/Kolkata', 'YYYY') || '-' || LPAD(id::text, 4, '0')
+        WHERE id = $1
+        RETURNING ${returningClause}`,
+      [newId]
+    );
+
+    return upd.rows[0];
+  });
+}
+
 function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
   const router = express.Router();
 
@@ -231,43 +308,31 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         });
       }
 
-      const inserted = await db.query(
-        `WITH ins AS (
-           INSERT INTO gita_daan_donations (
-             donor_name, donor_phone, donor_email, donor_city, donor_pan,
-             gotra, preferred_language, sankalpa_purpose, items_json, custom_amount, total_gitas, total_amount,
-             payment_mode, payment_status, transaction_ref, upi_id_used, source
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, 'Pending Verification', $14, $15, 'public')
-           RETURNING id
-         )
-         UPDATE gita_daan_donations d
-            SET receipt_no = 'GD-' || TO_CHAR(NOW() AT TIME ZONE 'Asia/Kolkata', 'YYYY') || '-' || LPAD(ins.id::text, 4, '0')
-           FROM ins
-          WHERE d.id = ins.id
-          RETURNING d.id, d.receipt_no, d.donor_name, d.donor_phone, d.donor_email, d.donor_city,
-                    d.gotra, d.preferred_language, d.sankalpa_purpose, d.items_json, d.custom_amount, d.total_gitas,
-                    d.total_amount, d.payment_mode, d.payment_status, d.transaction_ref, d.created_at`,
-        [
+      const donation = await insertDonationWithReceipt(
+        db,
+        {
           donorName,
           donorPhone,
           donorEmail,
           donorCity,
-          donorPan ? donorPan.toUpperCase() : null,
+          donorPan: donorPan ? donorPan.toUpperCase() : null,
           gotra,
           preferredLanguage,
           sankalpaPurpose,
-          JSON.stringify(lineItems),
+          lineItems,
           customAmount,
           totalGitas,
           totalAmount,
           paymentMode,
+          paymentStatus: 'Pending Verification',
           transactionRef,
-          paymentMode === 'UPI' ? cleanText(config.upiId, 120) : null,
-        ]
+          upiIdUsed: paymentMode === 'UPI' ? cleanText(config.upiId, 120) : null,
+          source: 'public',
+        },
+        `id, receipt_no, donor_name, donor_phone, donor_email, donor_city,
+         gotra, preferred_language, sankalpa_purpose, items_json, custom_amount, total_gitas,
+         total_amount, payment_mode, payment_status, transaction_ref, created_at`
       );
-
-      const donation = inserted.rows[0];
       await logAudit(
         db,
         null,
@@ -430,55 +495,36 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
       const actorName = req.user?.name || req.user?.username || 'Staff';
       const isVerified = requestedStatus === 'Verified';
 
-      const inserted = await db.query(
-        `WITH ins AS (
-           INSERT INTO gita_daan_donations (
-             devotee_id, donor_name, donor_phone, donor_email, donor_city, donor_pan,
-             gotra, preferred_language, sankalpa_purpose, items_json, custom_amount, total_gitas, total_amount,
-             payment_mode, payment_status, transaction_ref, upi_id_used, source, notes,
-             collected_by, collected_by_name, verified_by, verified_by_name, verified_at
-           )
-           VALUES (
-             $1, $2, $3, $4, $5, $6,
-             $7, $8, $9, $10::jsonb, $11, $12, $13,
-             $14, $15, $16, $17, 'cms', $18,
-             $19, $20, $21, $22, $23
-           )
-           RETURNING id
-         )
-         UPDATE gita_daan_donations d
-            SET receipt_no = 'GD-' || TO_CHAR(NOW() AT TIME ZONE 'Asia/Kolkata', 'YYYY') || '-' || LPAD(ins.id::text, 4, '0')
-           FROM ins
-          WHERE d.id = ins.id
-          RETURNING d.*`,
-        [
+      const donation = await insertDonationWithReceipt(
+        db,
+        {
           devoteeId,
           donorName,
           donorPhone,
           donorEmail,
           donorCity,
-          donorPan ? donorPan.toUpperCase() : null,
+          donorPan: donorPan ? donorPan.toUpperCase() : null,
           gotra,
           preferredLanguage,
           sankalpaPurpose,
-          JSON.stringify(lineItems),
+          lineItems,
           customAmount,
           totalGitas,
           totalAmount,
           paymentMode,
-          requestedStatus,
+          paymentStatus: requestedStatus,
           transactionRef,
-          paymentMode === 'UPI' ? cleanText(config.upiId, 120) : null,
+          upiIdUsed: paymentMode === 'UPI' ? cleanText(config.upiId, 120) : null,
+          source: 'cms',
           notes,
-          req.user?.id || null,
-          actorName,
-          isVerified ? req.user?.id || null : null,
-          isVerified ? actorName : null,
-          isVerified ? new Date() : null,
-        ]
+          collectedBy: req.user?.id || null,
+          collectedByName: actorName,
+          verifiedBy: isVerified ? req.user?.id || null : null,
+          verifiedByName: isVerified ? actorName : null,
+          verifiedAt: isVerified ? new Date() : null,
+        },
+        '*'
       );
-
-      const donation = inserted.rows[0];
       await logAudit(
         db,
         req.user,

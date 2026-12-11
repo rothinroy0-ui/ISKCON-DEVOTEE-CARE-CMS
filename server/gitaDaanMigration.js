@@ -259,6 +259,10 @@ async function ensureGitaDaanSchema(db) {
 
     ALTER TABLE gita_daan_donations
       ADD COLUMN IF NOT EXISTS preferred_language TEXT;
+
+    UPDATE gita_daan_donations
+       SET receipt_no = 'GD-' || TO_CHAR(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY') || '-' || LPAD(id::text, 4, '0')
+     WHERE receipt_no IS NULL;
   `);
 
   const countRes = await db.query('SELECT COUNT(*)::int AS cnt FROM gita_daan_items');
