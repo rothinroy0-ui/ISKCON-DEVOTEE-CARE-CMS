@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
   BookOpen,
   Calendar,
   ChevronDown,
@@ -32,7 +31,7 @@ const FAQS = [
   },
 ];
 
-function PublicGitaDaanInner({ isLoggedIn = false, onBackToPortal }) {
+function PublicGitaDaanInner({ isLoggedIn = false }) {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(true);
   const [config, setConfig] = useState({});
@@ -87,25 +86,16 @@ function PublicGitaDaanInner({ isLoggedIn = false, onBackToPortal }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {isLoggedIn && onBackToPortal ? (
-              <button
-                type="button"
-                onClick={onBackToPortal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to CMS Portal
-              </button>
-            ) : (
+          {!isLoggedIn && (
+            <div className="flex items-center gap-2">
               <a
                 href="/"
                 className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
               >
                 Staff Login
               </a>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </header>
 
