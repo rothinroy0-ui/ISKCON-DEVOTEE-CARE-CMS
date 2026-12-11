@@ -309,21 +309,18 @@ export async function exportGitaDaanLedgerPdf(donations = [], config = {}, { sub
   );
   doc.text(`Generated: ${generatedStr}`, pageWidth - margin, 32, { align: 'right' });
 
-  const totalAmount = donations
-    .filter((d) => d.payment_status !== 'Cancelled')
-    .reduce((acc, d) => acc + Number(d.total_amount || 0), 0);
   const verifiedAmount = donations
     .filter((d) => d.payment_status === 'Verified')
     .reduce((acc, d) => acc + Number(d.total_amount || 0), 0);
   const totalGitas = donations
-    .filter((d) => d.payment_status !== 'Cancelled')
+    .filter((d) => d.payment_status === 'Verified')
     .reduce((acc, d) => acc + Number(d.total_gitas || 0), 0);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(21, 128, 61);
   doc.text(
-    `Total Gitas: ${totalGitas.toLocaleString('en-IN')}   |   Total Amount: ${formatInr(totalAmount)}   |   Verified: ${formatInr(verifiedAmount)}`,
+    `Verified Gitas: ${totalGitas.toLocaleString('en-IN')}   |   Verified Amount: ${formatInr(verifiedAmount)}`,
     pageWidth - margin,
     47,
     { align: 'right' }

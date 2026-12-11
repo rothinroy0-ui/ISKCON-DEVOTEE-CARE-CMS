@@ -21,6 +21,84 @@ async function guaranteeSchema(db) {
   await schemaPromise;
 }
 
+function formatWhatsAppNumber(raw) {
+  if (!raw) return '';
+  let digits = String(raw).replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) digits = `91${digits}`;
+  return digits;
+}
+
+function buildGitaDaanWhatsAppMessage(donation, config = {}) {
+  const items = Array.isArray(donation.items_json) ? donation.items_json : [];
+  const itemLines = items
+    .map(
+      (it) =>
+        `• ${it.title}${it.category === 'pack' && it.language ? ` (${it.language})` : ''} × ${it.quantity} = ₹${Number(it.line_total || 0).toLocaleString('en-IN')}`
+    )
+    .join('\n');
+
+  return [
+    `Hare Krishna ${donation.donor_name}! 🙏`,
+    `Your Gita Daan payment is *approved* at *${config.templeName || 'ISKCON Durgapur (Radhapur)'}*.`,
+    '',
+    `*Receipt No:* ${donation.receipt_no || `GD-${donation.id}`}`,
+    `*Total Gitas Sponsored:* ${donation.total_gitas || 0}`,
+    `*Total Amount:* ₹${Number(donation.total_amount || 0).toLocaleString('en-IN')} (${donation.payment_mode})`,
+    `*Status:* ${donation.payment_status}`,
+    itemLines ? `\n*Offerings:*\n${itemLines}` : '',
+    donation.preferred_language ? `*Preferred Language:* ${donation.preferred_language}` : '',
+    '',
+    'May Sri Sri Radha Madhav & Lord Sri Krishna bless you and your family abundantly! 🌸',
+  ]
+    .filter((l) => l !== null && l !== undefined)
+    .join('\n');
+}
+
+async function sendWhatsAppNotification(rawPhone, message) {
+  const phone = formatWhatsAppNumber(rawPhone);
+  if (!phone) return null;
+  const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+  let autoSent = false;
+
+  if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+    try {
+      const resp = await fetch(
+        `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: phone,
+            type: 'text',
+            text: { body: message },
+          }),
+        }
+      );
+      if (resp.ok) autoSent = true;
+    } catch {
+      // fallback to waUrl
+    }
+  } else if (process.env.WHATSAPP_WEBHOOK_URL) {
+    try {
+      const resp = await fetch(process.env.WHATSAPP_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, message }),
+      });
+      if (resp.ok) autoSent = true;
+    } catch {
+      // fallback to waUrl
+    }
+  }
+
+  return { phone, message, waUrl, autoSent };
+}
+
 function cleanText(raw, maxLen = 250) {
   if (raw === undefined || raw === null) return null;
   const s = String(raw).trim();
@@ -224,8 +302,8 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         db.query(
           `SELECT
              COALESCE(SUM(total_gitas) FILTER (WHERE payment_status = 'Verified'), 0)::int AS verified_gitas,
-             COALESCE(SUM(total_gitas) FILTER (WHERE payment_status <> 'Cancelled'), 0)::int AS total_gitas,
-             COUNT(*) FILTER (WHERE payment_status <> 'Cancelled')::int AS donor_count
+             COALESCE(SUM(total_gitas) FILTER (WHERE payment_status = 'Verified'), 0)::int AS total_gitas,
+             COUNT(*) FILTER (WHERE payment_status = 'Verified')::int AS donor_count
            FROM gita_daan_donations`
         ),
       ]);
@@ -348,6 +426,33 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  // Public receipt/approval status check (requires receiptNo + matching phone)
+  router.get('/public/status/:receiptNo', async (req, res, next) => {
+    try {
+      const receiptNo = cleanText(req.params.receiptNo, 40);
+      const phone = normalizePhone(req.query.phone);
+      if (!receiptNo || phone.length < 10) {
+        return res.status(400).json({ error: 'Receipt number and WhatsApp number are required.' });
+      }
+      const r = await db.query(
+        `SELECT id, receipt_no, donor_name, donor_phone, donor_city, preferred_language,
+                items_json, custom_amount, total_gitas, total_amount, payment_mode,
+                payment_status, transaction_ref, receipt_sent, verified_at, created_at
+           FROM gita_daan_donations
+          WHERE UPPER(receipt_no) = UPPER($1)
+            AND RIGHT(REGEXP_REPLACE(COALESCE(donor_phone, ''), '\\D', '', 'g'), 10) = RIGHT($2, 10)
+          LIMIT 1`,
+        [receiptNo, phone]
+      );
+      if (r.rows.length === 0) {
+        return res.status(404).json({ error: 'Donation receipt not found.' });
+      }
+      res.json({ donation: r.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ── Authenticated CMS Endpoints ───────────────────────────────────────────
 
   router.use(requireAuth);
@@ -400,18 +505,18 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
           SELECT
             COALESCE(SUM(total_amount) FILTER (WHERE payment_status = 'Verified'), 0)::bigint AS verified_amount,
             COALESCE(SUM(total_amount) FILTER (WHERE payment_status = 'Pending Verification'), 0)::bigint AS pending_amount,
-            COALESCE(SUM(total_amount) FILTER (WHERE payment_status <> 'Cancelled'), 0)::bigint AS total_amount,
+            COALESCE(SUM(total_amount) FILTER (WHERE payment_status = 'Verified'), 0)::bigint AS total_amount,
             COALESCE(SUM(total_gitas) FILTER (WHERE payment_status = 'Verified'), 0)::int AS verified_gitas,
-            COALESCE(SUM(total_gitas) FILTER (WHERE payment_status <> 'Cancelled'), 0)::int AS total_gitas,
+            COALESCE(SUM(total_gitas) FILTER (WHERE payment_status = 'Verified'), 0)::int AS total_gitas,
             COUNT(*) FILTER (WHERE payment_status = 'Pending Verification')::int AS pending_count,
             COUNT(*) FILTER (WHERE payment_status = 'Verified')::int AS verified_count,
-            COUNT(*) FILTER (WHERE payment_status <> 'Cancelled')::int AS active_donations_count
+            COUNT(*) FILTER (WHERE payment_status = 'Verified')::int AS active_donations_count
           FROM gita_daan_donations
         `),
         db.query(`
           SELECT items_json, custom_amount, payment_mode, payment_status
             FROM gita_daan_donations
-           WHERE payment_status <> 'Cancelled'
+           WHERE payment_status = 'Verified'
         `),
       ]);
 
@@ -525,6 +630,20 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         },
         '*'
       );
+      let whatsappNotification = null;
+      if (isVerified) {
+        const configNow = await readGitaDaanConfig(db);
+        const msg = buildGitaDaanWhatsAppMessage(donation, configNow);
+        whatsappNotification = await sendWhatsAppNotification(donation.donor_phone, msg);
+        if (whatsappNotification?.autoSent) {
+          await db.query(
+            'UPDATE gita_daan_donations SET receipt_sent = TRUE, updated_at = NOW() WHERE id = $1',
+            [donation.id]
+          );
+          donation.receipt_sent = true;
+        }
+      }
+
       await logAudit(
         db,
         req.user,
@@ -534,7 +653,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         `Recorded Gita Daan ${donation.receipt_no}: ₹${donation.total_amount} (${donation.total_gitas} Gitas) via ${donation.payment_mode}`
       );
 
-      res.status(201).json({ ok: true, donation });
+      res.status(201).json({ ok: true, donation, whatsappNotification });
     } catch (err) {
       next(err);
     }
@@ -585,6 +704,20 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         }
 
         const row = updated.rows[0];
+        let whatsappNotification = null;
+        if (isVerified) {
+          const configNow = await readGitaDaanConfig(db);
+          const msg = buildGitaDaanWhatsAppMessage(row, configNow);
+          whatsappNotification = await sendWhatsAppNotification(row.donor_phone, msg);
+          if (whatsappNotification?.autoSent) {
+            await db.query(
+              'UPDATE gita_daan_donations SET receipt_sent = TRUE, updated_at = NOW() WHERE id = $1',
+              [row.id]
+            );
+            row.receipt_sent = true;
+          }
+        }
+
         await logAudit(
           db,
           req.user,
@@ -594,7 +727,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
           `Updated ${row.receipt_no} status to ${payment_status}`
         );
 
-        res.json({ ok: true, donation: row });
+        res.json({ ok: true, donation: row, whatsappNotification });
       } catch (err) {
         next(err);
       }
@@ -618,6 +751,33 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
         return res.status(404).json({ error: 'Donation record not found' });
       }
       res.json({ ok: true, donation: updated.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/donations/:id/send-whatsapp', requirePermission('gita_daan'), async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid donation id' });
+      }
+      const r = await db.query('SELECT * FROM gita_daan_donations WHERE id = $1', [id]);
+      if (r.rows.length === 0) {
+        return res.status(404).json({ error: 'Donation record not found' });
+      }
+      const donation = r.rows[0];
+      const configNow = await readGitaDaanConfig(db);
+      const msg = buildGitaDaanWhatsAppMessage(donation, configNow);
+      const whatsappNotification = await sendWhatsAppNotification(donation.donor_phone, msg);
+      if (!whatsappNotification) {
+        return res.status(400).json({ error: 'Donor does not have a valid WhatsApp number.' });
+      }
+      const updated = await db.query(
+        'UPDATE gita_daan_donations SET receipt_sent = TRUE, updated_at = NOW() WHERE id = $1 RETURNING *',
+        [id]
+      );
+      res.json({ ok: true, donation: updated.rows[0], whatsappNotification });
     } catch (err) {
       next(err);
     }

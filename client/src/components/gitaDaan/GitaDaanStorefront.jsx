@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
+  Clock,
   Download,
   HeartHandshake,
   Loader2,
   MessageCircle,
   Minus,
   Plus,
+  RefreshCw,
   Search,
   ShoppingBag,
   Sparkles,
@@ -32,11 +34,14 @@ const LANGUAGE_OPTIONS = [
 
 const CUSTOM_PRESETS = [501, 1001, 2501, 5001];
 
+const PUBLIC_RECEIPT_STORAGE_KEY = 'gita_daan_last_receipt_v1';
+
 export default function GitaDaanStorefront({
   mode = 'public', // 'public' | 'cms'
   config = {},
   items = [],
   canSearchDevotees = false,
+  onReceiptViewChange,
   onSuccess,
 }) {
   const toast = useToast();
@@ -50,6 +55,7 @@ export default function GitaDaanStorefront({
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [receiptDonation, setReceiptDonation] = useState(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
 
   // Donor form
   const [form, setForm] = useState({
@@ -98,6 +104,68 @@ export default function GitaDaanStorefront({
     }, 280);
     return () => clearTimeout(timer);
   }, [devoteeQuery, mode, canSearchDevotees]);
+
+  useEffect(() => {
+    onReceiptViewChange?.(Boolean(receiptDonation));
+  }, [receiptDonation, onReceiptViewChange]);
+
+  // Restore last submitted public receipt if user refreshes while awaiting approval
+  useEffect(() => {
+    if (mode !== 'public' || receiptDonation) return;
+    try {
+      const raw = sessionStorage.getItem(PUBLIC_RECEIPT_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved?.receipt_no && saved?.donor_phone) {
+        apiRequest(
+          `/api/gita-daan/public/status/${encodeURIComponent(saved.receipt_no)}?phone=${encodeURIComponent(saved.donor_phone)}`,
+          { cache: false }
+        )
+          .then((res) => {
+            if (res?.donation) setReceiptDonation(res.donation);
+          })
+          .catch(() => {
+            sessionStorage.removeItem(PUBLIC_RECEIPT_STORAGE_KEY);
+          });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [mode, receiptDonation]);
+
+  const checkReceiptStatusNow = async (silent = false) => {
+    if (!receiptDonation?.receipt_no || !receiptDonation?.donor_phone) return;
+    if (!silent) setCheckingStatus(true);
+    try {
+      const res = await apiRequest(
+        `/api/gita-daan/public/status/${encodeURIComponent(receiptDonation.receipt_no)}?phone=${encodeURIComponent(receiptDonation.donor_phone)}`,
+        { cache: false }
+      );
+      if (res?.donation) {
+        const wasPending = receiptDonation.payment_status !== 'Verified';
+        setReceiptDonation(res.donation);
+        if (wasPending && res.donation.payment_status === 'Verified') {
+          toast.success('Payment is approved! Receipt is ready.');
+          onSuccess?.(res.donation);
+        }
+      }
+    } catch {
+      if (!silent) toast.error('Unable to refresh status right now.');
+    } finally {
+      if (!silent) setCheckingStatus(false);
+    }
+  };
+
+  // Auto-poll every 4s while payment is Pending Verification so approval appears instantly
+  useEffect(() => {
+    if (!receiptDonation || receiptDonation.payment_status !== 'Pending Verification') {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      checkReceiptStatusNow(true);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [receiptDonation?.receipt_no, receiptDonation?.donor_phone, receiptDonation?.payment_status]);
 
   const activeItems = useMemo(
     () => items.filter((it) => it.is_active !== false),
@@ -165,6 +233,11 @@ export default function GitaDaanStorefront({
   };
 
   const resetAll = () => {
+    try {
+      sessionStorage.removeItem(PUBLIC_RECEIPT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     setCart({});
     setCustomAmount('');
     setReceiptDonation(null);
@@ -199,7 +272,7 @@ export default function GitaDaanStorefront({
     }
     const phoneDigits = String(form.donor_phone || '').replace(/\D/g, '');
     if (phoneDigits.length < 10) {
-      toast.error('Please enter a valid 10-digit mobile number.');
+      toast.error('Please enter a valid 10-digit WhatsApp number.');
       return;
     }
     if (
@@ -233,7 +306,24 @@ export default function GitaDaanStorefront({
 
       setCheckoutOpen(false);
       setReceiptDonation(res.donation);
-      toast.success('Hare Krishna! Gita Daan recorded successfully.');
+      if (mode === 'public' && res.donation?.receipt_no && res.donation?.donor_phone) {
+        try {
+          sessionStorage.setItem(
+            PUBLIC_RECEIPT_STORAGE_KEY,
+            JSON.stringify({
+              receipt_no: res.donation.receipt_no,
+              donor_phone: res.donation.donor_phone,
+            })
+          );
+        } catch {
+          // ignore
+        }
+      }
+      toast.success(
+        res.whatsappNotification?.autoSent
+          ? 'Payment approved & receipt sent to WhatsApp!'
+          : 'Hare Krishna! Gita Daan submitted successfully.'
+      );
       onSuccess?.(res.donation);
     } catch (err) {
       toast.error(err.message || 'Could not submit donation. Please check the details.');
@@ -243,23 +333,74 @@ export default function GitaDaanStorefront({
   };
 
   if (receiptDonation) {
+    const isApproved = receiptDonation.payment_status === 'Verified';
+    const isCancelled = receiptDonation.payment_status === 'Cancelled';
     return (
-      <div className="mx-auto max-w-2xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-lg sm:p-8">
+      <div
+        className={`mx-auto max-w-2xl rounded-3xl border bg-white p-6 shadow-xl sm:p-8 ${
+          isApproved
+            ? 'border-emerald-300'
+            : isCancelled
+            ? 'border-rose-200'
+            : 'border-amber-300'
+        }`}
+      >
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-            <CheckCircle2 className="h-9 w-9" />
+          <div
+            className={`flex h-16 w-16 items-center justify-center rounded-full ${
+              isApproved
+                ? 'bg-emerald-100 text-emerald-700'
+                : isCancelled
+                ? 'bg-rose-100 text-rose-700'
+                : 'bg-amber-100 text-amber-700'
+            }`}
+          >
+            {isApproved ? (
+              <CheckCircle2 className="h-9 w-9" />
+            ) : (
+              <Clock className="h-9 w-9 animate-pulse" />
+            )}
           </div>
-          <span className="mt-3 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-200">
-            Hare Krishna! Gita Daan Seva Received
+
+          <span
+            className={`mt-3 rounded-full px-3 py-1 text-xs font-bold ring-1 ${
+              isApproved
+                ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                : isCancelled
+                ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                : 'bg-amber-50 text-amber-800 ring-amber-200'
+            }`}
+          >
+            {isApproved
+              ? 'Hare Krishna! Payment Approved'
+              : isCancelled
+              ? 'Submission Cancelled'
+              : 'Submitted — Waiting for Verification'}
           </span>
+
           <h2 className="mt-2 text-2xl font-extrabold text-slate-900">
             Thank You, {receiptDonation.donor_name}
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            {receiptDonation.payment_status === 'Verified'
-              ? 'Your Gita Daan contribution is verified and recorded.'
-              : 'Your contribution has been submitted and is pending temple verification.'}
-          </p>
+
+          {isApproved ? (
+            <div className="mt-3 w-full rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm font-bold text-emerald-900 shadow-xs">
+              Payment is approved. You will get the receipt in your WhatsApp number
+              {receiptDonation.donor_phone ? ` (${receiptDonation.donor_phone})` : ''}.
+            </div>
+          ) : isCancelled ? (
+            <p className="mt-2 text-sm text-rose-700">
+              This donation entry was cancelled. Please contact the temple office if this was a mistake.
+            </p>
+          ) : (
+            <div className="mt-3 w-full space-y-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 text-xs leading-relaxed text-amber-950">
+              <p className="font-bold">
+                Your Gita Daan details have been submitted for verification.
+              </p>
+              <p>
+                Please stay on this page — as soon as our temple team verifies your payment, this screen will update automatically and send the receipt to your WhatsApp number ({receiptDonation.donor_phone}).
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="mt-6 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/60 to-orange-50/40 p-4 text-sm">
@@ -307,24 +448,40 @@ export default function GitaDaanStorefront({
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => downloadGitaDaanReceiptPdf(receiptDonation, config)}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:from-orange-700 hover:to-amber-700"
-          >
-            <Download className="h-4 w-4" />
-            Download PDF Receipt
-          </button>
+          {!isApproved && !isCancelled && (
+            <button
+              type="button"
+              disabled={checkingStatus}
+              onClick={() => checkReceiptStatusNow(false)}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${checkingStatus ? 'animate-spin' : ''}`} />
+              Check Approval Status
+            </button>
+          )}
 
-          <a
-            href={buildGitaDaanWhatsAppUrl(receiptDonation, config)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Send WhatsApp Receipt
-          </a>
+          {isApproved && (
+            <button
+              type="button"
+              onClick={() => downloadGitaDaanReceiptPdf(receiptDonation, config)}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:from-orange-700 hover:to-amber-700"
+            >
+              <Download className="h-4 w-4" />
+              Download PDF Receipt
+            </button>
+          )}
+
+          {mode === 'cms' && isApproved && (
+            <a
+              href={buildGitaDaanWhatsAppUrl(receiptDonation, config)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Send WhatsApp Receipt
+            </a>
+          )}
 
           <button
             type="button"
@@ -736,7 +893,7 @@ export default function GitaDaanStorefront({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Mobile / WhatsApp Number <span className="text-rose-600">*</span>
+                    WhatsApp Number <span className="text-rose-600">*</span>
                   </label>
                   <input
                     required
@@ -744,7 +901,7 @@ export default function GitaDaanStorefront({
                     inputMode="numeric"
                     value={form.donor_phone}
                     onChange={(e) => setForm((p) => ({ ...p, donor_phone: e.target.value }))}
-                    placeholder="10-digit mobile number"
+                    placeholder="10-digit WhatsApp number"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-orange-500 focus:outline-none"
                   />
                 </div>

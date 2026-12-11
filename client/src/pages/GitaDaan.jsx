@@ -127,14 +127,47 @@ export default function GitaDaan({ user }) {
   const handleStatusChange = async (donation, nextStatus) => {
     setUpdatingId(donation.id);
     try {
-      await apiRequest(`/api/gita-daan/donations/${donation.id}/status`, {
+      const res = await apiRequest(`/api/gita-daan/donations/${donation.id}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ payment_status: nextStatus }),
       });
-      toast.success(`${donation.receipt_no} marked as ${nextStatus}`);
+      if (nextStatus === 'Verified') {
+        const wa = res?.whatsappNotification;
+        if (wa?.autoSent) {
+          toast.success(`${donation.receipt_no} approved & receipt sent via WhatsApp!`);
+        } else {
+          toast.success(`${donation.receipt_no} approved! Click WhatsApp button to send receipt.`);
+          if (wa?.waUrl) {
+            window.open(wa.waUrl, '_blank', 'noopener,noreferrer');
+          }
+        }
+      } else {
+        toast.success(`${donation.receipt_no} marked as ${nextStatus}`);
+      }
       loadOverview();
     } catch (err) {
       toast.error(err.message || 'Failed to update status');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleSendWhatsAppReceipt = async (donation) => {
+    setUpdatingId(donation.id);
+    try {
+      const res = await apiRequest(`/api/gita-daan/donations/${donation.id}/send-whatsapp`, {
+        method: 'POST',
+      });
+      const wa = res?.whatsappNotification;
+      if (wa?.autoSent) {
+        toast.success(`Receipt sent to ${donation.donor_name} via WhatsApp!`);
+      } else if (wa?.waUrl) {
+        toast.success(`Opening WhatsApp receipt for ${donation.donor_name}...`);
+        window.open(wa.waUrl, '_blank', 'noopener,noreferrer');
+      }
+      loadOverview();
+    } catch (err) {
+      toast.error(err.message || 'Failed to send WhatsApp receipt');
     } finally {
       setUpdatingId(null);
     }
@@ -315,7 +348,7 @@ export default function GitaDaan({ user }) {
               )}
             </div>
             <h1 className="mt-1.5 text-xl font-extrabold text-slate-900 sm:text-2xl">
-              {config.campaignTitle || 'Gita Jayanti & Gita Daan Mahotsav'}
+              {config.campaignTitle || 'Bhagavad-gita Daan'}
             </h1>
             <p className="mt-0.5 text-xs text-slate-600">
               Collect Bhagavad-gita sponsorships, share the public donation link, verify UPI receipts & export reports.
@@ -351,33 +384,33 @@ export default function GitaDaan({ user }) {
           </div>
         </div>
 
-        {/* Summary KPI Strip */}
+        {/* Summary KPI Strip (Verified only in accounting) */}
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-2xl border border-amber-200/80 bg-white p-3.5">
             <p className="text-[11px] font-bold uppercase text-slate-500">Total Collected</p>
             <p className="mt-1 text-xl font-extrabold text-orange-700">
-              ₹{Number(summary.total_amount || 0).toLocaleString('en-IN')}
+              ₹{Number(summary.verified_amount || 0).toLocaleString('en-IN')}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Verified: ₹{Number(summary.verified_amount || 0).toLocaleString('en-IN')}
+              Verified donations only
             </p>
           </div>
           <div className="rounded-2xl border border-amber-200/80 bg-white p-3.5">
             <p className="text-[11px] font-bold uppercase text-slate-500">Gitas Sponsored</p>
             <p className="mt-1 text-xl font-extrabold text-emerald-700">
-              {Number(summary.total_gitas || 0).toLocaleString('en-IN')}
+              {Number(summary.verified_gitas || 0).toLocaleString('en-IN')}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Verified: {Number(summary.verified_gitas || 0).toLocaleString('en-IN')} copies
+              Verified copies only
             </p>
           </div>
           <div className="rounded-2xl border border-amber-200/80 bg-white p-3.5">
-            <p className="text-[11px] font-bold uppercase text-slate-500">Total Donors</p>
+            <p className="text-[11px] font-bold uppercase text-slate-500">Verified Donors</p>
             <p className="mt-1 text-xl font-extrabold text-indigo-700">
-              {Number(summary.active_donations_count || 0)}
+              {Number(summary.verified_count || 0)}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              {Number(summary.verified_count || 0)} verified receipts
+              Approved receipts issued
             </p>
           </div>
           <div className="rounded-2xl border border-amber-200/80 bg-white p-3.5">
@@ -386,7 +419,7 @@ export default function GitaDaan({ user }) {
               {Number(summary.pending_count || 0)}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              ₹{Number(summary.pending_amount || 0).toLocaleString('en-IN')} awaiting check
+              ₹{Number(summary.pending_amount || 0).toLocaleString('en-IN')} not in accounting
             </p>
           </div>
         </div>
@@ -810,15 +843,20 @@ export default function GitaDaan({ user }) {
                                 PDF
                               </button>
 
-                              <a
-                                href={buildGitaDaanWhatsAppUrl(d, config)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title="Send WhatsApp Receipt"
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                              <button
+                                type="button"
+                                disabled={updatingId === d.id}
+                                onClick={() => handleSendWhatsAppReceipt(d)}
+                                title={d.receipt_sent ? 'Resend WhatsApp Receipt' : 'Send WhatsApp Receipt'}
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ring-1 ${
+                                  d.receipt_sent
+                                    ? 'bg-emerald-600 text-white ring-emerald-600 hover:bg-emerald-700'
+                                    : 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100'
+                                }`}
                               >
                                 <MessageCircle className="h-3 w-3" />
-                              </a>
+                                {d.receipt_sent ? 'Sent' : 'WA'}
+                              </button>
 
                               {canManage && (
                                 <button

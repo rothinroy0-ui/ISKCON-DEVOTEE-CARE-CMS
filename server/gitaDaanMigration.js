@@ -152,7 +152,7 @@ const REMOVED_LEGACY_CODES = [
 
 const DEFAULT_GITA_DAAN_CONFIG = {
   templeName: 'ISKCON Durgapur (Radhapur)',
-  campaignTitle: 'Gita Jayanti & Gita Daan Mahotsav',
+  campaignTitle: 'Bhagavad-gita Daan',
   campaignSubtitle:
     'Share the timeless wisdom of Bhagavad-gita As It Is with seekers, students, hospitals & public libraries.',
   eventDate: '20 December, 2026',
@@ -296,6 +296,25 @@ async function ensureGitaDaanSchema(db) {
      ON CONFLICT (key) DO NOTHING`,
     [JSON.stringify(DEFAULT_GITA_DAAN_CONFIG)]
   );
+
+  // Upgrade default campaignTitle on existing DBs if still set to the old default
+  const cfgRow = await db
+    .query("SELECT value FROM portal_settings WHERE key = 'gita_daan_config'")
+    .catch(() => ({ rows: [] }));
+  if (cfgRow.rows[0]?.value) {
+    try {
+      const parsed = JSON.parse(cfgRow.rows[0].value);
+      if (parsed.campaignTitle === 'Gita Jayanti & Gita Daan Mahotsav') {
+        parsed.campaignTitle = 'Bhagavad-gita Daan';
+        await db.query(
+          "UPDATE portal_settings SET value = $1, updated_at = NOW() WHERE key = 'gita_daan_config'",
+          [JSON.stringify(parsed)]
+        );
+      }
+    } catch {
+      // ignore invalid json
+    }
+  }
 }
 
 module.exports = {

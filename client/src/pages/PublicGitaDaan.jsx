@@ -39,6 +39,7 @@ function PublicGitaDaanInner({ isLoggedIn = false, onBackToPortal }) {
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState({ verified_gitas: 0, total_gitas: 0, donor_count: 0 });
   const [openFaq, setOpenFaq] = useState(0);
+  const [receiptOpen, setReceiptOpen] = useState(false);
 
   const loadCatalog = async () => {
     setLoading(true);
@@ -81,7 +82,7 @@ function PublicGitaDaanInner({ isLoggedIn = false, onBackToPortal }) {
                 {config.templeName || 'ISKCON Durgapur (Radhapur)'}
               </p>
               <p className="text-sm font-extrabold text-slate-900">
-                Bhagavad-gita Daan Portal
+                Bhagavad-gita
               </p>
             </div>
           </div>
@@ -109,108 +110,112 @@ function PublicGitaDaanInner({ isLoggedIn = false, onBackToPortal }) {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Hero Banner */}
-        <section className="relative overflow-hidden rounded-3xl border border-amber-200 bg-gradient-to-br from-orange-600 via-amber-600 to-orange-700 p-6 text-white shadow-xl sm:p-8">
-          <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-            <div className="max-w-2xl space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider backdrop-blur-xs">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-200" />
-                  Share the Joy of Giving
-                </span>
-                {config.eventDate && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-950/30 px-3 py-1 text-[11px] font-bold text-amber-100">
-                    <Calendar className="h-3.5 w-3.5" />
-                    {config.eventDate}
-                  </span>
-                )}
-              </div>
+        {!receiptOpen && (
+          <>
+            {/* Hero Banner */}
+            <section className="relative overflow-hidden rounded-3xl border border-amber-200 bg-gradient-to-br from-orange-600 via-amber-600 to-orange-700 p-6 text-white shadow-xl sm:p-8">
+              <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+                <div className="max-w-2xl space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider backdrop-blur-xs">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-200" />
+                      Share the Joy of Giving
+                    </span>
+                    {config.eventDate && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-950/30 px-3 py-1 text-[11px] font-bold text-amber-100">
+                        <Calendar className="h-3.5 w-3.5" />
+                        {config.eventDate}
+                      </span>
+                    )}
+                  </div>
 
-              <h1 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
-                {config.campaignTitle || 'Gita Jayanti & Gita Daan Mahotsav'}
-              </h1>
-              <p className="text-sm leading-relaxed text-amber-50 sm:text-base">
-                {config.campaignSubtitle ||
-                  'Share the timeless wisdom of Bhagavad-gita As It Is with seekers, students, hospitals & public libraries.'}
-              </p>
+                  <h1 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
+                    {config.campaignTitle || 'Bhagavad-gita Daan'}
+                  </h1>
+                  <p className="text-sm leading-relaxed text-amber-50 sm:text-base">
+                    {config.campaignSubtitle ||
+                      'Share the timeless wisdom of Bhagavad-gita As It Is with seekers, students, hospitals & public libraries.'}
+                  </p>
 
-              <div className="flex flex-wrap gap-2 pt-1 text-xs font-semibold text-amber-100">
-                {config.heroHighlight1 && (
-                  <span className="rounded-xl bg-white/10 px-3 py-1.5 ring-1 ring-white/20">
-                    ✦ {config.heroHighlight1}
-                  </span>
-                )}
-                {config.heroHighlight2 && (
-                  <span className="rounded-xl bg-white/10 px-3 py-1.5 ring-1 ring-white/20">
-                    ✦ {config.heroHighlight2}
-                  </span>
-                )}
-              </div>
-            </div>
+                  <div className="flex flex-wrap gap-2 pt-1 text-xs font-semibold text-amber-100">
+                    {config.heroHighlight1 && (
+                      <span className="rounded-xl bg-white/10 px-3 py-1.5 ring-1 ring-white/20">
+                        ✦ {config.heroHighlight1}
+                      </span>
+                    )}
+                    {config.heroHighlight2 && (
+                      <span className="rounded-xl bg-white/10 px-3 py-1.5 ring-1 ring-white/20">
+                        ✦ {config.heroHighlight2}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-            {/* Live Impact Box */}
-            <div className="grid shrink-0 grid-cols-2 gap-3 rounded-2xl bg-white/15 p-4 backdrop-blur-sm ring-1 ring-white/25 lg:w-72">
-              <div>
-                <p className="text-[11px] font-bold uppercase text-amber-100">
-                  Gitas Sponsored
-                </p>
-                <p className="mt-0.5 text-2xl font-extrabold">
-                  {Number(stats.total_gitas || 0).toLocaleString('en-IN')}
-                </p>
+                {/* Live Impact Box (Verified only) */}
+                <div className="grid shrink-0 grid-cols-2 gap-3 rounded-2xl bg-white/15 p-4 backdrop-blur-sm ring-1 ring-white/25 lg:w-72">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-amber-100">
+                      Gitas Sponsored
+                    </p>
+                    <p className="mt-0.5 text-2xl font-extrabold">
+                      {Number(stats.verified_gitas || 0).toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-amber-100">
+                      Contributors
+                    </p>
+                    <p className="mt-0.5 text-2xl font-extrabold">
+                      {Number(stats.donor_count || 0).toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                  <div className="col-span-2 border-t border-white/20 pt-2 text-[11px] text-amber-50">
+                    Every verified contribution spreads Lord Sri Krishna’s message of peace &amp; devotion.
+                  </div>
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] font-bold uppercase text-amber-100">
-                  Contributors
-                </p>
-                <p className="mt-0.5 text-2xl font-extrabold">
-                  {Number(stats.donor_count || 0).toLocaleString('en-IN')}
-                </p>
-              </div>
-              <div className="col-span-2 border-t border-white/20 pt-2 text-[11px] text-amber-50">
-                Every copy distributed spreads Lord Sri Krishna’s message of peace & devotion.
-              </div>
-            </div>
-          </div>
-        </section>
+            </section>
 
-        {/* Story Strip */}
-        <section className="grid grid-cols-1 gap-4 rounded-2xl border border-amber-200/80 bg-white p-5 shadow-xs md:grid-cols-3">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-700">
-              <BookOpen className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">700 Sacred Verses</h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Sponsor authentic editions of Srila Prabhupada’s <em>Bhagavad-gita As It Is</em> &amp; <em>Krishna Book</em> in Bengali, Hindi, English &amp; Odia.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-              <HeartHandshake className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Gita Marathon Outreach</h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Sponsored Gitas are distributed to schools, colleges, rural libraries, hospitals, and genuine seekers.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Instant PDF Receipt</h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Download your Gita Daan receipt immediately and share your Sankalpa confirmation via WhatsApp.
-              </p>
-            </div>
-          </div>
-        </section>
+            {/* Story Strip */}
+            <section className="grid grid-cols-1 gap-4 rounded-2xl border border-amber-200/80 bg-white p-5 shadow-xs md:grid-cols-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-700">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">700 Sacred Verses</h2>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                    Sponsor authentic editions of Srila Prabhupada’s <em>Bhagavad-gita As It Is</em> &amp; <em>Krishna Book</em> in Bengali, Hindi, English &amp; Odia.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                  <HeartHandshake className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">Gita Marathon Outreach</h2>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                    Sponsored Gitas are distributed to schools, colleges, rural libraries, hospitals, and genuine seekers.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">WhatsApp &amp; PDF Receipt</h2>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                    Receive instant verification confirmation and your Gita Daan receipt directly on your WhatsApp number.
+                  </p>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
 
-        {/* Storefront */}
+        {/* Storefront / Confirmation Page */}
         {loading ? (
           <div className="rounded-2xl border border-amber-200 bg-white p-12 text-center text-sm font-semibold text-slate-500">
             Loading Gita Daan offerings...
@@ -229,37 +234,40 @@ function PublicGitaDaanInner({ isLoggedIn = false, onBackToPortal }) {
             mode="public"
             config={config}
             items={items}
+            onReceiptViewChange={setReceiptOpen}
             onSuccess={() => loadCatalog()}
           />
         )}
 
         {/* FAQs */}
-        <section className="rounded-2xl border border-amber-200/80 bg-white p-5 shadow-xs">
-          <h2 className="text-base font-extrabold text-slate-900">
-            Know More About Gita Jayanti & Gita Daan
-          </h2>
-          <div className="mt-3 divide-y divide-slate-100">
-            {FAQS.map((faq, idx) => (
-              <div key={faq.q} className="py-2.5">
-                <button
-                  type="button"
-                  onClick={() => setOpenFaq((prev) => (prev === idx ? -1 : idx))}
-                  className="flex w-full items-center justify-between gap-2 text-left text-xs font-bold text-slate-800 sm:text-sm"
-                >
-                  <span>{faq.q}</span>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-slate-400 transition ${
-                      openFaq === idx ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-                {openFaq === idx && (
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{faq.a}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
+        {!receiptOpen && (
+          <section className="rounded-2xl border border-amber-200/80 bg-white p-5 shadow-xs">
+            <h2 className="text-base font-extrabold text-slate-900">
+              Know More About Gita Jayanti & Gita Daan
+            </h2>
+            <div className="mt-3 divide-y divide-slate-100">
+              {FAQS.map((faq, idx) => (
+                <div key={faq.q} className="py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq((prev) => (prev === idx ? -1 : idx))}
+                    className="flex w-full items-center justify-between gap-2 text-left text-xs font-bold text-slate-800 sm:text-sm"
+                  >
+                    <span>{faq.q}</span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-400 transition ${
+                        openFaq === idx ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openFaq === idx && (
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{faq.a}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Trust Footer */}
         <footer className="rounded-2xl border border-amber-200/70 bg-white/80 px-5 py-4 text-center text-xs text-slate-600">
