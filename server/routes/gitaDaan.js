@@ -453,6 +453,37 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  // Public status lookup by WhatsApp number (+ optional receipt number)
+  router.get('/public/lookup', async (req, res, next) => {
+    try {
+      const phone = normalizePhone(req.query.phone);
+      const receiptNo = cleanText(req.query.receipt, 40);
+      if (phone.length < 10) {
+        return res.status(400).json({ error: 'Please enter a valid 10-digit WhatsApp number.' });
+      }
+      const params = [phone];
+      let receiptFilter = '';
+      if (receiptNo) {
+        params.push(receiptNo);
+        receiptFilter = ` AND UPPER(receipt_no) = UPPER($${params.length})`;
+      }
+      const r = await db.query(
+        `SELECT id, receipt_no, donor_name, donor_phone, donor_city, preferred_language,
+                items_json, custom_amount, total_gitas, total_amount, payment_mode,
+                payment_status, transaction_ref, receipt_sent, verified_at, created_at
+           FROM gita_daan_donations
+          WHERE RIGHT(REGEXP_REPLACE(COALESCE(donor_phone, ''), '\\D', '', 'g'), 10) = RIGHT($1, 10)
+            ${receiptFilter}
+          ORDER BY created_at DESC, id DESC
+          LIMIT 10`,
+        params
+      );
+      res.json({ donations: r.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ── Authenticated CMS Endpoints ───────────────────────────────────────────
 
   router.use(requireAuth);

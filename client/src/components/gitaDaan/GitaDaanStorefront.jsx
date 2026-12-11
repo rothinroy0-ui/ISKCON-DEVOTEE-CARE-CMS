@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   HeartHandshake,
   Loader2,
@@ -41,6 +43,8 @@ export default function GitaDaanStorefront({
   config = {},
   items = [],
   canSearchDevotees = false,
+  externalReceipt = null,
+  onClearExternalReceipt,
   onReceiptViewChange,
   onSuccess,
 }) {
@@ -56,6 +60,7 @@ export default function GitaDaanStorefront({
   const [submitting, setSubmitting] = useState(false);
   const [receiptDonation, setReceiptDonation] = useState(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
+  const [copiedStatusLink, setCopiedStatusLink] = useState(false);
 
   // Donor form
   const [form, setForm] = useState({
@@ -106,26 +111,36 @@ export default function GitaDaanStorefront({
   }, [devoteeQuery, mode, canSearchDevotees]);
 
   useEffect(() => {
+    if (externalReceipt) {
+      setReceiptDonation(externalReceipt);
+    }
+  }, [externalReceipt]);
+
+  useEffect(() => {
     onReceiptViewChange?.(Boolean(receiptDonation));
   }, [receiptDonation, onReceiptViewChange]);
 
-  // Restore last submitted public receipt if user refreshes while awaiting approval
+  // Restore receipt from URL (?receipt=...&phone=...) or sessionStorage while awaiting approval
   useEffect(() => {
     if (mode !== 'public' || receiptDonation) return;
     try {
+      const sp = new URLSearchParams(window.location.search);
+      const urlReceipt = sp.get('receipt');
+      const urlPhone = sp.get('phone');
       const raw = sessionStorage.getItem(PUBLIC_RECEIPT_STORAGE_KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (saved?.receipt_no && saved?.donor_phone) {
+      const saved = raw ? JSON.parse(raw) : null;
+      const receiptNo = urlReceipt || saved?.receipt_no;
+      const phone = urlPhone || saved?.donor_phone;
+      if (receiptNo && phone) {
         apiRequest(
-          `/api/gita-daan/public/status/${encodeURIComponent(saved.receipt_no)}?phone=${encodeURIComponent(saved.donor_phone)}`,
+          `/api/gita-daan/public/status/${encodeURIComponent(receiptNo)}?phone=${encodeURIComponent(phone)}`,
           { cache: false }
         )
           .then((res) => {
             if (res?.donation) setReceiptDonation(res.donation);
           })
           .catch(() => {
-            sessionStorage.removeItem(PUBLIC_RECEIPT_STORAGE_KEY);
+            if (!urlReceipt) sessionStorage.removeItem(PUBLIC_RECEIPT_STORAGE_KEY);
           });
       }
     } catch {
@@ -235,9 +250,13 @@ export default function GitaDaanStorefront({
   const resetAll = () => {
     try {
       sessionStorage.removeItem(PUBLIC_RECEIPT_STORAGE_KEY);
+      if (mode === 'public' && typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
     } catch {
       // ignore
     }
+    onClearExternalReceipt?.();
     setCart({});
     setCustomAmount('');
     setReceiptDonation(null);
@@ -314,6 +333,12 @@ export default function GitaDaanStorefront({
               receipt_no: res.donation.receipt_no,
               donor_phone: res.donation.donor_phone,
             })
+          );
+          const phone10 = String(res.donation.donor_phone).replace(/\D/g, '').slice(-10);
+          window.history.replaceState(
+            {},
+            '',
+            `${window.location.pathname}?receipt=${encodeURIComponent(res.donation.receipt_no)}&phone=${encodeURIComponent(phone10)}`
           );
         } catch {
           // ignore
@@ -457,6 +482,28 @@ export default function GitaDaanStorefront({
             >
               <RefreshCw className={`h-4 w-4 ${checkingStatus ? 'animate-spin' : ''}`} />
               Check Approval Status
+            </button>
+          )}
+
+          {mode === 'public' && receiptDonation.receipt_no && receiptDonation.donor_phone && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const phone10 = String(receiptDonation.donor_phone).replace(/\D/g, '').slice(-10);
+                  const url = `${window.location.origin}/donate/gita-daan?receipt=${encodeURIComponent(receiptDonation.receipt_no)}&phone=${encodeURIComponent(phone10)}`;
+                  await navigator.clipboard.writeText(url);
+                  setCopiedStatusLink(true);
+                  toast.success('Status tracking link copied!');
+                  setTimeout(() => setCopiedStatusLink(false), 2000);
+                } catch {
+                  toast.error('Could not copy link');
+                }
+              }}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+            >
+              {copiedStatusLink ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+              {copiedStatusLink ? 'Link Copied!' : 'Copy Status Link'}
             </button>
           )}
 
