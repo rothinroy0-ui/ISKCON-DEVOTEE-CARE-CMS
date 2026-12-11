@@ -353,6 +353,23 @@ export default function CallingDevotee({ user, t }) {
       ? courierPendingCount
       : courierTotalCount;
 
+  const durgapurBirthdayPendingCount = useMemo(
+    () => birthdayDevotees.filter((d) => isDurgapurDevotee(d) && !d.is_completed).length,
+    [birthdayDevotees]
+  );
+  const durgapurAnniversaryPendingCount = useMemo(
+    () => anniversaryDevotees.filter((d) => isDurgapurDevotee(d) && !d.is_completed).length,
+    [anniversaryDevotees]
+  );
+  const courierBirthdayPendingCount = useMemo(
+    () => birthdayDevotees.filter((d) => !isDurgapurDevotee(d) && !d.is_completed).length,
+    [birthdayDevotees]
+  );
+  const courierAnniversaryPendingCount = useMemo(
+    () => anniversaryDevotees.filter((d) => !isDurgapurDevotee(d) && !d.is_completed).length,
+    [anniversaryDevotees]
+  );
+
   const statusDivisionLabel =
     completionFilter === 'completed'
       ? 'Completed'
@@ -900,97 +917,298 @@ export default function CallingDevotee({ user, t }) {
         </button>
       </div>
 
-      {/* City Division Cards below status cards: Durgapur | Courier (counts follow selected status) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {/* Celebration Tabs (Tablet Switcher): Birthday | Anniversary */}
+      <div className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
         <button
           type="button"
           onClick={() => {
-            setCityFilter('durgapur');
+            setCelebrationFilter('birthday');
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
-          className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
-            cityFilter === 'durgapur'
-              ? 'border-emerald-600 bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-md ring-2 ring-emerald-600/30'
-              : 'border-slate-200 border-l-4 border-l-emerald-500 bg-white text-slate-800 hover:bg-emerald-50/40'
+          className={`flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-left transition active:scale-[0.99] ${
+            celebrationFilter === 'birthday'
+              ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm'
+              : 'bg-amber-50/60 text-amber-900 hover:bg-amber-100/70'
           }`}
         >
-          <div className="flex items-center gap-3">
-            <span
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                cityFilter === 'durgapur'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-emerald-50 text-emerald-600'
-              }`}
-            >
-              <Home className="h-5 w-5" />
-            </span>
+          <div className="flex items-center gap-2.5">
+            <Cake className="h-5 w-5 shrink-0" />
             <div>
-              <div className="text-sm font-extrabold tracking-tight">Durgapur</div>
-              <div
+              <p className="text-xs font-extrabold sm:text-sm">Birthday Calls</p>
+              <p
                 className={`text-[11px] font-medium ${
-                  cityFilter === 'durgapur' ? 'text-emerald-100' : 'text-slate-500'
+                  celebrationFilter === 'birthday' ? 'text-amber-50' : 'text-amber-700'
                 }`}
               >
-                {statusDivisionLabel} in Durgapur
-              </div>
+                Pending: {birthdayPendingCount} · Total: {birthdayTotalCount}
+              </p>
             </div>
           </div>
           <span
-            className={`rounded-full px-3 py-1 text-sm font-extrabold ${
-              cityFilter === 'durgapur'
-                ? 'bg-white/20 text-white'
-                : 'bg-emerald-50 text-emerald-700'
+            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+              celebrationFilter === 'birthday'
+                ? 'bg-white/25 text-white'
+                : 'bg-amber-200/70 text-amber-950'
             }`}
           >
-            {durgapurStatusCount}
+            {birthdayPendingCount}
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => {
-            setCityFilter('courier');
+            setCelebrationFilter('anniversary');
             setSelectedIds(new Set());
             setVisibleCount(60);
           }}
-          className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99] ${
-            cityFilter === 'courier'
-              ? 'border-sky-600 bg-gradient-to-br from-sky-600 to-blue-600 text-white shadow-md ring-2 ring-sky-600/30'
-              : 'border-slate-200 border-l-4 border-l-sky-500 bg-white text-slate-800 hover:bg-sky-50/40'
+          className={`flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-left transition active:scale-[0.99] ${
+            celebrationFilter === 'anniversary'
+              ? 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-sm'
+              : 'bg-rose-50/60 text-rose-900 hover:bg-rose-100/70'
           }`}
         >
-          <div className="flex items-center gap-3">
-            <span
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                cityFilter === 'courier'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-sky-50 text-sky-600'
-              }`}
-            >
-              <Truck className="h-5 w-5" />
-            </span>
+          <div className="flex items-center gap-2.5">
+            <Heart className="h-5 w-5 shrink-0" />
             <div>
-              <div className="text-sm font-extrabold tracking-tight">Courier</div>
-              <div
+              <p className="text-xs font-extrabold sm:text-sm">Anniversary Calls</p>
+              <p
                 className={`text-[11px] font-medium ${
-                  cityFilter === 'courier' ? 'text-sky-100' : 'text-slate-500'
+                  celebrationFilter === 'anniversary' ? 'text-rose-50' : 'text-rose-700'
                 }`}
               >
-                {statusDivisionLabel} in Courier
-              </div>
+                Pending: {anniversaryPendingCount} · Total: {anniversaryTotalCount}
+              </p>
             </div>
           </div>
           <span
-            className={`rounded-full px-3 py-1 text-sm font-extrabold ${
-              cityFilter === 'courier'
-                ? 'bg-white/20 text-white'
-                : 'bg-sky-50 text-sky-700'
+            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+              celebrationFilter === 'anniversary'
+                ? 'bg-white/25 text-white'
+                : 'bg-rose-200/70 text-rose-950'
             }`}
           >
-            {courierStatusCount}
+            {anniversaryPendingCount}
           </span>
         </button>
+      </div>
+
+      {/* City Division Cards: Durgapur | Courier with Birthday Pending & Anniversary Pending sub-tabs */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div
+          className={`rounded-2xl border p-4 transition ${
+            cityFilter === 'durgapur'
+              ? 'border-emerald-600 bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-md ring-2 ring-emerald-600/30'
+              : 'border-slate-200 border-l-4 border-l-emerald-500 bg-white text-slate-800'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setCityFilter('durgapur');
+              setSelectedIds(new Set());
+              setVisibleCount(60);
+            }}
+            className="flex w-full items-center justify-between gap-3 text-left"
+          >
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  cityFilter === 'durgapur'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-50 text-emerald-600'
+                }`}
+              >
+                <Home className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-sm font-extrabold tracking-tight">Durgapur</div>
+                <div
+                  className={`text-[11px] font-medium ${
+                    cityFilter === 'durgapur' ? 'text-emerald-100' : 'text-slate-500'
+                  }`}
+                >
+                  {statusDivisionLabel} in Durgapur ({celebrationFilter === 'anniversary' ? 'Anniversary' : 'Birthday'})
+                </div>
+              </div>
+            </div>
+            <span
+              className={`rounded-full px-3 py-1 text-sm font-extrabold ${
+                cityFilter === 'durgapur'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-emerald-50 text-emerald-700'
+              }`}
+            >
+              {durgapurStatusCount}
+            </span>
+          </button>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-current/15 pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCityFilter('durgapur');
+                setCelebrationFilter('birthday');
+                setCompletionFilter('pending');
+                setSelectedIds(new Set());
+                setVisibleCount(60);
+              }}
+              className={`flex items-center justify-between gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                cityFilter === 'durgapur' &&
+                celebrationFilter === 'birthday' &&
+                completionFilter === 'pending'
+                  ? 'bg-white text-emerald-900 shadow-xs ring-2 ring-amber-300'
+                  : cityFilter === 'durgapur'
+                  ? 'bg-white/15 text-white hover:bg-white/25'
+                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Cake className="h-3.5 w-3.5 shrink-0" />
+                Birthday Pending
+              </span>
+              <span className="rounded-full bg-black/10 px-2 py-0.5 font-extrabold">
+                {durgapurBirthdayPendingCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCityFilter('durgapur');
+                setCelebrationFilter('anniversary');
+                setCompletionFilter('pending');
+                setSelectedIds(new Set());
+                setVisibleCount(60);
+              }}
+              className={`flex items-center justify-between gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                cityFilter === 'durgapur' &&
+                celebrationFilter === 'anniversary' &&
+                completionFilter === 'pending'
+                  ? 'bg-white text-emerald-900 shadow-xs ring-2 ring-rose-300'
+                  : cityFilter === 'durgapur'
+                  ? 'bg-white/15 text-white hover:bg-white/25'
+                  : 'bg-rose-50 text-rose-900 hover:bg-rose-100'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Heart className="h-3.5 w-3.5 shrink-0" />
+                Anniversary Pending
+              </span>
+              <span className="rounded-full bg-black/10 px-2 py-0.5 font-extrabold">
+                {durgapurAnniversaryPendingCount}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div
+          className={`rounded-2xl border p-4 transition ${
+            cityFilter === 'courier'
+              ? 'border-sky-600 bg-gradient-to-br from-sky-600 to-blue-600 text-white shadow-md ring-2 ring-sky-600/30'
+              : 'border-slate-200 border-l-4 border-l-sky-500 bg-white text-slate-800'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setCityFilter('courier');
+              setSelectedIds(new Set());
+              setVisibleCount(60);
+            }}
+            className="flex w-full items-center justify-between gap-3 text-left"
+          >
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  cityFilter === 'courier'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-sky-50 text-sky-600'
+                }`}
+              >
+                <Truck className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-sm font-extrabold tracking-tight">Courier</div>
+                <div
+                  className={`text-[11px] font-medium ${
+                    cityFilter === 'courier' ? 'text-sky-100' : 'text-slate-500'
+                  }`}
+                >
+                  {statusDivisionLabel} in Courier ({celebrationFilter === 'anniversary' ? 'Anniversary' : 'Birthday'})
+                </div>
+              </div>
+            </div>
+            <span
+              className={`rounded-full px-3 py-1 text-sm font-extrabold ${
+                cityFilter === 'courier'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-sky-50 text-sky-700'
+              }`}
+            >
+              {courierStatusCount}
+            </span>
+          </button>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-current/15 pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCityFilter('courier');
+                setCelebrationFilter('birthday');
+                setCompletionFilter('pending');
+                setSelectedIds(new Set());
+                setVisibleCount(60);
+              }}
+              className={`flex items-center justify-between gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                cityFilter === 'courier' &&
+                celebrationFilter === 'birthday' &&
+                completionFilter === 'pending'
+                  ? 'bg-white text-sky-900 shadow-xs ring-2 ring-amber-300'
+                  : cityFilter === 'courier'
+                  ? 'bg-white/15 text-white hover:bg-white/25'
+                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Cake className="h-3.5 w-3.5 shrink-0" />
+                Birthday Pending
+              </span>
+              <span className="rounded-full bg-black/10 px-2 py-0.5 font-extrabold">
+                {courierBirthdayPendingCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCityFilter('courier');
+                setCelebrationFilter('anniversary');
+                setCompletionFilter('pending');
+                setSelectedIds(new Set());
+                setVisibleCount(60);
+              }}
+              className={`flex items-center justify-between gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                cityFilter === 'courier' &&
+                celebrationFilter === 'anniversary' &&
+                completionFilter === 'pending'
+                  ? 'bg-white text-sky-900 shadow-xs ring-2 ring-rose-300'
+                  : cityFilter === 'courier'
+                  ? 'bg-white/15 text-white hover:bg-white/25'
+                  : 'bg-rose-50 text-rose-900 hover:bg-rose-100'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Heart className="h-3.5 w-3.5 shrink-0" />
+                Anniversary Pending
+              </span>
+              <span className="rounded-full bg-black/10 px-2 py-0.5 font-extrabold">
+                {courierAnniversaryPendingCount}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-start gap-2.5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
