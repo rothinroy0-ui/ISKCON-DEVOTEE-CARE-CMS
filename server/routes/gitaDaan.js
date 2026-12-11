@@ -5,8 +5,8 @@ const {
   DEFAULT_GITA_DAAN_CONFIG,
 } = require('../gitaDaanMigration');
 
-const PAYMENT_MODES = ['UPI', 'Cash', 'Bank Transfer', 'Card', 'Cheque', 'Online'];
-const PUBLIC_PAYMENT_MODES = ['UPI', 'Bank Transfer'];
+const PAYMENT_MODES = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Cheque', 'Online'];
+const PUBLIC_PAYMENT_MODES = ['UPI', 'Bank Transfer', 'Cash'];
 const PAYMENT_STATUSES = ['Pending Verification', 'Verified', 'Cancelled'];
 
 let schemaPromise = null;
@@ -289,7 +289,7 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
       if (donorPan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(donorPan)) {
         return res.status(400).json({ error: 'Invalid PAN format (e.g. ABCDE1234F).' });
       }
-      if (!transactionRef || transactionRef.length < 4) {
+      if (paymentMode !== 'Cash' && (!transactionRef || transactionRef.length < 4)) {
         return res.status(400).json({
           error: 'Please enter the UPI / Bank Transaction Reference (UTR) number after paying.',
         });

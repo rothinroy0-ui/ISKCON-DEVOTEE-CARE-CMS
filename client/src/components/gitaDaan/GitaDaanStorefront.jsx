@@ -202,7 +202,11 @@ export default function GitaDaanStorefront({
       toast.error('Please enter a valid 10-digit mobile number.');
       return;
     }
-    if (mode === 'public' && (!form.transaction_ref.trim() || form.transaction_ref.trim().length < 4)) {
+    if (
+      mode === 'public' &&
+      form.payment_mode !== 'Cash' &&
+      (!form.transaction_ref.trim() || form.transaction_ref.trim().length < 4)
+    ) {
       toast.error('Please enter your UPI / Bank Transaction Reference (UTR) after paying.');
       return;
     }
@@ -746,18 +750,6 @@ export default function GitaDaanStorefront({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Email Address (Optional)
-                  </label>
-                  <input
-                    type="email"
-                    value={form.donor_email}
-                    onChange={(e) => setForm((p) => ({ ...p, donor_email: e.target.value }))}
-                    placeholder="For receipt copy"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-orange-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
                     City / Town (Optional)
                   </label>
                   <input
@@ -770,49 +762,20 @@ export default function GitaDaanStorefront({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Gotra for Sankalpa (Optional)
+                    Preferred Gita Language
                   </label>
-                  <input
-                    type="text"
-                    value={form.gotra}
-                    onChange={(e) => setForm((p) => ({ ...p, gotra: e.target.value }))}
-                    placeholder="e.g. Kashyapa / Shandilya"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-orange-500 focus:outline-none"
-                  />
+                  <select
+                    value={form.preferred_language}
+                    onChange={(e) => setForm((p) => ({ ...p, preferred_language: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-orange-500 focus:outline-none"
+                  >
+                    {LANGUAGE_OPTIONS.map((lang) => (
+                      <option key={lang} value={lang}>
+                        {lang}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
-                    PAN Number (Optional, for 80G)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={10}
-                    value={form.donor_pan}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, donor_pan: e.target.value.toUpperCase() }))
-                    }
-                    placeholder="e.g. ABCDE1234F"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs font-medium uppercase text-slate-900 focus:border-orange-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Preferred Language Dropdown */}
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  Preferred Gita Language (for Packs / Distribution)
-                </label>
-                <select
-                  value={form.preferred_language}
-                  onChange={(e) => setForm((p) => ({ ...p, preferred_language: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-orange-500 focus:outline-none"
-                >
-                  {LANGUAGE_OPTIONS.map((lang) => (
-                    <option key={lang} value={lang}>
-                      {lang}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {/* Payment Mode & UPI QR */}
@@ -829,14 +792,7 @@ export default function GitaDaanStorefront({
                     >
                       <option value="UPI">UPI (QR / GPay / PhonePe / Paytm)</option>
                       <option value="Bank Transfer">Bank Transfer (NEFT / IMPS)</option>
-                      {mode === 'cms' && (
-                        <>
-                          <option value="Cash">Cash (Temple Counter)</option>
-                          <option value="Card">Card / POS</option>
-                          <option value="Cheque">Cheque</option>
-                          <option value="Online">Online Gateway</option>
-                        </>
-                      )}
+                      <option value="Cash">Cash (Temple Counter)</option>
                     </select>
                   </div>
 
@@ -853,7 +809,6 @@ export default function GitaDaanStorefront({
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-orange-500 focus:outline-none"
                       >
                         <option value="Verified">Verified (Payment Received)</option>
-                        <option value="Pending Verification">Pending Verification</option>
                       </select>
                     </div>
                   )}
@@ -872,10 +827,12 @@ export default function GitaDaanStorefront({
                     {form.payment_mode === 'Cash'
                       ? 'Counter Slip / Note (Optional)'
                       : 'UPI Transaction / UTR Reference Number'}
-                    {mode === 'public' && <span className="text-rose-600"> *</span>}
+                    {mode === 'public' && form.payment_mode !== 'Cash' && (
+                      <span className="text-rose-600"> *</span>
+                    )}
                   </label>
                   <input
-                    required={mode === 'public'}
+                    required={mode === 'public' && form.payment_mode !== 'Cash'}
                     type="text"
                     value={form.transaction_ref}
                     onChange={(e) => setForm((p) => ({ ...p, transaction_ref: e.target.value }))}

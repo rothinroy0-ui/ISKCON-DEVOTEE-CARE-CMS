@@ -510,10 +510,8 @@ export default function GitaDaan({ user }) {
               >
                 <option value="all">All Payment Modes</option>
                 <option value="UPI">UPI</option>
-                <option value="Cash">Cash</option>
                 <option value="Bank Transfer">Bank Transfer</option>
-                <option value="Card">Card</option>
-                <option value="Cheque">Cheque</option>
+                <option value="Cash">Cash</option>
               </select>
 
               <select
