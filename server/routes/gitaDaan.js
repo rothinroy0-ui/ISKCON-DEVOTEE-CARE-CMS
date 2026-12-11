@@ -623,6 +623,42 @@ function createGitaDaanRoutes(db, { requireAuth, requirePermission }) {
     }
   });
 
+  router.post(
+    '/donations/bulk-delete',
+    requirePermission('gita_daan_manage'),
+    async (req, res, next) => {
+      try {
+        const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+        const ids = Array.from(
+          new Set(rawIds.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0))
+        ).slice(0, 500);
+
+        if (ids.length === 0) {
+          return res.status(400).json({ error: 'Select at least one valid donation record to delete.' });
+        }
+
+        const del = await db.query(
+          'DELETE FROM gita_daan_donations WHERE id = ANY($1::int[]) RETURNING id, receipt_no',
+          [ids]
+        );
+
+        const deletedReceipts = del.rows.map((r) => r.receipt_no).filter(Boolean);
+        await logAudit(
+          db,
+          req.user,
+          'GITA_DAAN_BULK_DELETE',
+          'gita_daan_donations',
+          null,
+          `Bulk deleted ${del.rows.length} Gita Daan records (${deletedReceipts.slice(0, 10).join(', ')}${deletedReceipts.length > 10 ? '...' : ''})`
+        );
+
+        res.json({ ok: true, deletedCount: del.rows.length });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   router.delete(
     '/donations/:id',
     requirePermission('gita_daan_manage'),

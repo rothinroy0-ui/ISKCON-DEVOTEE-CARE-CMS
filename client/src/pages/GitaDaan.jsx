@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  FileText,
   HeartHandshake,
   IndianRupee,
   Loader2,
@@ -32,6 +33,7 @@ import {
   buildGitaDaanWhatsAppUrl,
   downloadGitaDaanReceiptPdf,
   exportGitaDaanExcel,
+  exportGitaDaanLedgerPdf,
 } from '../utils/gitaDaanReceipt';
 
 const STATUS_BADGES = {
@@ -60,6 +62,8 @@ export default function GitaDaan({ user }) {
   const [modeFilter, setModeFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [updatingId, setUpdatingId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // Share Modal
   const [shareOpen, setShareOpen] = useState(false);
@@ -91,6 +95,8 @@ export default function GitaDaan({ user }) {
       setConfigForm(res.config || {});
       setItems(res.items || []);
       setDonations(res.donations || []);
+      const visibleIds = new Set((res.donations || []).map((d) => d.id));
+      setSelectedIds((prev) => prev.filter((id) => visibleIds.has(id)));
       setSummary(res.summary || {});
       setLanguageBreakdown(res.languageBreakdown || []);
     } catch (err) {
@@ -138,17 +144,81 @@ export default function GitaDaan({ user }) {
     const ok = await confirm({
       title: 'Delete Gita Daan Record?',
       message: `Are you sure you want to permanently delete ${donation.receipt_no} (${donation.donor_name}, ₹${donation.total_amount})?`,
-      confirmLabel: 'Delete Record',
+      confirmText: 'Delete Record',
       variant: 'danger',
     });
     if (!ok) return;
     try {
       await apiRequest(`/api/gita-daan/donations/${donation.id}`, { method: 'DELETE' });
       toast.success('Donation record deleted');
+      setSelectedIds((prev) => prev.filter((id) => id !== donation.id));
       loadOverview();
     } catch (err) {
       toast.error(err.message || 'Failed to delete record');
     }
+  };
+
+  const selectedDonations = useMemo(() => {
+    const set = new Set(selectedIds);
+    return donations.filter((d) => set.has(d.id));
+  }, [donations, selectedIds]);
+
+  const allVisibleSelected =
+    donations.length > 0 && selectedDonations.length === donations.length;
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(donations.map((d) => d.id));
+    }
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedDonations.length === 0 || bulkDeleting) return;
+    const ok = await confirm({
+      title: `Delete ${selectedDonations.length} Gita Daan Records?`,
+      message: `This will permanently delete ${selectedDonations.length} selected donation record${selectedDonations.length === 1 ? '' : 's'} from the ledger.`,
+      confirmText: `Delete ${selectedDonations.length} Selected`,
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setBulkDeleting(true);
+    try {
+      const res = await apiRequest('/api/gita-daan/donations/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedDonations.map((d) => d.id) }),
+      });
+      toast.success(`Deleted ${res.deletedCount || selectedDonations.length} donation records`);
+      setSelectedIds([]);
+      loadOverview();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete selected records');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleExportPdf = () => {
+    const list = selectedDonations.length > 0 ? selectedDonations : donations;
+    if (list.length === 0) return;
+    const sub =
+      selectedDonations.length > 0
+        ? `Selected Gita Daan Records (${list.length})`
+        : `Filtered Gita Daan Ledger (${list.length})`;
+    exportGitaDaanLedgerPdf(list, config, { subtitle: sub });
+  };
+
+  const handleExportExcel = () => {
+    const list = selectedDonations.length > 0 ? selectedDonations : donations;
+    if (list.length === 0) return;
+    exportGitaDaanExcel(list);
   };
 
   const handleSaveConfig = async (e) => {
@@ -205,7 +275,7 @@ export default function GitaDaan({ user }) {
     const ok = await confirm({
       title: 'Delete Catalog Item?',
       message: `Remove "${item.title}" from the Gita Daan catalog? Existing donation records remain unaffected.`,
-      confirmLabel: 'Delete Item',
+      confirmText: 'Delete Item',
       variant: 'danger',
     });
     if (!ok) return;
@@ -457,23 +527,110 @@ export default function GitaDaan({ user }) {
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={() => exportGitaDaanExcel(donations)}
-              disabled={donations.length === 0}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Export Excel ({donations.length})
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={donations.length === 0}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700 disabled:opacity-50"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                {selectedDonations.length > 0
+                  ? `Export PDF (${selectedDonations.length} selected)`
+                  : `Export PDF (${donations.length})`}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={donations.length === 0}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                {selectedDonations.length > 0
+                  ? `Export Excel (${selectedDonations.length} selected)`
+                  : `Export Excel (${donations.length})`}
+              </button>
+            </div>
           </div>
+
+          {/* Selection Action Bar */}
+          {selectedDonations.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-300 bg-gradient-to-r from-orange-50 via-amber-50 to-white px-4 py-2.5 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <span className="rounded-full bg-orange-600 px-2.5 py-0.5 font-extrabold text-white">
+                  {selectedDonations.length} selected
+                </span>
+                <span className="font-bold text-slate-700">
+                  ₹
+                  {selectedDonations
+                    .reduce((sum, d) => sum + Number(d.total_amount || 0), 0)
+                    .toLocaleString('en-IN')}{' '}
+                  ·{' '}
+                  {selectedDonations.reduce((sum, d) => sum + Number(d.total_gitas || 0), 0)}{' '}
+                  Gitas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="font-bold text-slate-500 underline hover:text-slate-800"
+                >
+                  Clear selection
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  PDF ({selectedDonations.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Excel ({selectedDonations.length})
+                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={handleBulkDelete}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    {bulkDeleting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    Delete Selected ({selectedDonations.length})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Table */}
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] text-left text-xs">
+              <table className="w-full min-w-[1000px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
+                    <th className="w-10 px-3 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        aria-label="Select all donations"
+                        className="h-4 w-4 cursor-pointer rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                      />
+                    </th>
+                    <th className="w-14 px-2 py-3 text-center">S.No</th>
                     <th className="px-4 py-3">Receipt & Date</th>
                     <th className="px-4 py-3">Donor Details</th>
                     <th className="px-4 py-3">Gita Offerings</th>
@@ -486,21 +643,39 @@ export default function GitaDaan({ user }) {
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
                         Loading Gita Daan ledger...
                       </td>
                     </tr>
                   ) : donations.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
                         No Gita Daan donations recorded matching these filters yet.
                       </td>
                     </tr>
                   ) : (
-                    donations.map((d) => {
+                    donations.map((d, index) => {
                       const itemsArr = Array.isArray(d.items_json) ? d.items_json : [];
+                      const isSelected = selectedIds.includes(d.id);
                       return (
-                        <tr key={d.id} className="hover:bg-amber-50/30">
+                        <tr
+                          key={d.id}
+                          className={
+                            isSelected ? 'bg-orange-50/70' : 'hover:bg-amber-50/30'
+                          }
+                        >
+                          <td className="px-3 py-3 text-center align-top">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectOne(d.id)}
+                              aria-label={`Select ${d.receipt_no || d.donor_name}`}
+                              className="mt-0.5 h-4 w-4 cursor-pointer rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                            />
+                          </td>
+                          <td className="px-2 py-3 text-center align-top font-mono font-bold text-slate-500">
+                            {index + 1}
+                          </td>
                           <td className="px-4 py-3 align-top">
                             <p className="font-mono font-extrabold text-orange-800">
                               {d.receipt_no}

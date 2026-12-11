@@ -261,3 +261,151 @@ export async function exportGitaDaanExcel(donations = []) {
   const dateStr = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(wb, `ISKCON_Durgapur_Gita_Daan_${dateStr}.xlsx`);
 }
+
+export async function exportGitaDaanLedgerPdf(donations = [], config = {}, { subtitle = '' } = {}) {
+  const [{ jsPDF }, { default: autoTable }, logoData] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    loadLogoDataUrl(),
+  ]);
+
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 30;
+
+  doc.setFillColor(194, 65, 12);
+  doc.rect(0, 0, pageWidth, 6, 'F');
+
+  if (logoData) {
+    try {
+      doc.addImage(logoData, 'PNG', margin, 16, 40, 40);
+    } catch {
+      // skip if logo cannot render
+    }
+  }
+
+  const titleX = logoData ? margin + 50 : margin;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(154, 52, 18);
+  doc.text(`${config.templeName || 'ISKCON Durgapur (Radhapur)'} — Gita Daan Ledger`, titleX, 32);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(100, 116, 139);
+  const generatedStr = new Date().toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+  });
+  doc.text(
+    subtitle || `Bhagavad-gita Daan Donations Report · ${donations.length} record${donations.length === 1 ? '' : 's'}`,
+    titleX,
+    47
+  );
+  doc.text(`Generated: ${generatedStr}`, pageWidth - margin, 32, { align: 'right' });
+
+  const totalAmount = donations
+    .filter((d) => d.payment_status !== 'Cancelled')
+    .reduce((acc, d) => acc + Number(d.total_amount || 0), 0);
+  const verifiedAmount = donations
+    .filter((d) => d.payment_status === 'Verified')
+    .reduce((acc, d) => acc + Number(d.total_amount || 0), 0);
+  const totalGitas = donations
+    .filter((d) => d.payment_status !== 'Cancelled')
+    .reduce((acc, d) => acc + Number(d.total_gitas || 0), 0);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(21, 128, 61);
+  doc.text(
+    `Total Gitas: ${totalGitas.toLocaleString('en-IN')}   |   Total Amount: ${formatInr(totalAmount)}   |   Verified: ${formatInr(verifiedAmount)}`,
+    pageWidth - margin,
+    47,
+    { align: 'right' }
+  );
+
+  doc.setDrawColor(234, 88, 12);
+  doc.setLineWidth(1);
+  doc.line(margin, 62, pageWidth - margin, 62);
+
+  const body = donations.map((d, index) => {
+    const itemsArr = Array.isArray(d.items_json) ? d.items_json : [];
+    const itemsText = itemsArr
+      .map((it) => `${it.title}${it.category === 'pack' && it.language ? ` (${it.language})` : ''} x${it.quantity}`)
+      .join(', ');
+    const fullItems =
+      itemsText && Number(d.custom_amount) > 0
+        ? `${itemsText}, Custom ${formatInr(d.custom_amount)}`
+        : itemsText || (Number(d.custom_amount) > 0 ? `Custom ${formatInr(d.custom_amount)}` : '-');
+    const dateLabel = d.created_at
+      ? new Date(d.created_at).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          timeZone: 'Asia/Kolkata',
+        })
+      : '';
+    const paymentLabel = d.transaction_ref
+      ? `${d.payment_mode}\n${d.transaction_ref}`
+      : d.payment_mode || '-';
+
+    return [
+      String(index + 1),
+      `${d.receipt_no || ''}\n${dateLabel}`,
+      `${d.donor_name || ''}${d.donor_city ? `\n${d.donor_city}` : ''}`,
+      d.donor_phone || '',
+      d.preferred_language || '-',
+      fullItems,
+      String(d.total_gitas || 0),
+      formatInr(d.total_amount),
+      paymentLabel,
+      d.payment_status || '',
+    ];
+  });
+
+  autoTable(doc, {
+    startY: 72,
+    margin: { left: margin, right: margin, bottom: 32 },
+    head: [['S.No', 'Receipt / Date', 'Donor', 'Phone', 'Language', 'Offerings', 'Gitas', 'Amount', 'Payment / Ref', 'Status']],
+    body,
+    theme: 'grid',
+    headStyles: { fillColor: [194, 65, 12], textColor: 255, fontSize: 8.5, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 8, textColor: [30, 41, 59], valign: 'top' },
+    alternateRowStyles: { fillColor: [255, 251, 245] },
+    columnStyles: {
+      0: { cellWidth: 30, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 74 },
+      2: { cellWidth: 100 },
+      3: { cellWidth: 66 },
+      4: { cellWidth: 62 },
+      5: { cellWidth: 170 },
+      6: { cellWidth: 36, halign: 'center', fontStyle: 'bold' },
+      7: { cellWidth: 64, halign: 'right', fontStyle: 'bold' },
+      8: { cellWidth: 88 },
+      9: { cellWidth: 70 },
+    },
+    didDrawPage: () => {
+      const pageCount = doc.internal.getNumberOfPages();
+      const pageCurrent = doc.internal.getCurrentPageInfo().pageNumber;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `ISKCON Durgapur (Radhapur) — Gita Daan Ledger`,
+        margin,
+        pageHeight - 14
+      );
+      doc.text(`Page ${pageCurrent} of ${pageCount}`, pageWidth - margin, pageHeight - 14, {
+        align: 'right',
+      });
+    },
+  });
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  doc.save(`ISKCON_Durgapur_Gita_Daan_Ledger_${dateStr}.pdf`);
+}
