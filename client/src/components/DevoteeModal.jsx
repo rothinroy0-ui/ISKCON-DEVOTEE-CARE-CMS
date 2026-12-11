@@ -207,6 +207,22 @@ export default function DevoteeModal({
     }
   };
 
+  const saveAndVerifyAddress = async () => {
+    if (readOnly || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const nextForm = { ...form, is_verified: true };
+      setForm(nextForm);
+      await onSave(nextForm, devotee?.id);
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Failed to save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (readOnly) return;
@@ -344,14 +360,14 @@ export default function DevoteeModal({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Full Name *
+                Full Name {!profileLocked && '*'}
               </label>
               <input
-                required
+                required={!profileLocked}
                 type="text"
                 value={form.full_name}
                 onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
               />
             </div>
 
@@ -369,14 +385,14 @@ export default function DevoteeModal({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Date of Birth *
+                Date of Birth {!profileLocked && '*'}
               </label>
               <input
-                required
-                type="date"
-                value={form.dob}
+                required={!profileLocked}
+                type={profileLocked ? 'text' : 'date'}
+                value={profileLocked ? form.dob || devotee?.dob || '—' : form.dob}
                 onChange={(e) => setForm({ ...form, dob: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
               />
             </div>
 
@@ -436,14 +452,14 @@ export default function DevoteeModal({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Contact No *
+                Contact No {!profileLocked && '*'}
               </label>
               <input
-                required
+                required={!profileLocked}
                 type="text"
                 value={form.contact_no}
                 onChange={(e) => setForm({ ...form, contact_no: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
               />
             </div>
 
@@ -536,10 +552,14 @@ export default function DevoteeModal({
                 First Initiation Date
               </label>
               <input
-                type="date"
-                value={form.first_initiation_date}
+                type={profileLocked ? 'text' : 'date'}
+                value={
+                  profileLocked
+                    ? form.first_initiation_date || devotee?.first_initiation_date || '—'
+                    : form.first_initiation_date
+                }
                 onChange={(e) => setForm({ ...form, first_initiation_date: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
               />
             </div>
 
@@ -548,10 +568,14 @@ export default function DevoteeModal({
                 Anniversary Date
               </label>
               <input
-                type="date"
-                value={form.anniversary_date}
+                type={profileLocked ? 'text' : 'date'}
+                value={
+                  profileLocked
+                    ? form.anniversary_date || devotee?.anniversary_date || '—'
+                    : form.anniversary_date
+                }
                 onChange={(e) => setForm({ ...form, anniversary_date: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
               />
             </div>
           </div>
@@ -648,23 +672,36 @@ export default function DevoteeModal({
             </div>
 
             {devotee && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Verification Status
-                </label>
-                <select
-                  value={form.is_verified ? 'verified' : 'unverified'}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      is_verified: e.target.value === 'verified',
-                    })
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="verified">Verified</option>
-                  <option value="unverified">Unverified</option>
-                </select>
+              <div className="flex flex-col justify-end gap-2">
+                {addressOnly && !readOnly ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={saveAndVerifyAddress}
+                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    ✓ {saving ? 'Saving...' : 'Verified & Save'}
+                  </button>
+                ) : (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Verification Status
+                    </label>
+                    <select
+                      value={form.is_verified ? 'verified' : 'unverified'}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          is_verified: e.target.value === 'verified',
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="verified">Verified</option>
+                      <option value="unverified">Unverified</option>
+                    </select>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -682,9 +719,17 @@ export default function DevoteeModal({
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                className={`rounded-xl px-5 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50 ${
+                  addressOnly
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
               >
-                {saving ? '...' : t.save}
+                {saving
+                  ? '...'
+                  : addressOnly
+                  ? 'Verify & Save Address'
+                  : t.save}
               </button>
             )}
           </div>
