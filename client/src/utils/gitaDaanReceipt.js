@@ -85,43 +85,30 @@ export async function downloadGitaDaanReceiptPdf(donation, config = {}) {
   doc.line(margin, 90, pageWidth - margin, 90);
 
   // Donor Info Card
+  const hasCity = Boolean(String(donation.donor_city || '').trim());
+  const cardHeight = hasCity ? 88 : 74;
   doc.setFillColor(255, 247, 237);
-  doc.roundedRect(margin, 106, pageWidth - margin * 2, 104, 6, 6, 'F');
+  doc.roundedRect(margin, 106, pageWidth - margin * 2, cardHeight, 6, 6, 'F');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(154, 52, 18);
-  doc.text('DONOR & SANKALPA DETAILS', margin + 14, 124);
+  doc.text('DONOR DETAILS', margin + 14, 124);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(30, 41, 59);
   doc.text(`Donor Name: ${donation.donor_name || '-'}`, margin + 14, 144);
   doc.text(`Mobile: ${donation.donor_phone || '-'}`, margin + 14, 160);
-  doc.text(`Email: ${donation.donor_email || '-'}`, margin + 14, 176);
-  doc.text(`City: ${donation.donor_city || '-'}`, margin + 14, 192);
+  if (hasCity) {
+    doc.text(`City: ${donation.donor_city}`, margin + 14, 176);
+  }
 
   const rightColX = pageWidth / 2 + 10;
   doc.text(`Payment Mode: ${donation.payment_mode || '-'}`, rightColX, 144);
   doc.text(`UTR / Ref No: ${donation.transaction_ref || '-'}`, rightColX, 160);
-  doc.text(`Gotra: ${donation.gotra || '-'}`, rightColX, 176);
-  doc.text(`PAN (80G): ${donation.donor_pan || '-'}`, rightColX, 192);
 
-  let yPos = 224;
-  if (donation.preferred_language) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Preferred Language: ${donation.preferred_language}`, margin, yPos);
-    yPos += 16;
-  }
-  if (donation.sankalpa_purpose) {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Sankalpa: ${donation.sankalpa_purpose}`, margin, yPos);
-    yPos += 18;
-  }
+  const yPos = 106 + cardHeight + 16;
 
   // Itemized Table
   const items = Array.isArray(donation.items_json) ? donation.items_json : [];
