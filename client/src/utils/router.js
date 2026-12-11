@@ -29,7 +29,6 @@ export const KNOWN_PAGES = new Set([
   'reports',
   'users',
   'temple-devotees',
-  'gita-daan',
   'public-gita-daan',
 ]);
 
@@ -213,8 +212,6 @@ export function canAccessPage(user, page) {
       return hasPermission(user, 'users');
     case 'temple-devotees':
       return user?.role === 'admin';
-    case 'gita-daan':
-      return hasPermission(user, 'gita_daan');
     case 'public-gita-daan':
       return true;
     default:
