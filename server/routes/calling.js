@@ -817,6 +817,17 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
                 p.gift_status,
                 p.delivery_method,
                 d.dob,
+                COALESCE(
+                  NULLIF(TRIM(d.anniversary_date), ''),
+                  (
+                    SELECT c.anniversary_date
+                      FROM devotee_couples c
+                     WHERE (c.primary_devotee_id = d.id OR c.spouse_devotee_id = d.id)
+                       AND c.status = 'Active'
+                     ORDER BY c.updated_at DESC
+                     LIMIT 1
+                  )
+                ) AS anniversary_date,
                 d.upload_your_passport_size_photo,
                 COALESCE(d.is_verified, FALSE) AS is_verified,
                 d.verified_at,
@@ -841,6 +852,8 @@ function createCallingRoutes(db, { requireAuth, requirePermission } = {}) {
         parcels: result.rows.map((r) => ({
           ...r,
           photo_url: normalizePhotoUrl(r.upload_your_passport_size_photo),
+          dob_iso: formatDobToIso(r.dob),
+          anniversary_iso: formatDobToIso(r.anniversary_date),
         })),
       });
     } catch (err) {

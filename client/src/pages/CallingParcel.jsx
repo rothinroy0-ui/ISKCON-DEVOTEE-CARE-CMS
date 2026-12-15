@@ -13,6 +13,9 @@ import {
   X,
   CopyCheck,
   Info,
+  Cake,
+  Heart,
+  Layers,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
@@ -91,6 +94,34 @@ function fmtShortDate(raw) {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+function getParcelCelebrationType(p) {
+  const occasion = String(p?.occasion || '').toLowerCase();
+  const category = String(p?.parcel_category || '').toLowerCase();
+  if (category.includes('anniv') || occasion.includes('anniv')) return 'anniversary';
+  if (category.includes('birth') || occasion.includes('birth') || occasion.includes('bday')) {
+    return 'birthday';
+  }
+  if (!p?.dob && p?.anniversary_date) return 'anniversary';
+  if (p?.dob) return 'birthday';
+  return 'other';
+}
+
+function getCelebrationDate(p, celebrationFilter) {
+  if (celebrationFilter === 'anniversary') return p?.anniversary_date || '';
+  if (celebrationFilter === 'birthday') return p?.dob || '';
+  const type = getParcelCelebrationType(p);
+  if (type === 'anniversary') return p?.anniversary_date || '';
+  if (type === 'birthday') return p?.dob || '';
+  return p?.dob || p?.anniversary_date || '';
+}
+
+function getCelebrationLabel(p) {
+  const type = getParcelCelebrationType(p);
+  if (type === 'anniversary') return 'Anniversary';
+  if (type === 'birthday') return 'Birthday';
+  return p?.parcel_category || 'Regular';
+}
+
 export default function CallingParcel({ user, fixedTab }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -99,7 +130,6 @@ export default function CallingParcel({ user, fixedTab }) {
 
   const [parcels, setParcels] = useState([]);
   const [users, setUsers] = useState([]);
-  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -109,6 +139,7 @@ export default function CallingParcel({ user, fixedTab }) {
     if (!fixedTab) setInternalTab(next);
   };
   const [completionFilter, setCompletionFilter] = useState('pending');
+  const [celebrationFilter, setCelebrationFilter] = useState('all');
   const [deliveryStatusFilter, setDeliveryStatusFilter] = useState('all');
   const [monthFilter, setMonthFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
@@ -162,13 +193,11 @@ export default function CallingParcel({ user, fixedTab }) {
     setLoading(true);
     setError('');
     try {
-      const [pRes, sRes, uRes] = await Promise.allSettled([
+      const [pRes, uRes] = await Promise.allSettled([
         apiRequest('/api/calling/parcel/list', { cache: false }),
-        apiRequest('/api/calling/parcel/summary', { cache: false }),
         isAdmin ? apiRequest('/api/users', { cache: true }) : Promise.resolve({ users: [] }),
       ]);
       setParcels(pRes.status === 'fulfilled' ? pRes.value.parcels || [] : []);
-      setSummary(sRes.status === 'fulfilled' ? sRes.value.summary : null);
       setUsers(uRes.status === 'fulfilled' ? uRes.value.users || [] : []);
     } catch (err) {
       setError(err.message || 'Failed to load parcel calling data');
@@ -184,30 +213,88 @@ export default function CallingParcel({ user, fixedTab }) {
     return () => window.removeEventListener('cms:parcel-updated', onParcelUpdated);
   }, []);
 
+  const tabParcels = useMemo(
+    () => parcels.filter((p) => p.calling_type === tab),
+    [parcels, tab]
+  );
+
+  const birthdayParcels = useMemo(
+    () => tabParcels.filter((p) => getParcelCelebrationType(p) === 'birthday'),
+    [tabParcels]
+  );
+
+  const anniversaryParcels = useMemo(
+    () => tabParcels.filter((p) => getParcelCelebrationType(p) === 'anniversary'),
+    [tabParcels]
+  );
+
+  const activeCelebrationParcels = useMemo(() => {
+    if (celebrationFilter === 'birthday') return birthdayParcels;
+    if (celebrationFilter === 'anniversary') return anniversaryParcels;
+    return tabParcels;
+  }, [tabParcels, birthdayParcels, anniversaryParcels, celebrationFilter]);
+
+  const allTotalCount = tabParcels.length;
+  const allCompletedCount = useMemo(
+    () => tabParcels.filter((p) => Boolean(p.is_completed)).length,
+    [tabParcels]
+  );
+  const allPendingCount = useMemo(
+    () => tabParcels.filter((p) => !p.is_completed).length,
+    [tabParcels]
+  );
+
+  const birthdayTotalCount = birthdayParcels.length;
+  const birthdayCompletedCount = useMemo(
+    () => birthdayParcels.filter((p) => Boolean(p.is_completed)).length,
+    [birthdayParcels]
+  );
+  const birthdayPendingCount = useMemo(
+    () => birthdayParcels.filter((p) => !p.is_completed).length,
+    [birthdayParcels]
+  );
+
+  const anniversaryTotalCount = anniversaryParcels.length;
+  const anniversaryCompletedCount = useMemo(
+    () => anniversaryParcels.filter((p) => Boolean(p.is_completed)).length,
+    [anniversaryParcels]
+  );
+  const anniversaryPendingCount = useMemo(
+    () => anniversaryParcels.filter((p) => !p.is_completed).length,
+    [anniversaryParcels]
+  );
+
+  const totalCallsCount = activeCelebrationParcels.length;
+  const totalCompletedCount = useMemo(
+    () => activeCelebrationParcels.filter((p) => Boolean(p.is_completed)).length,
+    [activeCelebrationParcels]
+  );
+  const totalPendingCount = useMemo(
+    () => activeCelebrationParcels.filter((p) => !p.is_completed).length,
+    [activeCelebrationParcels]
+  );
+
   const cities = useMemo(() => {
     const c = new Set();
-    parcels.forEach((p) => {
-      if (p.calling_type !== tab) return;
+    activeCelebrationParcels.forEach((p) => {
       const city = String(p.town_city || '').trim();
       if (city) c.add(city);
     });
     return Array.from(c).sort((a, b) => a.localeCompare(b));
-  }, [parcels, tab]);
+  }, [activeCelebrationParcels]);
 
   const monthOptions = useMemo(() => {
     const map = new Map();
-    parcels.forEach((p) => {
-      if (p.calling_type !== tab) return;
+    activeCelebrationParcels.forEach((p) => {
       const info = getParcelMonthInfo(p);
       if (info.key && !map.has(info.key)) map.set(info.key, info.label);
     });
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [parcels, tab]);
+  }, [activeCelebrationParcels]);
 
   const duplicateGroups = useMemo(() => {
     const map = new Map();
-    for (const p of parcels) {
-      if (p.calling_type !== tab) continue;
+    for (const p of activeCelebrationParcels) {
       const digits = String(p.contact_no || '').replace(/\D/g, '');
       const phoneKey = digits.length >= 10 ? digits.slice(-10) : '';
       const nameKey = String(p.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -219,7 +306,7 @@ export default function CallingParcel({ user, fixedTab }) {
     return Array.from(map.entries())
       .filter(([, items]) => items.length > 1)
       .map(([key, items]) => ({ key, items }));
-  }, [parcels, tab]);
+  }, [activeCelebrationParcels]);
 
   const totalDuplicateExtras = useMemo(
     () => duplicateGroups.reduce((sum, g) => sum + (g.items.length - 1), 0),
@@ -245,8 +332,7 @@ export default function CallingParcel({ user, fixedTab }) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return parcels.filter((p) => {
-      if (p.calling_type !== tab) return false;
+    return activeCelebrationParcels.filter((p) => {
       const monthInfo = getParcelMonthInfo(p);
       if (monthFilter !== 'all' && monthInfo.key !== monthFilter) return false;
       const actRaw = getParcelActivityTimestamp(p);
@@ -265,6 +351,8 @@ export default function CallingParcel({ user, fixedTab }) {
       }
       if (cityFilter !== 'all' && String(p.town_city || '').trim() !== cityFilter) return false;
       if (!q) return true;
+      const celebrationLabel = getCelebrationLabel(p);
+      const celebrationDate = getCelebrationDate(p, celebrationFilter);
       const haystack = [
         p.parcel_code,
         p.full_name,
@@ -274,6 +362,10 @@ export default function CallingParcel({ user, fixedTab }) {
         p.full_address,
         p.parcel_category,
         p.occasion,
+        celebrationLabel,
+        celebrationDate,
+        p.dob,
+        p.anniversary_date,
         p.workflow_status,
         p.assigned_to_name,
         p.completed_by_name,
@@ -287,7 +379,7 @@ export default function CallingParcel({ user, fixedTab }) {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [parcels, tab, search, monthFilter, dateFilter, completionFilter, deliveryStatusFilter, cityFilter]);
+  }, [activeCelebrationParcels, search, monthFilter, dateFilter, completionFilter, deliveryStatusFilter, cityFilter, celebrationFilter]);
 
   const openLog = (p) => {
     setLogModal(p);
@@ -505,10 +597,17 @@ export default function CallingParcel({ user, fixedTab }) {
   };
 
   const exportCsv = () => {
+    const dateHeader =
+      celebrationFilter === 'anniversary'
+        ? 'Anniversary Date'
+        : celebrationFilter === 'birthday'
+        ? 'Date of Birth'
+        : 'Birthday / Anniversary Date';
     const headers = [
       'Type',
+      'Celebration',
       'Name',
-      'Date of Birth',
+      dateHeader,
       'Phone',
       'City',
       'Delivery Status',
@@ -523,8 +622,9 @@ export default function CallingParcel({ user, fixedTab }) {
       lines.push(
         [
           p.calling_type,
+          getCelebrationLabel(p),
           p.full_name,
-          p.dob || '',
+          getCelebrationDate(p, celebrationFilter),
           p.contact_no,
           p.town_city,
           parcelDisplayStatus(p),
@@ -541,7 +641,8 @@ export default function CallingParcel({ user, fixedTab }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ISKCON_${tab.replace('-', '_')}_${new Date().toISOString().slice(0, 10)}.csv`;
+    const celSuffix = celebrationFilter === 'all' ? '' : `_${celebrationFilter}`;
+    a.download = `ISKCON_${tab.replace('-', '_')}${celSuffix}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -618,23 +719,36 @@ export default function CallingParcel({ user, fixedTab }) {
 
   const exportPdf = async () => {
     try {
+      const celebrationLabel =
+        celebrationFilter === 'anniversary'
+          ? 'Anniversary'
+          : celebrationFilter === 'birthday'
+          ? 'Birthday'
+          : 'All Celebrations';
+      const dateHead =
+        celebrationFilter === 'anniversary'
+          ? 'ANNIVERSARY DATE'
+          : celebrationFilter === 'birthday'
+          ? 'DATE OF BIRTH'
+          : 'DOB / ANNIVERSARY';
       await exportStandardReportPdf({
-        reportTitle: `Parcel ${tab} Report`,
+        reportTitle: `Parcel ${tab} Report (${celebrationLabel})`,
         subtitle: `Parcel ${tab} List · ${filtered.length} parcel(s)`,
-        leftMeta: `CALLING TAB: ${tab.toUpperCase()}`,
+        leftMeta: `CALLING TAB: ${tab.toUpperCase()} (${celebrationLabel.toUpperCase()})`,
         rightMeta: `RECORDS: ${filtered.length}`,
-        head: ['S.NO.', 'NAME', 'DATE OF BIRTH', 'PHONE', 'CITY', 'DELIVERY STATUS', 'CALL', 'CALLS'],
+        head: ['S.NO.', 'NAME', 'CELEBRATION', dateHead, 'PHONE', 'CITY', 'DELIVERY STATUS', 'CALL', 'CALLS'],
         body: filtered.map((p, idx) => [
           String(idx + 1),
           p.full_name || '',
-          p.dob || '',
+          getCelebrationLabel(p),
+          getCelebrationDate(p, celebrationFilter),
           p.contact_no || '',
           p.town_city || '',
           parcelDisplayStatus(p),
           p.is_completed ? 'Yes' : 'No',
           String(p.call_count || 0),
         ]),
-        filename: `ISKCON_Parcel_${tab}_${new Date().toISOString().slice(0, 10)}.pdf`,
+        filename: `ISKCON_Parcel_${tab}_${celebrationLabel.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.pdf`,
         accent: 'green',
         orientation: 'portrait',
         footerLabel: `ISKCON Radhapur Devotee Care · Parcel ${tab} Report`,
@@ -689,10 +803,16 @@ export default function CallingParcel({ user, fixedTab }) {
             Total Number of Calls
           </p>
           <p className="mt-1 text-3xl font-extrabold text-indigo-800">
-            {tab === 'Post-Calling'
-              ? (summary?.post_called ?? 0) + (summary?.post_pending ?? 0)
-              : (summary?.pre_called ?? 0) + (summary?.pre_pending ?? 0)}
+            {totalCallsCount}
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-indigo-700/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/80 px-2 py-0.5 text-amber-900">
+              <Cake className="h-3 w-3" /> Birthday: {birthdayTotalCount}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 px-2 py-0.5 text-rose-700">
+              <Heart className="h-3 w-3" /> Anniversary: {anniversaryTotalCount}
+            </span>
+          </div>
         </button>
         <button
           type="button"
@@ -711,8 +831,16 @@ export default function CallingParcel({ user, fixedTab }) {
             {tab === 'Post-Calling' ? 'Post-Calling Called (Yes)' : 'Pre-Calling Called (Yes)'}
           </p>
           <p className="mt-1 text-3xl font-extrabold text-emerald-700">
-            {tab === 'Post-Calling' ? (summary?.post_called ?? 0) : (summary?.pre_called ?? 0)}
+            {totalCompletedCount}
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-emerald-700/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/80 px-2 py-0.5">
+              <Cake className="h-3 w-3" /> Birthday: {birthdayCompletedCount}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 px-2 py-0.5 text-rose-700">
+              <Heart className="h-3 w-3" /> Anniversary: {anniversaryCompletedCount}
+            </span>
+          </div>
         </button>
         <button
           type="button"
@@ -731,8 +859,130 @@ export default function CallingParcel({ user, fixedTab }) {
             {tab === 'Post-Calling' ? 'Post-Calling Pending (No)' : 'Pre-Calling Pending (No)'}
           </p>
           <p className="mt-1 text-3xl font-extrabold text-rose-700">
-            {tab === 'Post-Calling' ? (summary?.post_pending ?? 0) : (summary?.pre_pending ?? 0)}
+            {totalPendingCount}
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-rose-700/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/80 px-2 py-0.5 text-amber-900">
+              <Cake className="h-3 w-3" /> Birthday Pending: {birthdayPendingCount}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 px-2 py-0.5 text-rose-800">
+              <Heart className="h-3 w-3" /> Anniversary: {anniversaryPendingCount}
+            </span>
+          </div>
+        </button>
+      </div>
+
+      {/* Celebration Tabs (Tablet Switcher): All | Birthday | Anniversary */}
+      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => {
+            setCelebrationFilter('all');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-left transition active:scale-[0.99] ${
+            celebrationFilter === 'all'
+              ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+              : 'bg-indigo-50/60 text-indigo-900 hover:bg-indigo-100/70'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Layers className="h-5 w-5 shrink-0" />
+            <div>
+              <p className="text-xs font-extrabold sm:text-sm">All Calls</p>
+              <p
+                className={`text-[11px] font-medium ${
+                  celebrationFilter === 'all' ? 'text-indigo-50' : 'text-indigo-700'
+                }`}
+              >
+                Pending: {allPendingCount} · Total: {allTotalCount}
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+              celebrationFilter === 'all'
+                ? 'bg-white/25 text-white'
+                : 'bg-indigo-200/70 text-indigo-950'
+            }`}
+          >
+            {allPendingCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCelebrationFilter('birthday');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-left transition active:scale-[0.99] ${
+            celebrationFilter === 'birthday'
+              ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm'
+              : 'bg-amber-50/60 text-amber-900 hover:bg-amber-100/70'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Cake className="h-5 w-5 shrink-0" />
+            <div>
+              <p className="text-xs font-extrabold sm:text-sm">Birthday Calls</p>
+              <p
+                className={`text-[11px] font-medium ${
+                  celebrationFilter === 'birthday' ? 'text-amber-50' : 'text-amber-700'
+                }`}
+              >
+                Pending: {birthdayPendingCount} · Total: {birthdayTotalCount}
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+              celebrationFilter === 'birthday'
+                ? 'bg-white/25 text-white'
+                : 'bg-amber-200/70 text-amber-950'
+            }`}
+          >
+            {birthdayPendingCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCelebrationFilter('anniversary');
+            setSelectedIds(new Set());
+            setVisibleCount(60);
+          }}
+          className={`flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-left transition active:scale-[0.99] ${
+            celebrationFilter === 'anniversary'
+              ? 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-sm'
+              : 'bg-rose-50/60 text-rose-900 hover:bg-rose-100/70'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Heart className="h-5 w-5 shrink-0" />
+            <div>
+              <p className="text-xs font-extrabold sm:text-sm">Anniversary Calls</p>
+              <p
+                className={`text-[11px] font-medium ${
+                  celebrationFilter === 'anniversary' ? 'text-rose-50' : 'text-rose-700'
+                }`}
+              >
+                Pending: {anniversaryPendingCount} · Total: {anniversaryTotalCount}
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+              celebrationFilter === 'anniversary'
+                ? 'bg-white/25 text-white'
+                : 'bg-rose-200/70 text-rose-950'
+            }`}
+          >
+            {anniversaryPendingCount}
+          </span>
         </button>
       </div>
 
@@ -915,7 +1165,13 @@ export default function CallingParcel({ user, fixedTab }) {
                   </th>
                   <th className="w-12 px-2 py-3">SL NO</th>
                   <th className="px-3 py-3">Name</th>
-                  <th className="px-3 py-3">Date of Birth</th>
+                  <th className="px-3 py-3">
+                    {celebrationFilter === 'anniversary'
+                      ? 'Anniversary Date'
+                      : celebrationFilter === 'birthday'
+                      ? 'Date of Birth'
+                      : 'Birthday / Anniversary'}
+                  </th>
                   <th className="px-3 py-3">Month & Seva</th>
                   <th className="px-3 py-3">Phone</th>
                   <th className="px-3 py-3">City / Address</th>
@@ -976,7 +1232,30 @@ export default function CallingParcel({ user, fixedTab }) {
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700">
-                      {p.dob || '—'}
+                      {(() => {
+                        const celType = getParcelCelebrationType(p);
+                        const celDate = getCelebrationDate(p, celebrationFilter);
+                        return (
+                          <div>
+                            {celType === 'anniversary' ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
+                                <Heart className="h-2.5 w-2.5" /> Anniversary
+                              </span>
+                            ) : celType === 'birthday' ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">
+                                <Cake className="h-2.5 w-2.5" /> Birthday
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {p.parcel_category || 'Regular'}
+                              </span>
+                            )}
+                            <span className="mt-1 block font-medium text-slate-700">
+                              {celDate || '—'}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-3 text-xs">
                       <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
