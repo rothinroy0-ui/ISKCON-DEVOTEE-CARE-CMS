@@ -19,6 +19,7 @@ const { ensureSmartDeliverySchema } = require('./smartDeliveryMigration');
 const { ensureDevoteeSecuritySchema } = require('./devoteeSecurityMigration');
 const { ensureDevoteeRelationshipSchema } = require('./devoteeRelationshipMigration');
 const { ensureGitaDaanSchema } = require('./gitaDaanMigration');
+const { ensureIdCardSchema } = require('./idCardMigration');
 const { warmDevoteeCache } = require('./devoteeCache');
 const { createAuthMiddleware } = require('./auth');
 const createAuthRoutes = require('./routes/auth');
@@ -86,6 +87,9 @@ async function createApp() {
       ),
       ensureGitaDaanSchema(db).catch((err) =>
         console.error('GitaDaan migration warning:', err?.message)
+      ),
+      ensureIdCardSchema(db).catch((err) =>
+        console.error('IdCard migration warning:', err?.message)
       ),
     ]);
   }

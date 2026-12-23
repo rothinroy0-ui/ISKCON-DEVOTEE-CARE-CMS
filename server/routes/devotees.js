@@ -12,6 +12,7 @@ const { ensureSpousePhotoSchema } = require('../spousePhotoMigration');
 const { ensureLocationSchema } = require('../locationMigration');
 const { ensureDevoteeSecuritySchema } = require('../devoteeSecurityMigration');
 const { ensureDevoteeRelationshipSchema } = require('../devoteeRelationshipMigration');
+const { ensureIdCardSchema } = require('../idCardMigration');
 const { syncParcelCallingForStatus } = require('../callingMigration');
 const { normalizePhotoUrl } = require('../utils/photo');
 
@@ -29,6 +30,17 @@ function ensureLocationSchemaOnce(db) {
 function cleanText(value) {
   const text = String(value ?? '').trim();
   return text || null;
+}
+
+function parseIdCardIssueDate(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    return `${s}T12:00:00.000Z`;
+  }
+  const dt = new Date(s);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.toISOString();
 }
 
 function formatWhatsAppNumber(raw) {
@@ -202,6 +214,11 @@ function enrichDevotee(row, wishedMap, refDate, removedMap = new Map(), parcelMa
     anniversary_parcel_created: Boolean(anniversary_parcel_created),
     anniversary_parcel_delivered: Boolean(anniversary_parcel_delivered),
     removed_categories: removedMap.get(row.id) || [],
+    id_card_issued: Boolean(row.id_card_issued),
+    id_card_issued_at: row.id_card_issued_at || null,
+    id_card_issued_by: row.id_card_issued_by || null,
+    id_card_issued_by_name: row.id_card_issued_by_name || null,
+    id_card_remarks: row.id_card_remarks || '',
   };
 }
 
@@ -229,6 +246,7 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
           ensureSpousePhotoSchema(db),
           ensureDevoteeSecuritySchema(db),
           ensureDevoteeRelationshipSchema(db),
+          ensureIdCardSchema(db),
           db.query(
             `ALTER TABLE devotee_data ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'`
           ),
@@ -2888,6 +2906,144 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
       next(err);
     }
   });
+
+  // ── ID Card Issuance Tracking ─────────────────────────────────────────────
+  router.put(
+    '/:id/id-card',
+    requirePermission('reports', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const targetId = Number(req.params.id);
+        if (!Number.isInteger(targetId) || targetId <= 0) {
+          return res.status(400).json({ error: 'Invalid devotee id' });
+        }
+
+        const existingRes = await db.query(
+          'SELECT id, devotee_id, full_name FROM devotee_data WHERE id = $1 AND deleted_at IS NULL',
+          [targetId]
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          return res.status(404).json({ error: 'Devotee not found' });
+        }
+
+        const { issued, issued_at, remarks } = req.body || {};
+        const nextIssued = Boolean(issued);
+        const cleanRemarks = cleanText(remarks);
+        const parsedDate = nextIssued ? parseIdCardIssueDate(issued_at) : null;
+
+        if (nextIssued && issued_at && !parsedDate) {
+          return res.status(400).json({ error: 'Invalid issue date' });
+        }
+
+        const actorName = req.user?.name || req.user?.username || 'Staff';
+        const updatedRes = await db.query(
+          `UPDATE devotee_data
+              SET id_card_issued = $1::boolean,
+                  id_card_issued_at = CASE
+                    WHEN $1::boolean THEN COALESCE($2::timestamptz, NOW())
+                    ELSE NULL
+                  END,
+                  id_card_issued_by = CASE
+                    WHEN $1::boolean THEN $3::integer
+                    ELSE NULL
+                  END,
+                  id_card_issued_by_name = CASE
+                    WHEN $1::boolean THEN $4::text
+                    ELSE NULL
+                  END,
+                  id_card_remarks = $5
+            WHERE id = $6 AND deleted_at IS NULL
+            RETURNING *`,
+          [nextIssued, parsedDate, req.user?.id || null, actorName, cleanRemarks, targetId]
+        );
+
+        invalidateDevoteeCache();
+        const updated = updatedRes.rows[0];
+        await logAudit(
+          db,
+          req.user,
+          'ID_CARD_STATUS',
+          'devotee_data',
+          targetId,
+          `Marked ID Card as ${nextIssued ? 'Issued' : 'Pending'} for ${existing.full_name} (${existing.devotee_id || `#${targetId}`})${cleanRemarks ? ` — ${cleanRemarks}` : ''}`
+        );
+
+        const refDate = getLocalToday();
+        const wishedSet = await getWishedSet(refDate.getFullYear());
+        res.json({ ok: true, devotee: enrichDevotee(updated, wishedSet, refDate) });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/id-card/bulk',
+    requirePermission('reports', 'devotees_edit'),
+    async (req, res, next) => {
+      try {
+        const { ids, issued, issued_at, remarks } = req.body || {};
+        const cleanIds = Array.isArray(ids)
+          ? [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+          : [];
+        if (cleanIds.length === 0) {
+          return res.status(400).json({ error: 'Please select at least one devotee record' });
+        }
+
+        const nextIssued = Boolean(issued);
+        const cleanRemarks = cleanText(remarks);
+        const parsedDate = nextIssued ? parseIdCardIssueDate(issued_at) : null;
+        if (nextIssued && issued_at && !parsedDate) {
+          return res.status(400).json({ error: 'Invalid issue date' });
+        }
+
+        const actorName = req.user?.name || req.user?.username || 'Staff';
+        const upd = await db.query(
+          `UPDATE devotee_data
+              SET id_card_issued = $1::boolean,
+                  id_card_issued_at = CASE
+                    WHEN $1::boolean THEN COALESCE($2::timestamptz, NOW())
+                    ELSE NULL
+                  END,
+                  id_card_issued_by = CASE
+                    WHEN $1::boolean THEN $3::integer
+                    ELSE NULL
+                  END,
+                  id_card_issued_by_name = CASE
+                    WHEN $1::boolean THEN $4::text
+                    ELSE NULL
+                  END,
+                  id_card_remarks = CASE
+                    WHEN $5::text IS NOT NULL THEN $5::text
+                    WHEN NOT $1::boolean THEN NULL
+                    ELSE id_card_remarks
+                  END
+            WHERE id = ANY($6::int[]) AND deleted_at IS NULL
+            RETURNING id, id_card_issued, id_card_issued_at, id_card_issued_by, id_card_issued_by_name, id_card_remarks`,
+          [nextIssued, parsedDate, req.user?.id || null, actorName, cleanRemarks, cleanIds]
+        );
+
+        invalidateDevoteeCache();
+        await logAudit(
+          db,
+          req.user,
+          'BULK_ID_CARD_STATUS',
+          'devotee_data',
+          null,
+          `Bulk marked ${upd.rowCount} devotee ID card(s) as ${nextIssued ? 'Issued' : 'Pending'}${cleanRemarks ? ` — ${cleanRemarks}` : ''}`
+        );
+
+        res.json({
+          ok: true,
+          updatedCount: upd.rowCount,
+          rows: upd.rows,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   return router;
 }

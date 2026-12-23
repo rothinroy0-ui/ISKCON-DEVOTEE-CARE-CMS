@@ -27,7 +27,7 @@ export const PERMISSION_OPTIONS = [
   { key: 'calling_management', group: 'Calling Seva', label: 'Calling Admin (Assign & Remove)', desc: 'Assign callers and remove calling queue entries' },
 
   // Reports
-  { key: 'reports', group: 'Reports', label: 'Reports Center', desc: 'Generate & export Birthday, Anniversary, Parcel, Calling & Devotee reports' },
+  { key: 'reports', group: 'Reports', label: 'Reports Center', desc: 'Generate & export Birthday, Anniversary, Parcel, Calling, Devotee & ID Card Issue reports' },
 
   // Seva Care
   { key: 'seva_manage', group: 'Seva Care', label: 'Seva Care (Admin)', desc: 'Assign, reassign, cancel & report on sevas' },
