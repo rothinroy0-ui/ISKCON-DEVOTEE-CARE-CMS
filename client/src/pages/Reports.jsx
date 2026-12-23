@@ -18,12 +18,14 @@ import {
   Pencil,
   CheckSquare,
   Square,
+  Layers,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useToast } from '../components/Toast';
 import { useImagePreview } from '../components/ImagePreviewModal';
 import VerifiedBadge from '../components/VerifiedBadge';
 import IdCardIssueModal from '../components/IdCardIssueModal';
+import BulkIdCardModal from '../components/BulkIdCardModal';
 import { hasPermission } from '../utils/permissions';
 import {
   exportCelebrationPdf,
@@ -171,6 +173,7 @@ export default function Reports({ user }) {
   const [idCardReadiness, setIdCardReadiness] = useState('all');
   const [selectedIdCardIds, setSelectedIdCardIds] = useState(() => new Set());
   const [idCardModal, setIdCardModal] = useState({ open: false, devotee: null, bulk: false });
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const canManageIdCard =
@@ -413,6 +416,29 @@ export default function Reports({ user }) {
     idCardReadiness,
   ]);
 
+  const selectedIdCardRows = useMemo(
+    () => devotees.filter((d) => selectedIdCardIds.has(d.id)),
+    [devotees, selectedIdCardIds]
+  );
+
+  const idCardPendingIds = useMemo(
+    () =>
+      activeTab === 'id_card'
+        ? filteredRows.filter((d) => !d.id_card_issued).map((d) => d.id)
+        : [],
+    [activeTab, filteredRows]
+  );
+
+  const idCardReadyPendingIds = useMemo(
+    () =>
+      activeTab === 'id_card'
+        ? filteredRows
+            .filter((d) => !d.id_card_issued && getIdCardMissingFields(d).length === 0)
+            .map((d) => d.id)
+        : [],
+    [activeTab, filteredRows]
+  );
+
   const toggleIdCardSelect = (id) => {
     setSelectedIdCardIds((prev) => {
       const next = new Set(prev);
@@ -433,6 +459,24 @@ export default function Reports({ user }) {
     }
   };
 
+  const applyBulkIdCardRows = (rows = []) => {
+    const updatedMap = new Map(rows.map((r) => [r.id, r]));
+    setDevotees((prev) =>
+      prev.map((d) => {
+        const hit = updatedMap.get(d.id);
+        if (!hit) return d;
+        return {
+          ...d,
+          id_card_issued: Boolean(hit.id_card_issued),
+          id_card_issued_at: hit.id_card_issued_at || null,
+          id_card_issued_by: hit.id_card_issued_by || null,
+          id_card_issued_by_name: hit.id_card_issued_by_name || null,
+          id_card_remarks: hit.id_card_remarks || '',
+        };
+      })
+    );
+  };
+
   const handleSaveIdCardModal = async ({ issued, issued_at, remarks }) => {
     if (idCardModal.bulk) {
       const ids = Array.from(selectedIdCardIds);
@@ -441,21 +485,7 @@ export default function Reports({ user }) {
         method: 'POST',
         body: JSON.stringify({ ids, issued, issued_at, remarks }),
       });
-      const updatedMap = new Map((res.rows || []).map((r) => [r.id, r]));
-      setDevotees((prev) =>
-        prev.map((d) => {
-          const hit = updatedMap.get(d.id);
-          if (!hit) return d;
-          return {
-            ...d,
-            id_card_issued: Boolean(hit.id_card_issued),
-            id_card_issued_at: hit.id_card_issued_at || null,
-            id_card_issued_by: hit.id_card_issued_by || null,
-            id_card_issued_by_name: hit.id_card_issued_by_name || null,
-            id_card_remarks: hit.id_card_remarks || '',
-          };
-        })
-      );
+      applyBulkIdCardRows(res.rows || []);
       setSelectedIdCardIds(new Set());
       toast.success(
         `Marked ${res.updatedCount || ids.length} devotee ID card(s) as ${
@@ -481,6 +511,16 @@ export default function Reports({ user }) {
     );
   };
 
+  const handleApplyBulkIdCard = async (payload, targetCount) => {
+    const res = await apiRequest('/api/devotees/id-card/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    applyBulkIdCardRows(res.rows || []);
+    setSelectedIdCardIds(new Set());
+    toast.success(`Updated ID card details for ${res.updatedCount || targetCount} devotee(s).`);
+  };
+
   const handleBulkMarkPending = async () => {
     const ids = Array.from(selectedIdCardIds);
     if (ids.length === 0) return;
@@ -488,23 +528,9 @@ export default function Reports({ user }) {
     try {
       const res = await apiRequest('/api/devotees/id-card/bulk', {
         method: 'POST',
-        body: JSON.stringify({ ids, issued: false, remarks: '' }),
+        body: JSON.stringify({ ids, issued: false, remarks_mode: 'keep' }),
       });
-      const updatedMap = new Map((res.rows || []).map((r) => [r.id, r]));
-      setDevotees((prev) =>
-        prev.map((d) => {
-          const hit = updatedMap.get(d.id);
-          if (!hit) return d;
-          return {
-            ...d,
-            id_card_issued: false,
-            id_card_issued_at: null,
-            id_card_issued_by: null,
-            id_card_issued_by_name: null,
-            id_card_remarks: hit.id_card_remarks || '',
-          };
-        })
-      );
+      applyBulkIdCardRows(res.rows || []);
       setSelectedIdCardIds(new Set());
       toast.success(`Marked ${res.updatedCount || ids.length} devotee ID card(s) as Pending.`);
     } catch (err) {
@@ -784,7 +810,20 @@ export default function Reports({ user }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'id_card' && canManageIdCard && (
+              <button
+                type="button"
+                disabled={filteredRows.length === 0 && selectedIdCardIds.size === 0}
+                onClick={() => setBulkModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-teal-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:from-cyan-700 hover:to-teal-700 disabled:opacity-40"
+              >
+                <Layers className="h-4 w-4" />
+                {selectedIdCardIds.size > 0
+                  ? `Bulk Change (${selectedIdCardIds.size})`
+                  : 'Bulk Change'}
+              </button>
+            )}
             <button
               type="button"
               disabled={filteredRows.length === 0 || exporting}
@@ -1101,37 +1140,84 @@ export default function Reports({ user }) {
             </button>
           </div>
 
-          {canManageIdCard && selectedIdCardIds.size > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-200 bg-cyan-50 px-4 py-2.5">
-              <span className="text-xs font-bold text-cyan-900">
-                {selectedIdCardIds.size} devotee(s) selected
-              </span>
+          {canManageIdCard && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-cyan-200/80 bg-cyan-50/70 px-4 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-cyan-950">
+                  {selectedIdCardIds.size > 0
+                    ? `${selectedIdCardIds.size} selected`
+                    : 'Bulk Actions:'}
+                </span>
+                <button
+                  type="button"
+                  disabled={filteredRows.length === 0}
+                  onClick={toggleSelectAllIdCards}
+                  className="rounded-lg border border-cyan-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-cyan-800 hover:bg-cyan-100 disabled:opacity-40"
+                >
+                  {filteredRows.length > 0 &&
+                  filteredRows.every((d) => selectedIdCardIds.has(d.id))
+                    ? 'Deselect All'
+                    : `Select Filtered (${filteredRows.length})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={idCardPendingIds.length === 0}
+                  onClick={() => setSelectedIdCardIds(new Set(idCardPendingIds))}
+                  className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-40"
+                >
+                  Select Pending ({idCardPendingIds.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={idCardReadyPendingIds.length === 0}
+                  onClick={() => setSelectedIdCardIds(new Set(idCardReadyPendingIds))}
+                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+                >
+                  Select Ready &amp; Pending ({idCardReadyPendingIds.length})
+                </button>
+              </div>
+
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={bulkBusy}
-                  onClick={() => setIdCardModal({ open: true, devotee: null, bulk: true })}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  disabled={bulkBusy || (filteredRows.length === 0 && selectedIdCardIds.size === 0)}
+                  onClick={() => setBulkModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-cyan-700 disabled:opacity-40"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Mark Issued
+                  <Layers className="h-3.5 w-3.5" />
+                  {selectedIdCardIds.size > 0
+                    ? `Bulk Change (${selectedIdCardIds.size})`
+                    : 'Bulk Change'}
                 </button>
-                <button
-                  type="button"
-                  disabled={bulkBusy}
-                  onClick={handleBulkMarkPending}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50"
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  Mark Pending
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIdCardIds(new Set())}
-                  className="rounded-xl border border-cyan-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                >
-                  Clear
-                </button>
+                {selectedIdCardIds.size > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => setIdCardModal({ open: true, devotee: null, bulk: true })}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Mark Issued
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkMarkPending}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50"
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      Mark Pending
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIdCardIds(new Set())}
+                      className="rounded-xl border border-cyan-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -1407,6 +1493,15 @@ export default function Reports({ user }) {
         missingFields={
           idCardModal.devotee ? getIdCardMissingFields(idCardModal.devotee) : []
         }
+      />
+
+      <BulkIdCardModal
+        isOpen={bulkModalOpen}
+        onClose={() => setBulkModalOpen(false)}
+        onApply={handleApplyBulkIdCard}
+        selectedRows={selectedIdCardRows}
+        filteredRows={filteredRows}
+        isRowReady={(d) => getIdCardMissingFields(d).length === 0}
       />
     </div>
   );

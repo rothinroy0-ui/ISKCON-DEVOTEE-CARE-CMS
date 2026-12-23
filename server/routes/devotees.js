@@ -2983,7 +2983,14 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
     requirePermission('reports', 'devotees_edit'),
     async (req, res, next) => {
       try {
-        const { ids, issued, issued_at, remarks } = req.body || {};
+        const {
+          ids,
+          issued,
+          issued_at,
+          remarks,
+          remarks_mode,
+          clear_remarks,
+        } = req.body || {};
         const cleanIds = Array.isArray(ids)
           ? [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
           : [];
@@ -2991,47 +2998,91 @@ function createDevoteeRoutes(db, { requireAuth, requireRole, requirePermission }
           return res.status(400).json({ error: 'Please select at least one devotee record' });
         }
 
+        const hasIssuedChange = typeof issued === 'boolean';
         const nextIssued = Boolean(issued);
         const cleanRemarks = cleanText(remarks);
-        const parsedDate = nextIssued ? parseIdCardIssueDate(issued_at) : null;
-        if (nextIssued && issued_at && !parsedDate) {
+
+        let remarksMode = 'keep';
+        if (remarks_mode === 'clear' || clear_remarks === true) {
+          remarksMode = 'clear';
+        } else if (remarks_mode === 'set' || cleanRemarks !== null) {
+          remarksMode = cleanRemarks !== null ? 'set' : 'clear';
+        }
+
+        const parsedDate =
+          issued_at && (!hasIssuedChange || nextIssued)
+            ? parseIdCardIssueDate(issued_at)
+            : null;
+        if (issued_at && (!hasIssuedChange || nextIssued) && !parsedDate) {
           return res.status(400).json({ error: 'Invalid issue date' });
+        }
+
+        if (!hasIssuedChange && !parsedDate && remarksMode === 'keep') {
+          return res.status(400).json({ error: 'Choose at least one field to update' });
         }
 
         const actorName = req.user?.name || req.user?.username || 'Staff';
         const upd = await db.query(
           `UPDATE devotee_data
-              SET id_card_issued = $1::boolean,
+              SET id_card_issued = CASE
+                    WHEN $1::boolean THEN $2::boolean
+                    ELSE id_card_issued
+                  END,
                   id_card_issued_at = CASE
-                    WHEN $1::boolean THEN COALESCE($2::timestamptz, NOW())
-                    ELSE NULL
+                    WHEN $1::boolean AND $2::boolean THEN COALESCE($3::timestamptz, NOW())
+                    WHEN $1::boolean AND NOT $2::boolean THEN NULL
+                    WHEN NOT $1::boolean AND $3::timestamptz IS NOT NULL AND id_card_issued = TRUE THEN $3::timestamptz
+                    ELSE id_card_issued_at
                   END,
                   id_card_issued_by = CASE
-                    WHEN $1::boolean THEN $3::integer
-                    ELSE NULL
+                    WHEN $1::boolean AND $2::boolean THEN $4::integer
+                    WHEN $1::boolean AND NOT $2::boolean THEN NULL
+                    ELSE id_card_issued_by
                   END,
                   id_card_issued_by_name = CASE
-                    WHEN $1::boolean THEN $4::text
-                    ELSE NULL
+                    WHEN $1::boolean AND $2::boolean THEN $5::text
+                    WHEN $1::boolean AND NOT $2::boolean THEN NULL
+                    ELSE id_card_issued_by_name
                   END,
                   id_card_remarks = CASE
-                    WHEN $5::text IS NOT NULL THEN $5::text
-                    WHEN NOT $1::boolean THEN NULL
+                    WHEN $6::text = 'clear' THEN NULL
+                    WHEN $6::text = 'set' THEN $7::text
                     ELSE id_card_remarks
                   END
-            WHERE id = ANY($6::int[]) AND deleted_at IS NULL
+            WHERE id = ANY($8::int[]) AND deleted_at IS NULL
             RETURNING id, id_card_issued, id_card_issued_at, id_card_issued_by, id_card_issued_by_name, id_card_remarks`,
-          [nextIssued, parsedDate, req.user?.id || null, actorName, cleanRemarks, cleanIds]
+          [
+            hasIssuedChange,
+            nextIssued,
+            parsedDate,
+            req.user?.id || null,
+            actorName,
+            remarksMode,
+            cleanRemarks,
+            cleanIds,
+          ]
         );
 
         invalidateDevoteeCache();
+        const changeSummary = [
+          hasIssuedChange ? `status=${nextIssued ? 'Issued' : 'Pending'}` : null,
+          parsedDate ? `date=${String(issued_at).slice(0, 10)}` : null,
+          remarksMode === 'set'
+            ? `remarks="${cleanRemarks}"`
+            : remarksMode === 'clear'
+            ? 'remarks cleared'
+            : null,
+        ]
+          .filter(Boolean)
+          .join(', ');
+
         await logAudit(
           db,
           req.user,
           'BULK_ID_CARD_STATUS',
           'devotee_data',
           null,
-          `Bulk marked ${upd.rowCount} devotee ID card(s) as ${nextIssued ? 'Issued' : 'Pending'}${cleanRemarks ? ` — ${cleanRemarks}` : ''}`
+          `Bulk updated ${upd.rowCount} devotee ID card(s) (${changeSummary})`
         );
 
         res.json({
